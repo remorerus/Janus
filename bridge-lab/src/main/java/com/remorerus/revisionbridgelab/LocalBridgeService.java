@@ -50,8 +50,7 @@ public final class LocalBridgeService extends Service {
                 .setContentTitle("RE:Vision Bridge Lab")
                 .setContentText("Локальный канал управления активен")
                 .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-                .setOngoing(true)
-                .build();
+                .setOngoing(true).build();
         startForeground(PORT, n);
         startServer();
     }
@@ -72,9 +71,8 @@ public final class LocalBridgeService extends Service {
                 @Override public void onMessage(WebSocket conn, String message) {
                     try {
                         JSONObject request = new JSONObject(message);
-                        if ("command".equals(request.optString("type"))) {
-                            conn.send(handleCommand(request).toString());
-                        } else {
+                        if ("command".equals(request.optString("type"))) conn.send(handleCommand(request).toString());
+                        else {
                             JSONObject response = new JSONObject();
                             response.put("ok", true);
                             response.put("service", "RevisionBridgeLab");
@@ -118,7 +116,13 @@ public final class LocalBridgeService extends Service {
                 response.put("ok", true);
                 response.put("running", listening);
                 response.put("uptimeMs", Math.max(0, System.currentTimeMillis() - startedAt));
+                response.put("accessibilityEnabled", WifiAccessibilityService.isEnabled(this));
+                response.put("accessibilityConnected", WifiAccessibilityService.isConnected());
                 response.put("wifi", wifiStatus());
+                break;
+            case "open_accessibility_settings":
+                openSystemScreen(Settings.ACTION_ACCESSIBILITY_SETTINGS, response, "accessibility_settings");
+                response.put("accessibilityEnabled", WifiAccessibilityService.isEnabled(this));
                 break;
             case "open_wifi_settings":
                 openSystemScreen(Settings.ACTION_WIFI_SETTINGS, response, "wifi_settings");
@@ -126,22 +130,77 @@ public final class LocalBridgeService extends Service {
             case "connect_wifi": {
                 String network = request.optString("network", "").trim();
                 String ssid;
-                if ("Studio".equalsIgnoreCase(network) || "Студио".equalsIgnoreCase(network)) {
-                    ssid = "Studio";
-                } else if ("Local_Network_5G".equalsIgnoreCase(network)
-                        || "Локал Нетворк".equalsIgnoreCase(network)) {
-                    ssid = "Local_Network_5G";
-                } else {
+                if ("Studio".equalsIgnoreCase(network) || "Студио".equalsIgnoreCase(network)) ssid = "Studio";
+                else if ("Local_Network_5G".equalsIgnoreCase(network)
+                        || "Локал Нетворк".equalsIgnoreCase(network)) ssid = "Local_Network_5G";
+                else {
                     response.put("ok", false);
                     response.put("error", "unknown_network");
                     response.put("detail", "Разрешены только Studio и Local_Network_5G.");
                     break;
                 }
-                openSystemScreen(Settings.ACTION_WIFI_SETTINGS, response, "wifi_network_selection");
+                if (!WifiAccessibilityService.isEnabled(this)) {
+                    response.put("ok", false);
+                    response.put("error", "accessibility_required");
+                    response.put("detail", "Сначала включи RE:Vision — управление Wi-Fi в настройках специальных возможностей очков.");
+                    response.put("targetSsid", ssid);
+                    break;
+                }
+                JSONObject current = wifiStatus();
+                if (current.optBoolean("connected") && ssid.equalsIgnoreCase(current.optString("ssid"))) {
+                    response.put("ok", true);
+                    response.put("alreadyConnected", true);
+                    response.put("verified", true);
+                    response.put("targetSsid", ssid);
+                    response.put("wifi", current);
+                    response.put("message", "Уже подключено к " + ssid + ".");
+                    break;
+                }
+                WifiAccessibilityService.queueNetwork(this, ssid);
+                boolean opened = launchActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                response.put("ok", opened);
+                response.put("opened", opened);
                 response.put("targetSsid", ssid);
-                response.put("connected", false);
-                response.put("selectionRequired", true);
-                response.put("message", "Открыт системный список Wi-Fi. Выбери сеть " + ssid + "; подключение пока не подтверждено.");
+                response.put("selectionPending", opened);
+                response.put("selectionRequired", false);
+                response.put("verified", false);
+                response.put("wifi", wifiStatus());
+                response.put("message", opened
+                        ? "Список Wi-Fi открыт. Мост попробует выбрать сохранённую сеть " + ssid
+                            + ". Если Android запросит пароль или подтверждение, потребуется ручное действие."
+                        : "Не удалось открыть системные настройки Wi-Fi.");
+                if (!opened) response.put("error", "wifi_settings_unavailable");
+                break;
+            }
+            case "wifi_enable":
+            case "wifi_disable": {
+                if (!WifiAccessibilityService.isEnabled(this)) {
+                    response.put("ok", false);
+                    response.put("error", "accessibility_required");
+                    response.put("detail", "Для управления переключателем Wi-Fi включи службу RE:Vision в специальных возможностях.");
+                    break;
+                }
+                boolean enabled = "wifi_enable".equals(command);
+                WifiAccessibilityService.queueWifiToggle(this, enabled);
+                Intent panel = new Intent("android.settings.panel.action.INTERNET_CONNECTIVITY")
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                boolean opened = launchActivity(panel);
+                if (!opened) opened = launchActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                response.put("ok", opened);
+                response.put("opened", opened);
+                response.put("requestedEnabled", enabled);
+                response.put("verified", false);
+                response.put("selectionPending", opened);
+                response.put("wifi", wifiStatus());
+                response.put("message", opened
+                        ? "Открыта системная панель. Мост попробует переключить Wi-Fi; результат проверяется отдельным запросом статуса."
+                        : "Не удалось открыть системную панель Wi-Fi.");
+                if (!opened) {
+                    response.put("error", "wifi_panel_unavailable");
+                    WifiAccessibilityService.clearPending(this);
+                }
                 break;
             }
             case "open_janus": {
@@ -162,13 +221,6 @@ public final class LocalBridgeService extends Service {
                 response.put("message", "Запрос на открытие Janus передан Android.");
                 break;
             }
-            case "wifi_enable":
-            case "wifi_disable":
-                response.put("ok", false);
-                response.put("error", "system_restricted");
-                response.put("detail", "Android 10 и новее ограничивает изменение Wi-Fi обычными приложениями. Открой настройки Wi-Fi и измени переключатель вручную.");
-                response.put("wifi", wifiStatus());
-                break;
             default:
                 response.put("ok", false);
                 response.put("error", "unknown_command");
@@ -180,7 +232,9 @@ public final class LocalBridgeService extends Service {
     private JSONObject wifiStatus() throws Exception {
         JSONObject state = new JSONObject();
         WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
-        boolean enabled = wifi != null && wifi.isWifiEnabled();
+        boolean enabled = false;
+        try { enabled = wifi != null && wifi.isWifiEnabled(); }
+        catch (SecurityException e) { Log.w("RevisionBridgeLab", "Cannot read Wi-Fi enabled state", e); }
         state.put("enabled", enabled);
         ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
         Network active = cm == null ? null : cm.getActiveNetwork();
@@ -195,7 +249,9 @@ public final class LocalBridgeService extends Service {
                     ssid = info.getSSID().replace("\"", "");
                     if ("<unknown ssid>".equalsIgnoreCase(ssid)) ssid = "";
                 }
-            } catch (SecurityException ignored) {}
+            } catch (SecurityException e) {
+                Log.w("RevisionBridgeLab", "SSID hidden by Android permission policy", e);
+            }
         }
         state.put("ssid", ssid);
         state.put("ssidAvailable", !ssid.isEmpty());
@@ -203,8 +259,7 @@ public final class LocalBridgeService extends Service {
     }
 
     private void openSystemScreen(String action, JSONObject response, String mode) throws Exception {
-        Intent intent = new Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        boolean opened = launchActivity(intent);
+        boolean opened = launchActivity(new Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         response.put("ok", opened);
         response.put("accepted", opened);
         response.put("opened", opened);
@@ -216,21 +271,12 @@ public final class LocalBridgeService extends Service {
         CountDownLatch latch = new CountDownLatch(1);
         AtomicReference<Boolean> launched = new AtomicReference<>(false);
         mainHandler.post(() -> {
-            try {
-                startActivity(intent);
-                launched.set(true);
-            } catch (Exception e) {
-                Log.e("RevisionBridgeLab", "Unable to launch activity: " + intent.getAction(), e);
-            } finally {
-                latch.countDown();
-            }
+            try { startActivity(intent); launched.set(true); }
+            catch (Exception e) { Log.e("RevisionBridgeLab", "Unable to launch activity: " + intent.getAction(), e); }
+            finally { latch.countDown(); }
         });
-        try {
-            return latch.await(3, TimeUnit.SECONDS) && Boolean.TRUE.equals(launched.get());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return false;
-        }
+        try { return latch.await(3, TimeUnit.SECONDS) && Boolean.TRUE.equals(launched.get()); }
+        catch (InterruptedException e) { Thread.currentThread().interrupt(); return false; }
     }
 
     private boolean validToken(String resource) {

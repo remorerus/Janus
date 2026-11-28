@@ -1,15 +1,15 @@
 <script def>
 {
   "navigationBarTitleText": "Ревижн — команды",
-  "description": "Проверка голосовых команд через локальную Android-службу. Команды: статус Ревижн; открой Wi-Fi; подключись к Студио; подключись к Локал Нетворк; открой Janus.",
+  "description": "Команды: статус Ревижн; открой Wi-Fi; включи Wi-Fi; выключи Wi-Fi; подключись к Студио; подключись к Локал Нетворк; открой специальные возможности; открой Janus.",
   "schema": {
     "data": {
       "type": "object",
       "properties": {
         "action": {
           "type": "string",
-          "enum": ["status", "open_wifi_settings", "connect_wifi", "open_janus"],
-          "description": "status — проверить мост и Wi-Fi; open_wifi_settings — открыть системные настройки Wi-Fi; connect_wifi — открыть список Wi-Fi для выбора целевой сети. Для Студио передай networkName=Studio; для Локал Нетворк передай networkName=Local_Network_5G; open_janus — открыть установленное приложение RE:Vision."
+          "enum": ["status", "open_wifi_settings", "open_accessibility_settings", "wifi_enable", "wifi_disable", "connect_wifi", "open_janus"],
+          "description": "status — состояние моста и Wi-Fi; open_wifi_settings — настройки Wi-Fi; open_accessibility_settings — экран ручного включения службы управления Wi-Fi; wifi_enable и wifi_disable — переключить Wi-Fi через системный интерфейс при включённой службе Accessibility; connect_wifi — выбрать сохранённую сеть. Для Студио networkName=Studio; для Локал Нетворк networkName=Local_Network_5G; open_janus — открыть RE:Vision."
         },
         "networkName": {
           "type": "string",
@@ -28,12 +28,8 @@ const SOCKET_URL = 'ws://127.0.0.1:38763/bridge?token=revision-lab-only';
 
 function speak(text) {
   try {
-    if (typeof wx !== 'undefined' && wx.speech && typeof wx.speech.playTTS === 'function') {
-      wx.speech.playTTS(text);
-    }
-  } catch (e) {
-    console.warn('[BridgeLab] TTS failed', e);
-  }
+    if (typeof wx !== 'undefined' && wx.speech && typeof wx.speech.playTTS === 'function') wx.speech.playTTS(text);
+  } catch (e) { console.warn('[BridgeLab] TTS failed', e); }
 }
 
 function sendCommand(command, network) {
@@ -54,21 +50,13 @@ function sendCommand(command, network) {
         socket.send(JSON.stringify(payload));
       };
       socket.onmessage = event => {
-        try {
-          const result = JSON.parse(String(event.data));
-          finish(null, result);
-        } catch (e) {
-          finish(new Error('Android вернул некорректный ответ.'));
-        }
+        try { finish(null, JSON.parse(String(event.data))); }
+        catch (e) { finish(new Error('Android вернул некорректный ответ.')); }
       };
       socket.onerror = () => finish(new Error('Локальный канал Android недоступен.'));
-      socket.onclose = event => {
-        if (!settled) finish(new Error('Канал закрыт. Код ' + event.code));
-      };
+      socket.onclose = event => { if (!settled) finish(new Error('Канал закрыт. Код ' + event.code)); };
       setTimeout(() => finish(new Error('Истекло время ожидания ответа Android.')), 8000);
-    } catch (e) {
-      finish(e);
-    }
+    } catch (e) { finish(e); }
   });
 }
 
@@ -79,11 +67,7 @@ function actionFromQuery(query) {
 }
 
 export default {
-  data: {
-    status: 'Ревижн — тест команд',
-    detail: 'Ожидаю голосовую команду.'
-  },
-
+  data: { status: 'Ревижн — тест команд', detail: 'Ожидаю голосовую команду.' },
   async onLoad(query) {
     const request = actionFromQuery(query || {});
     this.setData({ status: 'Выполняю: ' + request.action, detail: 'Связываюсь с Android-службой…' });
@@ -96,7 +80,7 @@ export default {
         if (raw === 'localnetwork5g' || raw === 'локалнетворк') network = 'Local_Network_5G';
         if (!network) throw new Error('Не распознана целевая сеть. Назови Студио или Локал Нетворк.');
         result = await sendCommand('connect_wifi', network);
-      } else if (['status', 'open_wifi_settings', 'open_janus'].indexOf(request.action) >= 0) {
+      } else if (['status', 'open_wifi_settings', 'open_accessibility_settings', 'wifi_enable', 'wifi_disable', 'open_janus'].indexOf(request.action) >= 0) {
         result = await sendCommand(request.action);
       } else {
         throw new Error('Эта команда пока не поддерживается в лаборатории.');
@@ -109,12 +93,18 @@ export default {
       let message = 'Команда принята Android.';
       if (request.action === 'status') {
         const wifi = result.wifi || {};
-        if (wifi.connected && wifi.ssid) message = 'Служба Ревижн отвечает. Wi-Fi подключён к сети ' + wifi.ssid + '.';
-        else if (wifi.connected) message = 'Служба Ревижн отвечает. Wi-Fi подключён, имя сети недоступно.';
-        else if (wifi.enabled) message = 'Служба Ревижн отвечает. Wi-Fi включён, подключение к сети не подтверждено.';
-        else message = 'Служба Ревижн отвечает. Wi-Fi выключен.';
+        const a11y = result.accessibilityEnabled ? 'Управление Wi-Fi специальными возможностями включено.' : 'Управление Wi-Fi специальными возможностями пока выключено.';
+        if (wifi.connected && wifi.ssid) message = 'Ревижн на связи. Wi-Fi подключён к ' + wifi.ssid + '. ' + a11y;
+        else if (wifi.connected) message = 'Ревижн на связи. Wi-Fi подключён, имя сети недоступно. ' + a11y;
+        else if (wifi.enabled) message = 'Ревижн на связи. Wi-Fi включён, сеть не подключена. ' + a11y;
+        else message = 'Ревижн на связи. Wi-Fi выключен. ' + a11y;
       } else if (request.action === 'connect_wifi') {
-        message = 'Открыл список Wi-Fi. Выбери сеть ' + result.targetSsid + ' и подтверди подключение. Само подключение пока не подтверждено.';
+        if (result.alreadyConnected) message = 'Уже подключено к ' + result.targetSsid + '.';
+        else message = 'Открыт список Wi-Fi. Пытаюсь выбрать сохранённую сеть ' + result.targetSsid + '. Если появится запрос пароля или подтверждения, потребуется действие пользователя.';
+      } else if (request.action === 'wifi_enable' || request.action === 'wifi_disable') {
+        message = result.verified ? 'Состояние Wi-Fi проверено.' : 'Запрос на переключение Wi-Fi отправлен. Проверяю результат отдельной командой статуса.';
+      } else if (request.action === 'open_accessibility_settings') {
+        message = 'Открыты специальные возможности. Включи службу Ревижн — управление Wi-Fi вручную, затем повтори команду.';
       } else if (request.action === 'open_wifi_settings') {
         message = 'Открываю системные настройки Wi-Fi.';
       } else if (request.action === 'open_janus') {
