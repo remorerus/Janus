@@ -57,7 +57,7 @@ public final class WifiAccessibilityService extends AccessibilityService {
                 .apply();
     }
 
-    private static void clearPending(Context context) {
+    public static void clearPending(Context context) {
         context.getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                 .remove(KEY_TARGET).remove(KEY_TOGGLE).remove(KEY_EXPIRES)
                 .remove(KEY_SCROLLS).apply();
