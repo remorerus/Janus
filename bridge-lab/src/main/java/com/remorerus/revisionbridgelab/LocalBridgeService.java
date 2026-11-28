@@ -301,7 +301,7 @@ public final class LocalBridgeService extends Service {
             intent.setPackage("com.rokid.os.sprite.assistserver");
             intent.putExtra("cmd_type", "setting_change");
             intent.putExtra("value",
-                    "[{\\"key\\":\\"settings_wifi_enable\\",\\"value\\":\\"true\\"}]");
+                    "[{\"key\":\"settings_wifi_enable\",\"value\":\"true\"}]");
             sendBroadcast(intent);
             response.put("rokidAssistServerBroadcastRequested", true);
             response.put("rokidAssistServerSetting", "settings_wifi_enable=true");
