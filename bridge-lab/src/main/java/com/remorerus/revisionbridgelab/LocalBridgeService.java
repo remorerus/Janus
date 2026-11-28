@@ -27,6 +27,9 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 public final class LocalBridgeService extends Service {
     public static final String ACTION_START = "com.remorerus.revisionbridgelab.START";
@@ -37,6 +40,7 @@ public final class LocalBridgeService extends Service {
     private WebSocketServer server;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private volatile long startedAt;
+    private volatile boolean listening;
 
     @Override public void onCreate() {
         super.onCreate();
@@ -88,9 +92,11 @@ public final class LocalBridgeService extends Service {
                     }
                 }
                 @Override public void onError(WebSocket conn, Exception ex) {
+                    listening = false;
                     Log.e("RevisionBridgeLab", "WebSocket server error", ex);
                 }
                 @Override public void onStart() {
+                    listening = true;
                     Log.i("RevisionBridgeLab", "Listening on 127.0.0.1:" + PORT);
                 }
             };
@@ -110,7 +116,7 @@ public final class LocalBridgeService extends Service {
         switch (command) {
             case "status":
                 response.put("ok", true);
-                response.put("running", server != null);
+                response.put("running", listening);
                 response.put("uptimeMs", Math.max(0, System.currentTimeMillis() - startedAt));
                 response.put("wifi", wifiStatus());
                 break;
@@ -148,12 +154,10 @@ public final class LocalBridgeService extends Service {
                     break;
                 }
                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                mainHandler.post(() -> {
-                    try { startActivity(launch); }
-                    catch (Exception e) { Log.e("RevisionBridgeLab", "Unable to launch Janus", e); }
-                });
-                response.put("ok", true);
-                response.put("accepted", true);
+                boolean launched = launchActivity(launch);
+                response.put("ok", launched);
+                response.put("accepted", launched);
+                if (!launched) response.put("error", "janus_launch_blocked");
                 response.put("package", JANUS_PACKAGE);
                 response.put("message", "Запрос на открытие Janus передан Android.");
                 break;
@@ -200,14 +204,33 @@ public final class LocalBridgeService extends Service {
 
     private void openSystemScreen(String action, JSONObject response, String mode) throws Exception {
         Intent intent = new Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        mainHandler.post(() -> {
-            try { startActivity(intent); }
-            catch (Exception e) { Log.e("RevisionBridgeLab", "Unable to open system screen", e); }
-        });
-        response.put("ok", true);
-        response.put("accepted", true);
-        response.put("opened", true);
+        boolean opened = launchActivity(intent);
+        response.put("ok", opened);
+        response.put("accepted", opened);
+        response.put("opened", opened);
         response.put("mode", mode);
+        if (!opened) response.put("error", "system_screen_launch_blocked");
+    }
+
+    private boolean launchActivity(Intent intent) {
+        CountDownLatch latch = new CountDownLatch(1);
+        AtomicReference<Boolean> launched = new AtomicReference<>(false);
+        mainHandler.post(() -> {
+            try {
+                startActivity(intent);
+                launched.set(true);
+            } catch (Exception e) {
+                Log.e("RevisionBridgeLab", "Unable to launch activity: " + intent.getAction(), e);
+            } finally {
+                latch.countDown();
+            }
+        });
+        try {
+            return latch.await(3, TimeUnit.SECONDS) && Boolean.TRUE.equals(launched.get());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
     }
 
     private boolean validToken(String resource) {
@@ -234,6 +257,7 @@ public final class LocalBridgeService extends Service {
     }
 
     @Override public void onDestroy() {
+        listening = false;
         if (server != null) {
             try { server.stop(1000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             server = null;
