@@ -6,15 +6,22 @@ import android.content.Intent;
 import android.os.Build;
 import android.util.Log;
 
-/** Restarts the user-installed local bridge after device boot or app update. */
+/**
+ * Starts the local bridge as early as Android permits after boot.
+ * The receiver is direct-boot aware; the service itself is also direct-boot aware
+ * and does not depend on credential-protected storage.
+ */
 public final class BridgeBootReceiver extends BroadcastReceiver {
     private static final String TAG = "RevisionBridgeBoot";
 
     @Override public void onReceive(Context context, Intent intent) {
         if (intent == null) return;
         String action = intent.getAction();
-        if (!Intent.ACTION_BOOT_COMPLETED.equals(action)
+        if (!Intent.ACTION_LOCKED_BOOT_COMPLETED.equals(action)
+                && !Intent.ACTION_BOOT_COMPLETED.equals(action)
+                && !Intent.ACTION_USER_UNLOCKED.equals(action)
                 && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) return;
+
         try {
             Intent service = new Intent(context, LocalBridgeService.class);
             service.setAction(LocalBridgeService.ACTION_START);
