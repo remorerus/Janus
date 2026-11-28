@@ -223,7 +223,7 @@ public final class LocalBridgeService extends Service {
                 if (!verified) {
                     response.put("error", opened ? "wifi_toggle_not_verified" : "wifi_panel_unavailable");
                     response.put("detail", opened
-                            ? "Не удалось подтвердить переключение Wi-Fi за 12 секунд. Фактическое состояние Wi-Fi не достигнуто; смотри accessibilityDiagnostic в ответе Android."
+                            ? "Не удалось подтвердить переключение Wi-Fi за 12 секунд. Фактическое состояние enabled=" + actual.optBoolean("enabled") + ". Accessibility enabled=" + WifiAccessibilityService.isEnabled(this) + ", connected=" + WifiAccessibilityService.isConnected() + ". Диагностика: " + WifiAccessibilityService.getLastUiDiagnostic()
                             : "Android не смог открыть панель управления Wi-Fi.");
                 }
                 break;
