@@ -24,6 +24,8 @@ public final class WifiAccessibilityService extends AccessibilityService {
     private static final String KEY_CLICK_SENT = "toggle_click_sent";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private static volatile WifiAccessibilityService instance;
+    private static volatile String lastUiDiagnostic = "Accessibility ещё не получила событие системного интерфейса";
+    public static String getLastUiDiagnostic() { return lastUiDiagnostic; }
 
     public static boolean isEnabled(Context context) {
         try {
@@ -83,6 +85,7 @@ public final class WifiAccessibilityService extends AccessibilityService {
         CharSequence packageName = root.getPackageName();
         String pkg = packageName == null ? "" : packageName.toString();
         if (!"com.android.settings".equals(pkg) && !"com.android.systemui".equals(pkg)) return;
+        lastUiDiagnostic = "package=" + pkg + ", event=" + event.getEventType();
 
         android.content.SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         long expires = prefs.getLong(KEY_EXPIRES, 0L);
@@ -102,6 +105,7 @@ public final class WifiAccessibilityService extends AccessibilityService {
                 scheduleToggleVerification(desired, expires);
             } else if (setWifiSwitch(root, desired)) {
                 prefs.edit().putBoolean(KEY_CLICK_SENT, true).apply();
+                lastUiDiagnostic += ", click=dispatched";
                 Log.i(TAG, "Wi-Fi switch click dispatched; waiting for actual state change");
                 scheduleToggleVerification(desired, expires);
             }
@@ -184,7 +188,8 @@ public final class WifiAccessibilityService extends AccessibilityService {
                 Log.i(TAG, "Wi-Fi state change verified: enabled=" + desired);
             } else if (System.currentTimeMillis() >= expires) {
                 clearPending(this);
-                Log.w(TAG, "Wi-Fi toggle timed out; requested state was not reached");
+                lastUiDiagnostic += ", toggleTimeout=true";
+                Log.w(TAG, "Wi-Fi toggle timed out; requested state was not reached. " + lastUiDiagnostic);
             } else {
                 scheduleToggleVerification(desired, expires);
             }
