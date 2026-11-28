@@ -1,10 +1,10 @@
 {
-  "agentName": "Ревижн — тест связи",
-  "agentDesc": "Изолированный тест локального WebSocket между AIUI и Android Foreground Service на очках. Не предназначен для обычной эксплуатации.",
+  "agentName": "Ревижн — тест команд",
+  "agentDesc": "Лабораторный голосовой исполнитель команд для проверки связи AIUI с Android-службой RE:Vision. Не заменяет production-агента.",
   "pages": ["pages/index/index"],
   "permissions": ["INTERNET"],
   "window": {
-    "navigationBarTitleText": "Тест связи Ревижн",
+    "navigationBarTitleText": "Ревижн — тест команд",
     "viewport": { "width": "device-width" }
   }
 }
