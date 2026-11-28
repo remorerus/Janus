@@ -101,4 +101,41 @@ public final class LocalBridgeServiceTest {
         }
     }
 
+    @Test public void legacyTargetSdkCanToggleWifiRadioAndRestoreOriginalState() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        assertEquals("Bridge Lab must use the proven legacy target SDK",
+                28, context.getApplicationInfo().targetSdkVersion);
+        android.net.wifi.WifiManager wifi = (android.net.wifi.WifiManager)
+                context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+        assertNotNull("WifiManager unavailable in emulator", wifi);
+        boolean original = wifi.isWifiEnabled();
+        boolean changed = false;
+        try {
+            @SuppressWarnings("deprecation")
+            boolean accepted = wifi.setWifiEnabled(!original);
+            assertTrue("Legacy WifiManager.setWifiEnabled was rejected", accepted);
+            assertTrue("Wi-Fi radio did not reach requested state",
+                    awaitWifiState(wifi, !original, 12000L));
+            changed = true;
+        } finally {
+            if (changed || wifi.isWifiEnabled() != original) {
+                @SuppressWarnings("deprecation")
+                boolean restoreAccepted = wifi.setWifiEnabled(original);
+                assertTrue("Could not restore emulator Wi-Fi state", restoreAccepted);
+                assertTrue("Emulator Wi-Fi state was not restored",
+                        awaitWifiState(wifi, original, 12000L));
+            }
+        }
+    }
+
+    private static boolean awaitWifiState(android.net.wifi.WifiManager wifi,
+                                          boolean desired, long timeoutMs) throws Exception {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            if (wifi.isWifiEnabled() == desired) return true;
+            Thread.sleep(200L);
+        }
+        return wifi.isWifiEnabled() == desired;
+    }
+
 }
