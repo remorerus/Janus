@@ -210,7 +210,7 @@ public final class WifiAccessibilityService extends AccessibilityService {
         if (node == null) return false;
         if (node.isCheckable()) {
             AccessibilityNodeInfo ancestor = node;
-            for (int depth = 0; ancestor != null && depth < 5; depth++) {
+            for (int depth = 0; ancestor != null && depth < 3; depth++) {
                 if (containsWifiLabel(ancestor)) {
                     if (node.isChecked() == desired) return true;
                     if (node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
