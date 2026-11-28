@@ -3,6 +3,9 @@ package com.remorerus.revisionbridgelab;
 import android.accessibilityservice.AccessibilityService;
 import android.content.ComponentName;
 import android.content.Context;
+import android.net.wifi.WifiManager;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
@@ -18,6 +21,8 @@ public final class WifiAccessibilityService extends AccessibilityService {
     private static final String KEY_TOGGLE = "wifi_enabled";
     private static final String KEY_EXPIRES = "expires_at";
     private static final String KEY_SCROLLS = "scroll_steps";
+    private static final String KEY_CLICK_SENT = "toggle_click_sent";
+    private final Handler handler = new Handler(Looper.getMainLooper());
     private static volatile WifiAccessibilityService instance;
 
     public static boolean isEnabled(Context context) {
@@ -43,6 +48,7 @@ public final class WifiAccessibilityService extends AccessibilityService {
         context.getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                 .putString(KEY_TARGET, ssid)
                 .remove(KEY_TOGGLE)
+                .remove(KEY_CLICK_SENT)
                 .putLong(KEY_EXPIRES, System.currentTimeMillis() + 90_000L)
                 .putInt(KEY_SCROLLS, 0)
                 .apply();
@@ -52,6 +58,7 @@ public final class WifiAccessibilityService extends AccessibilityService {
         context.getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                 .remove(KEY_TARGET)
                 .putBoolean(KEY_TOGGLE, enabled)
+                .remove(KEY_CLICK_SENT)
                 .putLong(KEY_EXPIRES, System.currentTimeMillis() + 25_000L)
                 .putInt(KEY_SCROLLS, 0)
                 .apply();
@@ -60,7 +67,7 @@ public final class WifiAccessibilityService extends AccessibilityService {
     public static void clearPending(Context context) {
         context.getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                 .remove(KEY_TARGET).remove(KEY_TOGGLE).remove(KEY_EXPIRES)
-                .remove(KEY_SCROLLS).apply();
+                .remove(KEY_SCROLLS).remove(KEY_CLICK_SENT).apply();
     }
 
     @Override public void onServiceConnected() {
@@ -88,9 +95,15 @@ public final class WifiAccessibilityService extends AccessibilityService {
 
         if (prefs.contains(KEY_TOGGLE)) {
             boolean desired = prefs.getBoolean(KEY_TOGGLE, false);
-            if (setWifiSwitch(root, desired, false)) {
+            if (isWifiState(desired)) {
                 clearPending(this);
-                Log.i(TAG, "Wi-Fi switch action sent; state will be verified by bridge status");
+                Log.i(TAG, "Wi-Fi state verified: enabled=" + desired);
+            } else if (prefs.getBoolean(KEY_CLICK_SENT, false)) {
+                scheduleToggleVerification(desired, expires);
+            } else if (setWifiSwitch(root, desired)) {
+                prefs.edit().putBoolean(KEY_CLICK_SENT, true).apply();
+                Log.i(TAG, "Wi-Fi switch click dispatched; waiting for actual state change");
+                scheduleToggleVerification(desired, expires);
             }
             return;
         }
@@ -152,15 +165,64 @@ public final class WifiAccessibilityService extends AccessibilityService {
                 && !label.contains("hotspot") && !label.contains("tether");
     }
 
-    private static boolean setWifiSwitch(AccessibilityNodeInfo node, boolean desired, boolean inWifiRow) {
+    private boolean isWifiState(boolean desired) {
+        try {
+            WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            return wifi != null && wifi.isWifiEnabled() == desired;
+        } catch (SecurityException e) {
+            Log.w(TAG, "Cannot verify Wi-Fi state yet", e);
+            return false;
+        }
+    }
+
+    private void scheduleToggleVerification(boolean desired, long expires) {
+        handler.postDelayed(() -> {
+            android.content.SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+            if (!prefs.contains(KEY_TOGGLE)) return;
+            if (isWifiState(desired)) {
+                clearPending(this);
+                Log.i(TAG, "Wi-Fi state change verified: enabled=" + desired);
+            } else if (System.currentTimeMillis() >= expires) {
+                clearPending(this);
+                Log.w(TAG, "Wi-Fi toggle timed out; requested state was not reached");
+            } else {
+                scheduleToggleVerification(desired, expires);
+            }
+        }, 500);
+    }
+
+    private static boolean containsWifiLabel(AccessibilityNodeInfo node) {
         if (node == null) return false;
-        boolean wifiRow = inWifiRow || isWifiLabel(node);
-        if (wifiRow && node.isCheckable()) {
-            if (node.isChecked() == desired) return true;
-            if (node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+        if (isWifiLabel(node)) return true;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            if (containsWifiLabel(node.getChild(i))) return true;
+        }
+        return false;
+    }
+
+    private static boolean setWifiSwitch(AccessibilityNodeInfo root, boolean desired) {
+        if (root == null) return false;
+        return findWifiSwitch(root, root, desired);
+    }
+
+    private static boolean findWifiSwitch(AccessibilityNodeInfo node,
+                                          AccessibilityNodeInfo root, boolean desired) {
+        if (node == null) return false;
+        if (node.isCheckable()) {
+            AccessibilityNodeInfo ancestor = node;
+            for (int depth = 0; ancestor != null && depth < 5; depth++) {
+                if (containsWifiLabel(ancestor)) {
+                    if (node.isChecked() == desired) return true;
+                    if (node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+                    if (ancestor.isClickable()
+                            && ancestor.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+                    break;
+                }
+                ancestor = ancestor.getParent();
+            }
         }
         for (int i = 0; i < node.getChildCount(); i++) {
-            if (setWifiSwitch(node.getChild(i), desired, wifiRow)) return true;
+            if (findWifiSwitch(node.getChild(i), root, desired)) return true;
         }
         return false;
     }
