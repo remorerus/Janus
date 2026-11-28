@@ -55,7 +55,7 @@ function sendCommand(command, network) {
       };
       socket.onerror = () => finish(new Error('Локальный канал Android недоступен.'));
       socket.onclose = event => { if (!settled) finish(new Error('Канал закрыт. Код ' + event.code)); };
-      setTimeout(() => finish(new Error('Истекло время ожидания ответа Android.')), 12000);
+      setTimeout(() => finish(new Error('Истекло время ожидания ответа Android.')), 20000);
     } catch (e) { finish(e); }
   });
 }
@@ -93,7 +93,7 @@ export default {
       let message = 'Команда принята Android.';
       if (request.action === 'status') {
         const wifi = result.wifi || {};
-        const a11y = result.accessibilityEnabled ? 'Управление Wi-Fi специальными возможностями включено.' : 'Управление Wi-Fi специальными возможностями пока выключено.';
+        const a11y = result.accessibilityEnabled ? (result.accessibilityConnected ? 'Служба управления Wi-Fi подключена.' : 'Служба управления Wi-Fi включена, но не подключена.') : 'Управление Wi-Fi специальными возможностями пока выключено.';
         if (wifi.connected && wifi.ssid) message = 'Ревижн на связи. Wi-Fi подключён к ' + wifi.ssid + '. ' + a11y;
         else if (wifi.connected) message = 'Ревижн на связи. Wi-Fi подключён, имя сети недоступно. ' + a11y;
         else if (wifi.enabled) message = 'Ревижн на связи. Wi-Fi включён, сеть не подключена. ' + a11y;
