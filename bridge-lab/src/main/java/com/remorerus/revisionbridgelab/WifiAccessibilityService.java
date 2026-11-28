@@ -212,20 +212,24 @@ public final class WifiAccessibilityService extends AccessibilityService {
                                                    boolean desired) {
         if (node == null) return false;
         if (isWifiLabel(node)) {
-            AccessibilityNodeInfo container = node;
-            for (int depth = 0; container != null && depth < 9; depth++) {
-                AccessibilityNodeInfo toggle = findCheckableDescendant(container);
+            // Wi-Fi label and switch are siblings in the same accessibility row.
+            // Search the nearest row only; never scan the whole screen for an unrelated toggle.
+            AccessibilityNodeInfo row = node.getParent();
+            if (row == null) row = node;
+            for (int depth = 0; row != null && depth < 3; depth++) {
+                AccessibilityNodeInfo toggle = findCheckableDescendant(row);
                 if (toggle != null) {
+                    lastUiDiagnostic = "Wi-Fi label found; rowDepth=" + depth + ", class=" + toggle.getClassName() + ", checked=" + toggle.isChecked() + ", desired=" + desired;
                     if (toggle.isChecked() == desired) return true;
                     if (toggle.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
                 }
-                // Some vendor Settings screens expose the whole Wi-Fi row as
-                // clickable and omit a separate checkable Switch node.
-                if (depth <= 2 && container != node && container.isClickable()
-                        && container.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
-                if (container == root) break;
-                container = container.getParent();
+                if (row != node && row.isClickable()) {
+                    lastUiDiagnostic = "Wi-Fi row click; depth=" + depth + ", class=" + row.getClassName();
+                    if (row.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+                }
+                row = row.getParent();
             }
+            lastUiDiagnostic = "Wi-Fi label found but no switch/clickable row in nearest 3 levels";
         }
         for (int i = 0; i < node.getChildCount(); i++) {
             if (findWifiLabelAndToggle(node.getChild(i), root, desired)) return true;
