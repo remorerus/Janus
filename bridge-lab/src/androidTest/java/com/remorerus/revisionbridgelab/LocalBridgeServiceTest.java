@@ -101,6 +101,15 @@ public final class LocalBridgeServiceTest {
         }
     }
 
+    @Test public void rokidWifiEnableIntentUsesDocumentedAssistServerContract() {
+        Intent intent = LocalBridgeService.createRokidWifiEnableIntent();
+        assertEquals("com.rokid.os.master.assist.server.cmd", intent.getAction());
+        assertEquals("com.rokid.os.sprite.assistserver", intent.getPackage());
+        assertEquals("setting_change", intent.getStringExtra("cmd_type"));
+        assertEquals("[{\"key\":\"settings_wifi_enable\",\"value\":\"true\"}]",
+                intent.getStringExtra("value"));
+    }
+
     @Test public void legacyTargetSdkCanToggleWifiRadioAndRestoreOriginalState() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         assertEquals("Bridge Lab must use the proven legacy target SDK",
