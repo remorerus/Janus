@@ -199,7 +199,7 @@ public final class LocalBridgeService extends Service {
                             .getSystemService(WIFI_SERVICE);
                     legacyAccepted = wifiManager != null && wifiManager.setWifiEnabled(enabled);
                     response.put("legacyApiAccepted", legacyAccepted);
-                } catch (SecurityException | RuntimeException e) {
+                } catch (RuntimeException e) {
                     response.put("legacyApiError", e.getClass().getSimpleName()
                             + (e.getMessage() == null ? "" : ": " + e.getMessage()));
                     Log.w("RevisionBridgeLab", "Legacy WifiManager toggle rejected; trying Accessibility fallback", e);
