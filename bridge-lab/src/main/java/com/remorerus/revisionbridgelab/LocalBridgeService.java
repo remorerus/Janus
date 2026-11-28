@@ -181,6 +181,10 @@ public final class LocalBridgeService extends Service {
             case "wifi_enable":
             case "wifi_disable": {
                 boolean enabled = "wifi_enable".equals(command);
+                // RV101 research found a Rokid-specific persisted setting consumed by
+                // AssistServer. Request only the documented/proven ON value here.
+                // OFF is intentionally not sent: symmetry has not been verified on-device.
+                if (enabled) requestRokidWifiEnableSetting(response);
                 JSONObject before = wifiStatus();
                 if (before.optBoolean("enabled") == enabled) {
                     response.put("ok", true);
@@ -283,6 +287,32 @@ public final class LocalBridgeService extends Service {
                 response.put("detail", "Неизвестная команда: " + command);
         }
         return response;
+    }
+
+    /**
+     * Ask RV101 AssistServer to persist its Wi-Fi-enabled preference.
+     *
+     * sendBroadcast() has no delivery/result acknowledgement; the caller must
+     * still verify WifiManager state and must not treat this request as success.
+     */
+    private void requestRokidWifiEnableSetting(JSONObject response) {
+        try {
+            Intent intent = new Intent("com.rokid.os.master.assist.server.cmd");
+            intent.setPackage("com.rokid.os.sprite.assistserver");
+            intent.putExtra("cmd_type", "setting_change");
+            intent.putExtra("value",
+                    "[{\\"key\\":\\"settings_wifi_enable\\",\\"value\\":\\"true\\"}]");
+            sendBroadcast(intent);
+            response.put("rokidAssistServerBroadcastRequested", true);
+            response.put("rokidAssistServerSetting", "settings_wifi_enable=true");
+            response.put("rokidAssistServerReceiverConfirmed", false);
+        } catch (RuntimeException e) {
+            Log.w("RevisionBridgeLab", "Rokid AssistServer Wi-Fi preference request failed", e);
+            try {
+                response.put("rokidAssistServerBroadcastRequested", false);
+                response.put("rokidAssistServerError", e.getClass().getSimpleName());
+            } catch (Exception ignored) {}
+        }
     }
 
     private boolean waitForWifiState(boolean desired, long timeoutMs) {
