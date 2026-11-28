@@ -64,6 +64,8 @@ public final class LocalBridgeServiceTest {
     }
     @Test public void jsonStatusCommandReportsLiveServiceAndWifiState() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        Intent launch = new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Activity activity = InstrumentationRegistry.getInstrumentation().startActivitySync(launch);
         Intent service = new Intent(context, LocalBridgeService.class).setAction(LocalBridgeService.ACTION_START);
         context.startForegroundService(service);
         CountDownLatch responseLatch = new CountDownLatch(1);
@@ -95,6 +97,7 @@ public final class LocalBridgeServiceTest {
         } finally {
             client.close();
             context.stopService(service);
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(activity::finish);
         }
     }
 
