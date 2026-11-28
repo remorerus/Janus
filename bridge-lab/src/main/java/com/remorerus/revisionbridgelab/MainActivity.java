@@ -9,6 +9,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import org.java_websocket.client.WebSocketClient;
 import org.java_websocket.handshake.ServerHandshake;
+import org.json.JSONObject;
 import java.net.URI;
 
 public final class MainActivity extends Activity {
@@ -22,21 +23,20 @@ public final class MainActivity extends Activity {
         root.setGravity(Gravity.CENTER_HORIZONTAL);
         status = new TextView(this);
         status.setTextSize(18);
-        status.setText("RE:Vision — лаборатория связи\nПроверяю службу…");
+        status.setText("RE:Vision — лаборатория команд\nПроверяю службу…");
         root.addView(status);
-        addButton(root, "Запустить / восстановить Foreground Service", this::startServiceAndCheck);
-        addButton(root, "Проверить WebSocket", this::testSocket);
+        addButton(root, "Запустить / восстановить службу", this::startServiceAndCheck);
+        addButton(root, "Проверить канал и Wi-Fi", () -> sendCommand("status", null));
+        addButton(root, "Открыть настройки Wi-Fi", () -> sendCommand("open_wifi_settings", null));
+        addButton(root, "Открыть Janus", () -> sendCommand("open_janus", null));
         addButton(root, "Остановить службу", () -> {
             stopService(new Intent(this, LocalBridgeService.class));
             status.setText("Служба остановлена.");
         });
         TextView note = new TextView(this);
-        note.setText("\nАдрес: ws://127.0.0.1:38763/bridge\nДоступ только с этого устройства.\nAccessibility permission не используется.");
+        note.setText("\nЛокальный канал: 127.0.0.1:38763\nКоманды: status, open_wifi_settings, connect_wifi, open_janus.\nПодключение к Wi-Fi требует подтверждения системой.");
         root.addView(note);
         setContentView(root);
-
-        // Re-open recovery: if Android/YodaOS stopped the service while the UI was away,
-        // launching the lab app starts it again before checking the local socket.
         startServiceAndCheck();
     }
 
@@ -45,8 +45,8 @@ public final class MainActivity extends Activity {
             Intent i = new Intent(this, LocalBridgeService.class);
             i.setAction(LocalBridgeService.ACTION_START);
             startForegroundService(i);
-            status.setText("Запускаю / проверяю Foreground Service…");
-            status.postDelayed(this::testSocket, 1200);
+            status.setText("Запускаю Foreground Service…");
+            status.postDelayed(() -> sendCommand("status", null), 1200);
         } catch (Exception e) {
             status.setText("Не удалось запустить службу: " + e.getMessage());
         }
@@ -59,28 +59,34 @@ public final class MainActivity extends Activity {
         root.addView(b);
     }
 
-    private void testSocket() {
-        status.setText("Подключаюсь к 127.0.0.1:38763…");
+    private void sendCommand(String command, String network) {
+        status.setText("Команда: " + command + "…");
         new Thread(() -> {
             WebSocketClient client = null;
             try {
                 client = new WebSocketClient(new URI("ws://127.0.0.1:38763/bridge?token=" + LocalBridgeService.LAB_TOKEN)) {
                     @Override public void onOpen(ServerHandshake handshake) {
-                        send("LAB_PING");
+                        try {
+                            JSONObject request = new JSONObject();
+                            request.put("type", "command");
+                            request.put("command", command);
+                            if (network != null) request.put("network", network);
+                            send(request.toString());
+                        } catch (Exception e) {
+                            runOnUiThread(() -> status.setText("Ошибка формирования команды: " + e.getMessage()));
+                        }
                     }
                     @Override public void onMessage(String message) {
-                        runOnUiThread(() -> status.setText("УСПЕХ: локальный WebSocket ответил\n" + message));
+                        runOnUiThread(() -> status.setText("Ответ Android:\n" + message));
                         close();
                     }
-                    @Override public void onClose(int code, String reason, boolean remote) {
-                        if (code != 1000) runOnUiThread(() -> status.setText("WebSocket закрыт: " + reason));
-                    }
+                    @Override public void onClose(int code, String reason, boolean remote) {}
                     @Override public void onError(Exception ex) {
                         runOnUiThread(() -> status.setText("Ошибка WebSocket: " + ex.getMessage()));
                     }
                 };
-                client.connectBlocking(6, java.util.concurrent.TimeUnit.SECONDS);
-                if (!client.isOpen()) runOnUiThread(() -> status.setText("Нет соединения. Служба или WebSocket не поднялись."));
+                boolean connected = client.connectBlocking(6, java.util.concurrent.TimeUnit.SECONDS);
+                if (!connected) runOnUiThread(() -> status.setText("Нет соединения: служба или WebSocket не отвечают."));
             } catch (Exception e) {
                 String message = e.getMessage();
                 runOnUiThread(() -> status.setText("Ошибка: " + message));
