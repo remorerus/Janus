@@ -118,16 +118,20 @@ public final class LocalBridgeServiceTest {
                 context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
         assertNotNull("WifiManager unavailable in emulator", wifi);
         boolean original = wifi.isWifiEnabled();
-        boolean changed = false;
         try {
             @SuppressWarnings("deprecation")
-            boolean accepted = wifi.setWifiEnabled(!original);
-            assertTrue("Legacy WifiManager.setWifiEnabled was rejected", accepted);
-            assertTrue("Wi-Fi radio did not reach requested state",
-                    awaitWifiState(wifi, !original, 12000L));
-            changed = true;
+            boolean enableAccepted = wifi.setWifiEnabled(true);
+            assertTrue("Legacy WifiManager rejected Wi-Fi enable", enableAccepted);
+            assertTrue("Wi-Fi radio did not enable",
+                    awaitWifiState(wifi, true, 12000L));
+
+            @SuppressWarnings("deprecation")
+            boolean disableAccepted = wifi.setWifiEnabled(false);
+            assertTrue("Legacy WifiManager rejected Wi-Fi disable", disableAccepted);
+            assertTrue("Wi-Fi radio did not disable",
+                    awaitWifiState(wifi, false, 12000L));
         } finally {
-            if (changed || wifi.isWifiEnabled() != original) {
+            if (wifi.isWifiEnabled() != original) {
                 @SuppressWarnings("deprecation")
                 boolean restoreAccepted = wifi.setWifiEnabled(original);
                 assertTrue("Could not restore emulator Wi-Fi state", restoreAccepted);
