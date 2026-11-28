@@ -121,6 +121,7 @@ public final class LocalBridgeService extends Service {
                 response.put("uptimeMs", Math.max(0, System.currentTimeMillis() - startedAt));
                 response.put("accessibilityEnabled", WifiAccessibilityService.isEnabled(this));
                 response.put("accessibilityConnected", WifiAccessibilityService.isConnected());
+                response.put("accessibilityDiagnostic", WifiAccessibilityService.getLastUiDiagnostic());
                 response.put("wifi", wifiStatus());
                 break;
             case "open_accessibility_settings":
