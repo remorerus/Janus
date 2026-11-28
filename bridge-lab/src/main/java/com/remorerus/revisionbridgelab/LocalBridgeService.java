@@ -92,7 +92,7 @@ public final class LocalBridgeService extends Service {
                     }
                 }
                 @Override public void onError(WebSocket conn, Exception ex) {
-                    listening = false;
+                    if (conn == null) listening = false;
                     Log.e("RevisionBridgeLab", "WebSocket server error", ex);
                 }
                 @Override public void onStart() {
