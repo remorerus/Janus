@@ -55,7 +55,7 @@ function sendCommand(command, network) {
       };
       socket.onerror = () => finish(new Error('Локальный канал Android недоступен.'));
       socket.onclose = event => { if (!settled) finish(new Error('Канал закрыт. Код ' + event.code)); };
-      setTimeout(() => finish(new Error('Истекло время ожидания ответа Android.')), 8000);
+      setTimeout(() => finish(new Error('Истекло время ожидания ответа Android.')), 12000);
     } catch (e) { finish(e); }
   });
 }
@@ -102,7 +102,7 @@ export default {
         if (result.alreadyConnected) message = 'Уже подключено к ' + result.targetSsid + '.';
         else message = 'Открыт список Wi-Fi. Пытаюсь выбрать сохранённую сеть ' + result.targetSsid + '. Если появится запрос пароля или подтверждения, потребуется действие пользователя.';
       } else if (request.action === 'wifi_enable' || request.action === 'wifi_disable') {
-        message = result.verified ? 'Состояние Wi-Fi проверено.' : 'Запрос на переключение Wi-Fi отправлен. Проверяю результат отдельной командой статуса.';
+        message = result.verified ? (result.wifi && result.wifi.enabled ? 'Wi-Fi включён. Проверка подтвердила результат.' : 'Wi-Fi выключен. Проверка подтвердила результат.') : 'Не удалось подтвердить переключение Wi-Fi.';
       } else if (request.action === 'open_accessibility_settings') {
         message = 'Открыты специальные возможности. Включи службу Ревижн — управление Wi-Fi вручную, затем повтори команду.';
       } else if (request.action === 'open_wifi_settings') {

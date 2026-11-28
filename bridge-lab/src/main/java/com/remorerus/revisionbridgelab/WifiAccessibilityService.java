@@ -161,7 +161,7 @@ public final class WifiAccessibilityService extends AccessibilityService {
     private static boolean isWifiLabel(AccessibilityNodeInfo node) {
         String label = normalize(node.getText()) + " " + normalize(node.getContentDescription());
         return (label.contains("wi-fi") || label.contains("wifi")
-                || label.contains("вайфай") || label.contains("вайфи"))
+                || label.contains("вайфай") || label.contains("вайфи") || label.contains("wlan"))
                 && !label.contains("hotspot") && !label.contains("tether");
     }
 
@@ -191,40 +191,51 @@ public final class WifiAccessibilityService extends AccessibilityService {
         }, 500);
     }
 
-    private static boolean containsWifiLabel(AccessibilityNodeInfo node) {
-        if (node == null) return false;
-        if (isWifiLabel(node)) return true;
-        for (int i = 0; i < node.getChildCount(); i++) {
-            if (containsWifiLabel(node.getChild(i))) return true;
-        }
-        return false;
-    }
-
     private static boolean setWifiSwitch(AccessibilityNodeInfo root, boolean desired) {
         if (root == null) return false;
-        return findWifiSwitch(root, root, desired);
+        return findWifiLabelAndToggle(root, root, desired);
     }
 
-    private static boolean findWifiSwitch(AccessibilityNodeInfo node,
-                                          AccessibilityNodeInfo root, boolean desired) {
+    /*
+     * Android Settings and the Internet quick panel expose the Wi-Fi label and
+     * its Switch as siblings in an accessibility row. Search outward from the
+     * label to the nearest shared container instead of assuming the label is
+     * an ancestor of the Switch (or that both are within only three levels).
+     */
+    private static boolean findWifiLabelAndToggle(AccessibilityNodeInfo node,
+                                                   AccessibilityNodeInfo root,
+                                                   boolean desired) {
         if (node == null) return false;
-        if (node.isCheckable()) {
-            AccessibilityNodeInfo ancestor = node;
-            for (int depth = 0; ancestor != null && depth < 3; depth++) {
-                if (containsWifiLabel(ancestor)) {
-                    if (node.isChecked() == desired) return true;
-                    if (node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
-                    if (ancestor.isClickable()
-                            && ancestor.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
-                    break;
+        if (isWifiLabel(node)) {
+            AccessibilityNodeInfo container = node;
+            for (int depth = 0; container != null && depth < 9; depth++) {
+                AccessibilityNodeInfo toggle = findCheckableDescendant(container);
+                if (toggle != null) {
+                    if (toggle.isChecked() == desired) return true;
+                    if (toggle.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
                 }
-                ancestor = ancestor.getParent();
+                // Some vendor Settings screens expose the whole Wi-Fi row as
+                // clickable and omit a separate checkable Switch node.
+                if (depth <= 2 && container != node && container.isClickable()
+                        && container.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+                if (container == root) break;
+                container = container.getParent();
             }
         }
         for (int i = 0; i < node.getChildCount(); i++) {
-            if (findWifiSwitch(node.getChild(i), root, desired)) return true;
+            if (findWifiLabelAndToggle(node.getChild(i), root, desired)) return true;
         }
         return false;
+    }
+
+    private static AccessibilityNodeInfo findCheckableDescendant(AccessibilityNodeInfo node) {
+        if (node == null) return null;
+        if (node.isCheckable()) return node;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo found = findCheckableDescendant(node.getChild(i));
+            if (found != null) return found;
+        }
+        return null;
     }
 
     private static boolean scrollForward(AccessibilityNodeInfo node) {

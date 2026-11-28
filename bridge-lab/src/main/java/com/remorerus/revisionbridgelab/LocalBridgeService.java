@@ -139,10 +139,11 @@ public final class LocalBridgeService extends Service {
                     response.put("detail", "Разрешены только Studio и Local_Network_5G.");
                     break;
                 }
-                if (!WifiAccessibilityService.isEnabled(this)) {
+                if (!WifiAccessibilityService.isEnabled(this)
+                        || !WifiAccessibilityService.isConnected()) {
                     response.put("ok", false);
-                    response.put("error", "accessibility_required");
-                    response.put("detail", "Сначала включи RE:Vision — управление Wi-Fi в настройках специальных возможностей очков.");
+                    response.put("error", "accessibility_not_ready");
+                    response.put("detail", "Служба RE:Vision — управление Wi-Fi не подключена. Открой специальные возможности, выключи и снова включи эту службу, затем повтори команду.");
                     response.put("targetSsid", ssid);
                     break;
                 }
@@ -175,31 +176,48 @@ public final class LocalBridgeService extends Service {
             }
             case "wifi_enable":
             case "wifi_disable": {
-                if (!WifiAccessibilityService.isEnabled(this)) {
-                    response.put("ok", false);
-                    response.put("error", "accessibility_required");
-                    response.put("detail", "Для управления переключателем Wi-Fi включи службу RE:Vision в специальных возможностях.");
+                boolean enabled = "wifi_enable".equals(command);
+                JSONObject before = wifiStatus();
+                if (before.optBoolean("enabled") == enabled) {
+                    response.put("ok", true);
+                    response.put("verified", true);
+                    response.put("alreadyInRequestedState", true);
+                    response.put("wifi", before);
+                    response.put("message", enabled ? "Wi-Fi уже включён." : "Wi-Fi уже выключен.");
                     break;
                 }
-                boolean enabled = "wifi_enable".equals(command);
+                if (!WifiAccessibilityService.isEnabled(this)
+                        || !WifiAccessibilityService.isConnected()) {
+                    response.put("ok", false);
+                    response.put("error", "accessibility_not_ready");
+                    response.put("detail", "Служба RE:Vision — управление Wi-Fi не подключена. Включи её в специальных возможностях и проверь, что в статусе указано «служба подключена».");
+                    response.put("wifi", before);
+                    break;
+                }
                 WifiAccessibilityService.queueWifiToggle(this, enabled);
                 Intent panel = new Intent("android.settings.panel.action.INTERNET_CONNECTIVITY")
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 boolean opened = launchActivity(panel);
                 if (!opened) opened = launchActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                response.put("ok", opened);
+                boolean verified = opened && waitForWifiState(enabled, 4000L);
+                if (!verified) WifiAccessibilityService.clearPending(this);
+                JSONObject actual = wifiStatus();
+                response.put("ok", verified);
                 response.put("opened", opened);
                 response.put("requestedEnabled", enabled);
-                response.put("verified", false);
-                response.put("selectionPending", opened);
-                response.put("wifi", wifiStatus());
-                response.put("message", opened
-                        ? "Открыта системная панель. Мост попробует переключить Wi-Fi; результат проверяется отдельным запросом статуса."
-                        : "Не удалось открыть системную панель Wi-Fi.");
-                if (!opened) {
-                    response.put("error", "wifi_panel_unavailable");
-                    WifiAccessibilityService.clearPending(this);
+                response.put("verified", verified);
+                response.put("wifi", actual);
+                response.put("message", verified
+                        ? (enabled ? "Wi-Fi включён и проверен." : "Wi-Fi выключен и проверен.")
+                        : (opened
+                            ? "Android открыл панель, но фактическое состояние Wi-Fi не изменилось. Команда не выполнена."
+                            : "Не удалось открыть системную панель Wi-Fi."));
+                if (!verified) {
+                    response.put("error", opened ? "wifi_toggle_not_verified" : "wifi_panel_unavailable");
+                    response.put("detail", opened
+                            ? "Не удалось подтвердить переключение Wi-Fi. Проверь, что служба специальных возможностей RE:Vision подключена и что системная панель показывает переключатель Wi-Fi."
+                            : "Android не смог открыть панель управления Wi-Fi.");
                 }
                 break;
             }
@@ -227,6 +245,24 @@ public final class LocalBridgeService extends Service {
                 response.put("detail", "Неизвестная команда: " + command);
         }
         return response;
+    }
+
+    private boolean waitForWifiState(boolean desired, long timeoutMs) {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            try {
+                WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+                if (wifi != null && wifi.isWifiEnabled() == desired) return true;
+            } catch (SecurityException e) {
+                Log.w("RevisionBridgeLab", "Cannot verify Wi-Fi state", e);
+            }
+            try { Thread.sleep(200L); }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return false;
     }
 
     private JSONObject wifiStatus() throws Exception {
