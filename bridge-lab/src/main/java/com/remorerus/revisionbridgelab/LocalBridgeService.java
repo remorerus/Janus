@@ -306,7 +306,7 @@ public final class LocalBridgeService extends Service {
             response.put("rokidAssistServerBroadcastRequested", true);
             response.put("rokidAssistServerSetting", "settings_wifi_enable=true");
             response.put("rokidAssistServerReceiverConfirmed", false);
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
             Log.w("RevisionBridgeLab", "Rokid AssistServer Wi-Fi preference request failed", e);
             try {
                 response.put("rokidAssistServerBroadcastRequested", false);
