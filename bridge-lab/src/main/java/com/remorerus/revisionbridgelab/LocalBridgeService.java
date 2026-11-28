@@ -190,12 +190,43 @@ public final class LocalBridgeService extends Service {
                     response.put("message", enabled ? "Wi-Fi уже включён." : "Wi-Fi уже выключен.");
                     break;
                 }
+                // First try the same legacy API path used by the original Voice Bridge.
+                // This lab APK deliberately targets API 28; Android 10+ still allows
+                // setWifiEnabled() for legacy-target apps (subject to OEM policy).
+                boolean legacyAccepted = false;
+                try {
+                    WifiManager wifiManager = (WifiManager) getApplicationContext()
+                            .getSystemService(WIFI_SERVICE);
+                    legacyAccepted = wifiManager != null && wifiManager.setWifiEnabled(enabled);
+                    response.put("legacyApiAccepted", legacyAccepted);
+                } catch (SecurityException | RuntimeException e) {
+                    response.put("legacyApiError", e.getClass().getSimpleName()
+                            + (e.getMessage() == null ? "" : ": " + e.getMessage()));
+                    Log.w("RevisionBridgeLab", "Legacy WifiManager toggle rejected; trying Accessibility fallback", e);
+                }
+                if (legacyAccepted && waitForWifiState(enabled, 12000L)) {
+                    JSONObject actual = wifiStatus();
+                    response.put("ok", true);
+                    response.put("verified", true);
+                    response.put("method", "WifiManager.setWifiEnabled(targetSdk=28)");
+                    response.put("requestedEnabled", enabled);
+                    response.put("wifi", actual);
+                    response.put("message", enabled
+                            ? "Wi-Fi включён через совместимый системный API и проверен."
+                            : "Wi-Fi выключен через совместимый системный API и проверен.");
+                    break;
+                }
+
+                // If OEM policy rejects the legacy API or it does not reach the
+                // requested state, fall back to the system UI + Accessibility.
                 if (!WifiAccessibilityService.isEnabled(this)
                         || !WifiAccessibilityService.isConnected()) {
                     response.put("ok", false);
-                    response.put("error", "accessibility_not_ready");
-                    response.put("detail", "Служба RE:Vision — управление Wi-Fi не подключена. Включи её в специальных возможностях и проверь, что в статусе указано «служба подключена».");
-                    response.put("wifi", before);
+                    response.put("error", legacyAccepted ? "legacy_api_not_verified" : "accessibility_not_ready");
+                    response.put("detail", legacyAccepted
+                            ? "Системный API принял запрос, но Wi-Fi не перешёл в нужное состояние; Accessibility fallback не подключён."
+                            : "Системный API не разрешил переключение, а служба RE:Vision — управление Wi-Fi не подключена.");
+                    response.put("wifi", wifiStatus());
                     break;
                 }
                 WifiAccessibilityService.queueWifiToggle(this, enabled);
