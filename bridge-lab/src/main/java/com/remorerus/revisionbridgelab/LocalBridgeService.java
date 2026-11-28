@@ -289,6 +289,15 @@ public final class LocalBridgeService extends Service {
         return response;
     }
 
+    static Intent createRokidWifiEnableIntent() {
+        Intent intent = new Intent("com.rokid.os.master.assist.server.cmd");
+        intent.setPackage("com.rokid.os.sprite.assistserver");
+        intent.putExtra("cmd_type", "setting_change");
+        intent.putExtra("value",
+                "[{\"key\":\"settings_wifi_enable\",\"value\":\"true\"}]");
+        return intent;
+    }
+
     /**
      * Ask RV101 AssistServer to persist its Wi-Fi-enabled preference.
      *
@@ -297,12 +306,7 @@ public final class LocalBridgeService extends Service {
      */
     private void requestRokidWifiEnableSetting(JSONObject response) {
         try {
-            Intent intent = new Intent("com.rokid.os.master.assist.server.cmd");
-            intent.setPackage("com.rokid.os.sprite.assistserver");
-            intent.putExtra("cmd_type", "setting_change");
-            intent.putExtra("value",
-                    "[{\"key\":\"settings_wifi_enable\",\"value\":\"true\"}]");
-            sendBroadcast(intent);
+            sendBroadcast(createRokidWifiEnableIntent());
             response.put("rokidAssistServerBroadcastRequested", true);
             response.put("rokidAssistServerSetting", "settings_wifi_enable=true");
             response.put("rokidAssistServerReceiverConfirmed", false);
