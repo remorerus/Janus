@@ -1,22 +1,43 @@
 # RE:Vision Bridge Lab
 
-This is a disposable, isolated probe. It does not replace the production Voice Bridge.
+Изолированная лабораторная сборка для проверки связи Rokid AIUI ↔ Android Foreground Service. Не заменяет production Voice Bridge и не меняет основной Android-проект RE:Vision.
 
-## Test sequence
+## Установка и проверка
 
-1. Install `bridge-lab-debug.apk` on the Rokid glasses.
-2. Open **RE:Vision Bridge Lab** and tap **Запустить Foreground Service**.
-3. Confirm the app reports a successful loopback echo from `127.0.0.1:38763`.
-4. Import this AIUI project in AIUI Studio and upload its test agent to the same glasses.
-5. Open the test agent page and tap **Проверить связь**.
-6. Leave the AIUI page open for at least 2 minutes. It sends a heartbeat every 15 seconds and automatically reconnects if the socket closes.\n7. Close the Android lab app's visible screen (the Foreground Service must remain in the notification shade), then return to the AIUI test page.\n8. Repeat with the glasses screen off for 2–5 minutes. Wake the glasses and check whether heartbeat responses resume.
+1. Установить APK на очки и открыть **RE:Vision Bridge Lab**.
+2. Убедиться, что приложение показывает JSON-ответ команды `status` и `running: true`.
+3. Импортировать `aiui/bridge-lab` в AIUI Studio, собрать/загрузить тестовый агент на те же очки.
+4. Проверить голосовые фразы:
+   - «Ревижн, статус»
+   - «Ревижн, открой Wi-Fi»
+   - «Ревижн, подключись к Студио»
+   - «Ревижн, подключись к Локал Нетворк»
+   - «Ревижн, открой Janus»
+5. Повторить после выхода из AIUI и после выключения экрана очков.
 
-## What each result proves
+## Командный протокол
 
-- APK self-test success: Android Foreground Service and its local WebSocket server work on the device.
-- AIUI test success: AIUI JavaScript can reach the Android app through loopback on that firmware.
-- Success after closing AIUI UI / screen-off: evidence that the foreground service and channel survive those lifecycle conditions. Repeat several times before adopting it.
+WebSocket: `ws://127.0.0.1:38763/bridge?token=revision-lab-only`
 
-The server binds only to `127.0.0.1`, not the LAN interface. A token is required. The token is a lab-only constant and must be replaced with a proper pairing secret before production use.
+JSON-команды:
+- `{"type":"command","command":"status"}`
+- `{"type":"command","command":"open_wifi_settings"}`
+- `{"type":"command","command":"connect_wifi","network":"Studio"}`
+- `{"type":"command","command":"connect_wifi","network":"Local_Network_5G"}`
+- `{"type":"command","command":"open_janus"}`
 
-No AccessibilityService, special-access settings, or Windows companion is involved.
+Ответ `status` сообщает состояние listener, Wi-Fi и SSID, если Android разрешил его прочитать.
+
+## Ограничения Android
+
+- `connect_wifi` открывает системный список Wi-Fi и указывает целевой SSID. Пользователь должен выбрать сеть и подтвердить её. Подключение не считается успешным до повторной проверки `status`.
+- Прямое переключение радио Wi-Fi обычным приложением ограничено Android 10+. Команды включения/выключения не объявляются выполненными.
+- Имя сети может быть скрыто Android без разрешения геолокации и включённой системной геолокации.
+- Запуск Janus и системных настроек из фоновой службы может быть запрещён прошивкой. В таком случае мост вернёт ошибку, а не ложный успех.
+- SSID Studio задан как `Studio`; Local Network — отдельная сеть `Local_Network_5G`.
+
+## Безопасность
+
+Сервер слушает только `127.0.0.1`, а не LAN-интерфейс. Требуется lab-токен. Токен статический и предназначен только для лабораторной проверки; перед production его необходимо заменить полноценным механизмом сопряжения.
+
+В этой сборке нет AccessibilityService и попыток обходить ограничения Android.
