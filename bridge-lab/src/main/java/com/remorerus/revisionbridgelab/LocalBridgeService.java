@@ -70,8 +70,11 @@ public final class LocalBridgeService extends Service {
                 @Override public void onClose(WebSocket conn, int code, String reason, boolean remote) {}
                 @Override public void onMessage(WebSocket conn, String message) {
                     try {
-                        JSONObject request = new JSONObject(message);
-                        if ("command".equals(request.optString("type"))) conn.send(handleCommand(request).toString());
+                        JSONObject request = null;
+                        if (message != null && message.trim().startsWith("{")) {
+                            try { request = new JSONObject(message); } catch (Exception ignored) {}
+                        }
+                        if (request != null && "command".equals(request.optString("type"))) conn.send(handleCommand(request).toString());
                         else {
                             JSONObject response = new JSONObject();
                             response.put("ok", true);
@@ -200,7 +203,7 @@ public final class LocalBridgeService extends Service {
                 boolean opened = launchActivity(panel);
                 if (!opened) opened = launchActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                boolean verified = opened && waitForWifiState(enabled, 4000L);
+                boolean verified = opened && waitForWifiState(enabled, 12000L);
                 if (!verified) WifiAccessibilityService.clearPending(this);
                 JSONObject actual = wifiStatus();
                 response.put("ok", verified);
@@ -208,6 +211,9 @@ public final class LocalBridgeService extends Service {
                 response.put("requestedEnabled", enabled);
                 response.put("verified", verified);
                 response.put("wifi", actual);
+                response.put("accessibilityEnabled", WifiAccessibilityService.isEnabled(this));
+                response.put("accessibilityConnected", WifiAccessibilityService.isConnected());
+                response.put("accessibilityDiagnostic", WifiAccessibilityService.getLastUiDiagnostic());
                 response.put("message", verified
                         ? (enabled ? "Wi-Fi включён и проверен." : "Wi-Fi выключен и проверен.")
                         : (opened
@@ -216,7 +222,7 @@ public final class LocalBridgeService extends Service {
                 if (!verified) {
                     response.put("error", opened ? "wifi_toggle_not_verified" : "wifi_panel_unavailable");
                     response.put("detail", opened
-                            ? "Не удалось подтвердить переключение Wi-Fi. Проверь, что служба специальных возможностей RE:Vision подключена и что системная панель показывает переключатель Wi-Fi."
+                            ? "Не удалось подтвердить переключение Wi-Fi за 12 секунд. Фактическое состояние Wi-Fi не достигнуто; смотри accessibilityDiagnostic в ответе Android."
                             : "Android не смог открыть панель управления Wi-Fi.");
                 }
                 break;
