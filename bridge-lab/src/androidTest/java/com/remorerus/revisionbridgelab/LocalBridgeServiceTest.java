@@ -62,4 +62,40 @@ public final class LocalBridgeServiceTest {
             context.stopService(service);
         }
     }
+    @Test public void jsonStatusCommandReportsLiveServiceAndWifiState() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        Intent service = new Intent(context, LocalBridgeService.class).setAction(LocalBridgeService.ACTION_START);
+        context.startForegroundService(service);
+        CountDownLatch responseLatch = new CountDownLatch(1);
+        AtomicReference<String> response = new AtomicReference<>();
+        AtomicReference<String> error = new AtomicReference<>();
+        WebSocketClient client = new WebSocketClient(new URI(
+                "ws://127.0.0.1:38763/bridge?token=" + LocalBridgeService.LAB_TOKEN)) {
+            @Override public void onOpen(ServerHandshake handshake) {
+                send("{\\"type\\":\\"command\\",\\"command\\":\\"status\\"}");
+            }
+            @Override public void onMessage(String message) {
+                response.set(message);
+                responseLatch.countDown();
+                close();
+            }
+            @Override public void onClose(int code, String reason, boolean remote) {}
+            @Override public void onError(Exception ex) { error.set(ex.toString()); }
+        };
+        try {
+            assertTrue("WebSocket did not connect: " + error.get(),
+                    client.connectBlocking(8, TimeUnit.SECONDS));
+            assertTrue("status response timed out: " + error.get(),
+                    responseLatch.await(5, TimeUnit.SECONDS));
+            org.json.JSONObject json = new org.json.JSONObject(response.get());
+            assertTrue(response.get(), json.optBoolean("ok"));
+            assertTrue(response.get(), json.optBoolean("running"));
+            assertTrue(response.get(), json.has("wifi"));
+            assertTrue(response.get(), json.getJSONObject("wifi").has("enabled"));
+        } finally {
+            client.close();
+            context.stopService(service);
+        }
+    }
+
 }
