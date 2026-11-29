@@ -24,7 +24,7 @@
 </script>
 
 <script setup>
-const SOCKET_URL = 'ws://127.0.0.1:38763/bridge?token=revision-lab-only';
+const SOCKET_URL = 'ws://127.0.0.1:38763/bridge?token=revision-lab-only&client=aiui-lab';
 
 function speak(text) {
   try {
