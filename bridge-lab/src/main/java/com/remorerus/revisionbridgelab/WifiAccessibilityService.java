@@ -26,6 +26,7 @@ public final class WifiAccessibilityService extends AccessibilityService {
     private static volatile WifiAccessibilityService instance;
     private static volatile String lastUiDiagnostic = "Accessibility ещё не получила событие системного интерфейса";
     private static volatile String lastLoggedUiDiagnostic = "";
+    private static volatile boolean interrupted;
     public static String getLastUiDiagnostic() { return lastUiDiagnostic; }
 
     public static boolean isEnabled(Context context) {
@@ -45,6 +46,10 @@ public final class WifiAccessibilityService extends AccessibilityService {
 
     public static boolean isConnected() {
         return instance != null;
+    }
+
+    public static boolean isInterrupted() {
+        return interrupted;
     }
 
     public static void queueNetwork(Context context, String ssid) {
@@ -76,6 +81,7 @@ public final class WifiAccessibilityService extends AccessibilityService {
     @Override public void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
+        interrupted = false;
         lastUiDiagnostic = "Accessibility service connected";
         BridgeDiag.log("A11Y_CONNECTED", "enabled=" + isEnabled(this) + " connected=true");
         Log.i(TAG, "Optional Wi-Fi Accessibility helper connected");
@@ -88,6 +94,10 @@ public final class WifiAccessibilityService extends AccessibilityService {
         CharSequence packageName = root.getPackageName();
         String pkg = packageName == null ? "" : packageName.toString();
         if (!"com.android.settings".equals(pkg) && !"com.android.systemui".equals(pkg)) return;
+        if (interrupted) {
+            interrupted = false;
+            BridgeDiag.log("A11Y_RESUMED", "eventDelivery=true");
+        }
         lastUiDiagnostic = "package=" + pkg + ", event=" + event.getEventType();
         if (!lastUiDiagnostic.equals(lastLoggedUiDiagnostic)) {
             lastLoggedUiDiagnostic = lastUiDiagnostic;
@@ -264,6 +274,7 @@ public final class WifiAccessibilityService extends AccessibilityService {
     }
 
     @Override public void onInterrupt() {
+        interrupted = true;
         lastUiDiagnostic = "Accessibility event delivery interrupted by Android";
         BridgeDiag.log("A11Y_INTERRUPTED", "enabled=" + isEnabled(this)
                 + " connected=" + (instance != null));
@@ -273,6 +284,7 @@ public final class WifiAccessibilityService extends AccessibilityService {
     @Override public boolean onUnbind(android.content.Intent intent) {
         boolean wasInstance = instance == this;
         if (wasInstance) instance = null;
+        interrupted = false;
         lastUiDiagnostic = "Accessibility service unbound";
         BridgeDiag.log("A11Y_UNBOUND", "wasConnected=" + wasInstance
                 + " enabled=" + isEnabled(this));
@@ -282,6 +294,7 @@ public final class WifiAccessibilityService extends AccessibilityService {
     @Override public void onDestroy() {
         boolean wasInstance = instance == this;
         if (wasInstance) instance = null;
+        interrupted = false;
         lastUiDiagnostic = "Accessibility service destroyed";
         BridgeDiag.log("A11Y_DESTROY", "wasConnected=" + wasInstance
                 + " enabled=" + isEnabled(this));
