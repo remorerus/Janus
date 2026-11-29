@@ -10,6 +10,10 @@ import org.java_websocket.handshake.ServerHandshake;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import java.net.URI;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import org.java_websocket.WebSocket;
+import org.java_websocket.server.WebSocketServer;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -98,6 +102,80 @@ public final class LocalBridgeServiceTest {
             client.close();
             context.stopService(service);
             InstrumentationRegistry.getInstrumentation().runOnMainSync(activity::finish);
+        }
+    }
+
+
+    @Test public void serviceRestartsWebSocketAfterPortConflictIsReleased() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        Intent service = new Intent(context, LocalBridgeService.class)
+                .setAction(LocalBridgeService.ACTION_START);
+        context.stopService(service);
+        Thread.sleep(500L);
+
+        CountDownLatch blockerStarted = new CountDownLatch(1);
+        WebSocketServer blocker = new WebSocketServer(new InetSocketAddress(
+                InetAddress.getByName("127.0.0.1"), 38763)) {
+            @Override public void onOpen(WebSocket conn, ServerHandshake handshake) {}
+            @Override public void onClose(WebSocket conn, int code, String reason, boolean remote) {}
+            @Override public void onMessage(WebSocket conn, String message) {}
+            @Override public void onError(WebSocket conn, Exception ex) {}
+            @Override public void onStart() { blockerStarted.countDown(); }
+        };
+        blocker.setReuseAddr(true);
+
+        try {
+            blocker.start();
+            assertTrue("Port-conflict fixture did not start",
+                    blockerStarted.await(5, TimeUnit.SECONDS));
+
+            context.startForegroundService(service);
+            // Allow the lab server's first bind attempt and first backoff retry to occur.
+            Thread.sleep(1500L);
+        } finally {
+            try { blocker.stop(1000); } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw e;
+            }
+        }
+
+        boolean recovered = false;
+        long deadline = System.currentTimeMillis() + 15000L;
+        while (System.currentTimeMillis() < deadline && !recovered) {
+            recovered = canReadLiveStatus();
+            if (!recovered) Thread.sleep(300L);
+        }
+
+        context.stopService(service);
+        assertTrue("Bridge Lab did not recover its WebSocket listener after the port became free",
+                recovered);
+    }
+
+    private static boolean canReadLiveStatus() throws Exception {
+        CountDownLatch responseLatch = new CountDownLatch(1);
+        AtomicReference<String> response = new AtomicReference<>();
+        WebSocketClient client = new WebSocketClient(new URI(
+                "ws://127.0.0.1:38763/bridge?token=" + LocalBridgeService.LAB_TOKEN)) {
+            @Override public void onOpen(ServerHandshake handshake) {
+                send("{\\"type\\":\\"command\\",\\"command\\":\\"status\\"}");
+            }
+            @Override public void onMessage(String message) {
+                response.set(message);
+                responseLatch.countDown();
+                close();
+            }
+            @Override public void onClose(int code, String reason, boolean remote) {}
+            @Override public void onError(Exception ex) {}
+        };
+        try {
+            if (!client.connectBlocking(1, TimeUnit.SECONDS)) return false;
+            if (!responseLatch.await(1, TimeUnit.SECONDS)) return false;
+            org.json.JSONObject json = new org.json.JSONObject(response.get());
+            return json.optBoolean("ok") && json.optBoolean("running");
+        } catch (Exception ignored) {
+            return false;
+        } finally {
+            client.close();
         }
     }
 
