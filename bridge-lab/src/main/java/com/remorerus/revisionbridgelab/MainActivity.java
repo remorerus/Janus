@@ -180,7 +180,7 @@ public final class MainActivity extends Activity {
                             // Preserve non-JSON diagnostic responses as received.
                         }
                         final String displayMessage = readable;
-                        runOnUiThread(() -> status.setText("Ответ Android:\\n" + displayMessage));
+                        runOnUiThread(() -> status.setText("Ответ Android:\n" + displayMessage));
                         close();
                     }
                     @Override public void onClose(int code, String reason, boolean remote) {}
