@@ -168,6 +168,9 @@ public final class LocalBridgeService extends Service {
                             BridgeDiag.log("COMMAND_EXECUTED", "command=" + cmdName + " ok=" + result.optBoolean("ok")
                                     + " verified=" + result.optBoolean("verified")
                                     + " error=" + result.optString("error", "-"));
+                            if ("status".equals(cmdName)) {
+                                BridgeDiag.logStatusSnapshot(result);
+                            }
                             conn.send(result.toString());
                         }
                         else {
@@ -275,6 +278,7 @@ public final class LocalBridgeService extends Service {
                 response.put("accessibilityConnected", WifiAccessibilityService.isConnected());
                 response.put("accessibilityDiagnostic", WifiAccessibilityService.getLastUiDiagnostic());
                 response.put("wifi", wifiStatus());
+                response.put("diagnostics", BridgeDiag.environmentSnapshot(this));
                 break;
             case "open_accessibility_settings":
                 openSystemScreen(Settings.ACTION_ACCESSIBILITY_SETTINGS, response, "accessibility_settings");
