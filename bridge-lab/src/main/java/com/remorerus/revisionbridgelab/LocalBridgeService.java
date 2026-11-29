@@ -107,7 +107,7 @@ public final class LocalBridgeService extends Service {
                 }
                 @Override public void onStart() {
                     synchronized (LocalBridgeService.this) {
-                        if (server == this) {
+                        if (!destroyed && server == this) {
                             listening = true;
                             serverStarting = false;
                             recoveryAttempt = 0;
@@ -163,7 +163,8 @@ public final class LocalBridgeService extends Service {
                 response.put("running", listening);
                 response.put("serverState", listening ? "LISTENING"
                         : (serverStarting ? "STARTING"
-                        : (server != null ? "SERVER_OBJECT_NOT_LISTENING" : "STOPPED")));
+                        : (server != null ? "SERVER_OBJECT_NOT_LISTENING"
+                        : (recoveryAttempt > 0 ? "RECOVERING" : "STOPPED"))));
                 response.put("serverObjectPresent", server != null);
                 response.put("recoveryAttempt", recoveryAttempt);
                 response.put("uptimeMs", Math.max(0, System.currentTimeMillis() - startedAt));
