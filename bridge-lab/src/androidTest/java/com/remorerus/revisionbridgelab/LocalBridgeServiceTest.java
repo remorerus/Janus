@@ -98,6 +98,20 @@ public final class LocalBridgeServiceTest {
             assertTrue(response.get(), json.optBoolean("running"));
             assertTrue(response.get(), json.has("wifi"));
             assertTrue(response.get(), json.getJSONObject("wifi").has("enabled"));
+
+            // Safe diagnostics report permission/service state only, never location coordinates
+            // or a Wi-Fi network name.
+            assertTrue(response.get(), json.has("diagnostics"));
+            org.json.JSONObject diagnostics = json.getJSONObject("diagnostics");
+            assertTrue(response.get(), diagnostics.has("accessibilityEnabled"));
+            assertTrue(response.get(), diagnostics.has("accessibilityConnected"));
+            assertTrue(response.get(), diagnostics.has("locationFinePermissionGranted"));
+            assertTrue(response.get(), diagnostics.has("locationSystemEnabled"));
+            assertTrue(response.get(), diagnostics.has("wifiEnabled"));
+            assertTrue(response.get(), diagnostics.has("wifiConnected"));
+            assertFalse(response.get(), diagnostics.optBoolean("coordinatesRecorded", true));
+            assertFalse(response.get(), diagnostics.optBoolean("locationHistoryRecorded", true));
+            assertFalse(response.get(), diagnostics.optBoolean("wifiSsidRecorded", true));
         } finally {
             client.close();
             context.stopService(service);
