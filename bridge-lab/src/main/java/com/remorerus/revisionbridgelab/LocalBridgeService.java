@@ -39,8 +39,14 @@ public final class LocalBridgeService extends Service {
     private static final String JANUS_PACKAGE = "com.ymid.wakeonlan";
     private WebSocketServer server;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Handler recoveryHandler = new Handler(Looper.getMainLooper());
+    private static final long[] RESTART_DELAYS_MS = {1000L, 2000L, 5000L, 10000L, 30000L};
+    private final Runnable restartServerRunnable = this::startServer;
     private volatile long startedAt;
     private volatile boolean listening;
+    private volatile boolean serverStarting;
+    private volatile boolean destroyed;
+    private volatile int recoveryAttempt;
 
     @Override public void onCreate() {
         super.onCreate();
@@ -56,14 +62,17 @@ public final class LocalBridgeService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (server == null) startServer();
+        if (server == null && !serverStarting) startServer();
         return START_STICKY;
     }
 
     private synchronized void startServer() {
-        if (server != null) return;
+        if (destroyed || server != null || serverStarting) return;
+        recoveryHandler.removeCallbacks(restartServerRunnable);
+        serverStarting = true;
         try {
-            server = new WebSocketServer(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), PORT)) {
+            WebSocketServer candidate = new WebSocketServer(
+                    new InetSocketAddress(InetAddress.getByName("127.0.0.1"), PORT)) {
                 @Override public void onOpen(WebSocket conn, ClientHandshake handshake) {
                     if (!validToken(handshake.getResourceDescriptor())) conn.close(1008, "invalid lab token");
                 }
@@ -93,20 +102,54 @@ public final class LocalBridgeService extends Service {
                     }
                 }
                 @Override public void onError(WebSocket conn, Exception ex) {
-                    if (conn == null) listening = false;
-                    Log.e("RevisionBridgeLab", "WebSocket server error", ex);
+                    if (conn == null) handleServerFailure(this, ex);
+                    else Log.w("RevisionBridgeLab", "WebSocket client error", ex);
                 }
                 @Override public void onStart() {
-                    listening = true;
+                    synchronized (LocalBridgeService.this) {
+                        if (server == this) {
+                            listening = true;
+                            serverStarting = false;
+                            recoveryAttempt = 0;
+                        }
+                    }
                     Log.i("RevisionBridgeLab", "Listening on 127.0.0.1:" + PORT);
                 }
             };
-            server.setReuseAddr(true);
-            server.start();
+            server = candidate;
+            candidate.setReuseAddr(true);
+            candidate.start();
         } catch (Exception e) {
-            Log.e("RevisionBridgeLab", "Cannot start local WebSocket", e);
             server = null;
+            listening = false;
+            serverStarting = false;
+            Log.e("RevisionBridgeLab", "Cannot start local WebSocket", e);
+            scheduleServerRestart();
         }
+    }
+
+    private void handleServerFailure(WebSocketServer failedServer, Exception error) {
+        synchronized (this) {
+            if (server != failedServer) return;
+            server = null;
+            listening = false;
+            serverStarting = false;
+        }
+        Log.e("RevisionBridgeLab", "Local WebSocket listener failed; scheduling recovery", error);
+        scheduleServerRestart();
+    }
+
+    private void scheduleServerRestart() {
+        final long delay;
+        synchronized (this) {
+            if (destroyed) return;
+            int index = Math.min(recoveryAttempt, RESTART_DELAYS_MS.length - 1);
+            delay = RESTART_DELAYS_MS[index];
+            recoveryAttempt++;
+        }
+        recoveryHandler.removeCallbacks(restartServerRunnable);
+        recoveryHandler.postDelayed(restartServerRunnable, delay);
+        Log.w("RevisionBridgeLab", "WebSocket recovery scheduled in " + delay + " ms");
     }
 
     private JSONObject handleCommand(JSONObject request) throws Exception {
@@ -118,6 +161,11 @@ public final class LocalBridgeService extends Service {
             case "status":
                 response.put("ok", true);
                 response.put("running", listening);
+                response.put("serverState", listening ? "LISTENING"
+                        : (serverStarting ? "STARTING"
+                        : (server != null ? "SERVER_OBJECT_NOT_LISTENING" : "STOPPED")));
+                response.put("serverObjectPresent", server != null);
+                response.put("recoveryAttempt", recoveryAttempt);
                 response.put("uptimeMs", Math.max(0, System.currentTimeMillis() - startedAt));
                 response.put("accessibilityEnabled", WifiAccessibilityService.isEnabled(this));
                 response.put("accessibilityConnected", WifiAccessibilityService.isConnected());
@@ -411,7 +459,10 @@ public final class LocalBridgeService extends Service {
     }
 
     @Override public void onDestroy() {
+        destroyed = true;
+        recoveryHandler.removeCallbacks(restartServerRunnable);
         listening = false;
+        serverStarting = false;
         if (server != null) {
             try { server.stop(1000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             server = null;
