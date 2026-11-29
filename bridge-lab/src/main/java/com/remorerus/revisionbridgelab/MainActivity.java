@@ -173,7 +173,14 @@ public final class MainActivity extends Activity {
                         }
                     }
                     @Override public void onMessage(String message) {
-                        runOnUiThread(() -> status.setText("Ответ Android:\n" + message));
+                        String readable = message;
+                        try {
+                            readable = new JSONObject(message).toString(2);
+                        } catch (Exception ignored) {
+                            // Preserve non-JSON diagnostic responses as received.
+                        }
+                        final String displayMessage = readable;
+                        runOnUiThread(() -> status.setText("Ответ Android:\\n" + displayMessage));
                         close();
                     }
                     @Override public void onClose(int code, String reason, boolean remote) {}
