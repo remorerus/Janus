@@ -4,9 +4,13 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.content.Intent;
+import android.Manifest;
+import android.content.ContentValues;
+import android.content.pm.PackageManager;
 import android.net.Uri;
-import android.provider.DocumentsContract;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -19,6 +23,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.zip.ZipEntry;
@@ -35,7 +41,7 @@ public final class DiagViewerActivity extends Activity {
     private static final int MAX_JOURNAL_CHARS = 1100000;
     private TextView log;
     private ScrollView scroll;
-    private static final int CREATE_JOURNAL_REQUEST = 4721;
+    private static final int REQUEST_WRITE_DOWNLOADS = 4722;
     private String pendingJournalForZip;
 
     private int dp(float v) {
@@ -170,54 +176,99 @@ public final class DiagViewerActivity extends Activity {
             return;
         }
         pendingJournalForZip = journal;
-        String stamp = new java.text.SimpleDateFormat(
-                "yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date());
-        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("application/zip");
-        intent.putExtra(Intent.EXTRA_TITLE, "BridgeLab-journal-" + stamp + ".zip");
-        // Open the Android file picker directly in the shared Download folder.
-        Uri downloads = DocumentsContract.buildDocumentUri(
-                "com.android.externalstorage.documents", "primary:Download");
-        intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, downloads);
-        try {
-            startActivityForResult(intent, CREATE_JOURNAL_REQUEST);
-        } catch (Exception e) {
+        if (Build.VERSION.SDK_INT < 29
+                && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
+                    REQUEST_WRITE_DOWNLOADS);
+            return;
+        }
+        writeJournalZipToDownloads(journal);
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                                       int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQUEST_WRITE_DOWNLOADS) return;
+        if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED
+                && pendingJournalForZip != null) {
+            writeJournalZipToDownloads(pendingJournalForZip);
+        } else {
             pendingJournalForZip = null;
-            Toast.makeText(this, "Не удалось открыть сохранение файла: " + e.getMessage(),
+            Toast.makeText(this, "Нет разрешения на запись в Download",
                     Toast.LENGTH_LONG).show();
         }
     }
 
-    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != CREATE_JOURNAL_REQUEST) return;
-        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
-            pendingJournalForZip = null;
-            Toast.makeText(this, "Сохранение отменено", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        final String journal = pendingJournalForZip;
+    /**
+     * Writes directly into the public shared Download folder. No SAF picker or
+     * app-private files directory is involved, so Rokid Shell's file browser can see it.
+     */
+    private void writeJournalZipToDownloads(final String journal) {
+        final String stamp = new java.text.SimpleDateFormat(
+                "yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date());
+        final String fileName = "BridgeLab-journal-" + stamp + ".zip";
         pendingJournalForZip = null;
-        if (journal == null || journal.isEmpty()) {
-            Toast.makeText(this, "Журнал не удалось подготовить", Toast.LENGTH_LONG).show();
-            return;
-        }
-        try {
-            OutputStream output = getContentResolver().openOutputStream(data.getData());
-            if (output == null) throw new java.io.IOException("Не удалось открыть файл");
-            try (ZipOutputStream zip = new ZipOutputStream(output)) {
-                addZipEntry(zip, "bridge-diag.txt", journal);
-                addZipEntry(zip, "bridge-diag.json", toJson(journal));
-                zip.finish();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                Uri mediaUri = null;
+                File legacyFile = null;
+                try {
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        ContentValues values = new ContentValues();
+                        values.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
+                        values.put(MediaStore.MediaColumns.MIME_TYPE, "application/zip");
+                        values.put(MediaStore.MediaColumns.RELATIVE_PATH,
+                                Environment.DIRECTORY_DOWNLOADS);
+                        values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                        mediaUri = getContentResolver().insert(
+                                MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                        if (mediaUri == null) {
+                            throw new java.io.IOException("MediaStore не создал файл в Download");
+                        }
+                        OutputStream output = getContentResolver().openOutputStream(mediaUri, "w");
+                        if (output == null) throw new java.io.IOException("Не удалось открыть ZIP");
+                        try (ZipOutputStream zip = new ZipOutputStream(output)) {
+                            addZipEntry(zip, "bridge-diag.txt", journal);
+                            addZipEntry(zip, "bridge-diag.json", toJson(journal));
+                            zip.finish();
+                        }
+                        ContentValues publish = new ContentValues();
+                        publish.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                        getContentResolver().update(mediaUri, publish, null, null);
+                    } else {
+                        File downloads = Environment.getExternalStoragePublicDirectory(
+                                Environment.DIRECTORY_DOWNLOADS);
+                        if (!downloads.exists() && !downloads.mkdirs()) {
+                            throw new java.io.IOException("Не удалось создать Download");
+                        }
+                        legacyFile = new File(downloads, fileName);
+                        try (FileOutputStream output = new FileOutputStream(legacyFile);
+                             ZipOutputStream zip = new ZipOutputStream(output)) {
+                            addZipEntry(zip, "bridge-diag.txt", journal);
+                            addZipEntry(zip, "bridge-diag.json", toJson(journal));
+                            zip.finish();
+                        }
+                    }
+                    final long bytes = Build.VERSION.SDK_INT >= 29
+                            ? -1L : (legacyFile == null ? -1L : legacyFile.length());
+                    BridgeDiag.log("JOURNAL_EXPORT_SAVED",
+                            "location=Download filename=" + fileName + " bytes=" + bytes);
+                    runOnUiThread(() -> Toast.makeText(DiagViewerActivity.this,
+                            "Архив сохранён в Download: " + fileName,
+                            Toast.LENGTH_LONG).show());
+                } catch (Exception e) {
+                    if (mediaUri != null) {
+                        try { getContentResolver().delete(mediaUri, null, null); }
+                        catch (Exception ignored) {}
+                    }
+                    runOnUiThread(() -> Toast.makeText(DiagViewerActivity.this,
+                            "Ошибка сохранения ZIP: " + e.getClass().getSimpleName()
+                                    + ": " + e.getMessage(),
+                            Toast.LENGTH_LONG).show());
+                }
             }
-            Toast.makeText(this,
-                    "ZIP с TXT и JSON сохранён. Открой Rokid Shell → Download на ПК.",
-                    Toast.LENGTH_LONG).show();
-        } catch (Exception e) {
-            Toast.makeText(this, "Ошибка сохранения архива: " + e.getMessage(),
-                    Toast.LENGTH_LONG).show();
-        }
+        }, "diag-journal-export").start();
     }
 
     private void addZipEntry(ZipOutputStream zip, String name, String content)
