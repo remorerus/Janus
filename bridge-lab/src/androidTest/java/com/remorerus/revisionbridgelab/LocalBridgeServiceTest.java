@@ -107,9 +107,18 @@ public final class LocalBridgeServiceTest {
             assertTrue(response.get(), diagnostics.has("accessibilityConnected"));
             assertTrue(response.get(), diagnostics.has("accessibilityInterrupted"));
             assertTrue(response.get(), diagnostics.has("locationFinePermissionGranted"));
+            assertTrue(response.get(), diagnostics.has("locationCoarsePermissionGranted"));
             assertTrue(response.get(), diagnostics.has("locationSystemEnabled"));
             assertTrue(response.get(), diagnostics.has("wifiEnabled"));
             assertTrue(response.get(), diagnostics.has("wifiConnected"));
+            assertTrue(response.get(), diagnostics.has("wifiStatePermissionGranted"));
+            assertTrue(response.get(), diagnostics.has("wifiChangePermissionGranted"));
+            assertTrue(response.get(), diagnostics.has("powerSaveMode"));
+            assertTrue(response.get(), diagnostics.has("deviceIdleMode"));
+            assertTrue(response.get(), diagnostics.has("interactive"));
+            assertTrue(response.get(), diagnostics.has("processImportance"));
+            assertTrue(response.get(), diagnostics.has("apiLevel"));
+            assertTrue(response.get(), diagnostics.has("processExitHistorySupported"));
             assertFalse(response.get(), diagnostics.optBoolean("coordinatesRecorded", true));
             assertFalse(response.get(), diagnostics.optBoolean("locationHistoryRecorded", true));
             assertFalse(response.get(), diagnostics.optBoolean("wifiSsidRecorded", true));
