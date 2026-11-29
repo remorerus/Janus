@@ -32,13 +32,15 @@ function speak(text) {
   } catch (e) { console.warn('[BridgeLab] TTS failed', e); }
 }
 
-function sendCommand(command, network) {
+function sendCommandOnce(command, network) {
   return new Promise((resolve, reject) => {
     let settled = false;
     let socket;
+    let timeoutId;
     const finish = (error, result) => {
       if (settled) return;
       settled = true;
+      if (timeoutId) clearTimeout(timeoutId);
       try { if (socket) socket.close(); } catch (e) {}
       if (error) reject(error); else resolve(result);
     };
@@ -55,9 +57,25 @@ function sendCommand(command, network) {
       };
       socket.onerror = () => finish(new Error('Локальный канал Android недоступен.'));
       socket.onclose = event => { if (!settled) finish(new Error('Канал закрыт. Код ' + event.code)); };
-      setTimeout(() => finish(new Error('Истекло время ожидания ответа Android.')), 20000);
+      timeoutId = setTimeout(() => finish(new Error('Истекло время ожидания ответа Android.')), 8000);
     } catch (e) { finish(e); }
   });
+}
+
+async function sendCommand(command, network) {
+  const delays = [400, 1200];
+  let lastError;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await sendCommandOnce(command, network);
+    } catch (error) {
+      lastError = error;
+      if (attempt < delays.length) {
+        await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+      }
+    }
+  }
+  throw lastError || new Error('Локальный канал Android недоступен.');
 }
 
 function actionFromQuery(query) {
