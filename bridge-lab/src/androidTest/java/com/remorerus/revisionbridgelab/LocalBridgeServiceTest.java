@@ -6,7 +6,7 @@ import android.content.Intent;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import org.java_websocket.client.WebSocketClient;
-import org.java_websocket.handshake.ServerHandshake;
+import org.java_websocket.handshake.ClientHandshake;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import java.net.URI;
@@ -131,7 +131,7 @@ public final class LocalBridgeServiceTest {
         CountDownLatch blockerStarted = new CountDownLatch(1);
         WebSocketServer blocker = new WebSocketServer(new InetSocketAddress(
                 InetAddress.getByName("127.0.0.1"), 38763)) {
-            @Override public void onOpen(WebSocket conn, ServerHandshake handshake) {}
+            @Override public void onOpen(WebSocket conn, ClientHandshake handshake) {}
             @Override public void onClose(WebSocket conn, int code, String reason, boolean remote) {}
             @Override public void onMessage(WebSocket conn, String message) {}
             @Override public void onError(WebSocket conn, Exception ex) {}
