@@ -22,6 +22,7 @@ import android.util.Log;
 import org.java_websocket.WebSocket;
 import org.java_websocket.handshake.ClientHandshake;
 import org.java_websocket.server.WebSocketServer;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.net.InetAddress;
@@ -265,6 +266,49 @@ public final class LocalBridgeService extends Service {
         response.put("service", "RevisionBridgeLab");
         response.put("command", command);
         switch (command) {
+            case "aiui_diag_report": {
+                JSONArray events = request.optJSONArray("events");
+                if (events == null || events.length() < 1 || events.length() > 40) {
+                    response.put("ok", false);
+                    response.put("error", "invalid_aiui_diag_batch");
+                    response.put("detail", "Ожидается от 1 до 40 диагностических событий.");
+                    break;
+                }
+                String reportId = safeDiagValue(request.optString("reportId", ""), 32);
+                int accepted = 0;
+                long firstTimeMs = Long.MAX_VALUE;
+                long lastTimeMs = 0L;
+                for (int i = 0; i < events.length(); i++) {
+                    JSONObject item = events.optJSONObject(i);
+                    if (item == null) continue;
+                    String eventName = item.optString("event", "");
+                    if (!isAllowedAiuiDiagEvent(eventName)) continue;
+                    String clientCommand = safeDiagCommand(item.optString("command", ""));
+                    int attempt = Math.max(0, Math.min(3, item.optInt("attempt", 0)));
+                    long eventTimeMs = Math.max(0L, item.optLong("timeMs", 0L));
+                    String detail = safeDiagValue(item.optString("detail", ""), 100);
+                    BridgeDiag.log("AIUI_DIAG_EVENT", "clientTimeMs=" + eventTimeMs
+                            + " command=" + clientCommand + " attempt=" + attempt
+                            + " event=" + eventName + " detail=[" + detail + "]");
+                    if (eventTimeMs > 0) {
+                        firstTimeMs = Math.min(firstTimeMs, eventTimeMs);
+                        lastTimeMs = Math.max(lastTimeMs, eventTimeMs);
+                    }
+                    accepted++;
+                }
+                response.put("ok", accepted == events.length());
+                response.put("received", accepted);
+                response.put("reportId", reportId);
+                if (accepted != events.length()) {
+                    response.put("error", "invalid_aiui_diag_event");
+                    response.put("detail", "Некоторые события не прошли проверку.");
+                } else {
+                    BridgeDiag.log("AIUI_DIAG_BATCH_COMPLETE", "reportId=" + reportId
+                            + " count=" + accepted + " firstClientTimeMs=" + firstTimeMs
+                            + " lastClientTimeMs=" + lastTimeMs);
+                }
+                break;
+            }
             case "status":
                 response.put("ok", true);
                 response.put("running", listening);
@@ -588,6 +632,39 @@ public final class LocalBridgeService extends Service {
         });
         try { return latch.await(3, TimeUnit.SECONDS) && Boolean.TRUE.equals(launched.get()); }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); return false; }
+    }
+
+    private boolean isAllowedAiuiDiagEvent(String eventName) {
+        switch (eventName) {
+            case "CONNECT_START":
+            case "WEBSOCKET_OPEN":
+            case "WEBSOCKET_ERROR":
+            case "WEBSOCKET_CLOSE":
+            case "COMMAND_SEND_ERROR":
+            case "COMMAND_RESPONSE":
+            case "RESPONSE_PARSE_ERROR":
+            case "TIMEOUT":
+            case "RETRY_SCHEDULED":
+            case "WEBSOCKET_CREATE_ERROR":
+            case "DIAG_REPORT_SEND_ERROR":
+            case "DIAG_REPORT_NOT_ACCEPTED":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private String safeDiagCommand(String value) {
+        if (value == null) return "unknown";
+        String clean = value.trim();
+        return clean.matches("[A-Za-z0-9_]{1,32}") ? clean : "unknown";
+    }
+
+    private String safeDiagValue(String value, int maxLength) {
+        if (value == null) return "";
+        String clean = value.replace('\n', ' ').replace('\r', ' ').trim();
+        clean = clean.replaceAll("[^A-Za-z0-9_.=:-]", "_");
+        return clean.length() > maxLength ? clean.substring(0, maxLength) : clean;
     }
 
     /** Identify local clients without writing the LAB_TOKEN into diagnostics. */
