@@ -235,6 +235,7 @@ public final class BridgeDiag {
             state.put("serviceAlive", serviceAlive);
             state.put("accessibilityEnabled", WifiAccessibilityService.isEnabled(c));
             state.put("accessibilityConnected", WifiAccessibilityService.isConnected());
+            state.put("accessibilityInterrupted", WifiAccessibilityService.isInterrupted());
             state.put("accessibilityDiagnostic",
                     WifiAccessibilityService.getLastUiDiagnostic());
 
