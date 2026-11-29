@@ -140,7 +140,7 @@ public final class LocalBridgeService extends Service {
                             "remote=" + conn.getRemoteSocketAddress()
                             + " ua=[" + handshake.getFieldValue("User-Agent") + "]"
                             + " origin=[" + handshake.getFieldValue("Origin") + "]"
-                            + " rblClient=[" + handshake.getFieldValue("X-RBL-Client") + "]");
+                            + " rblClient=[" + clientTag(handshake) + "]");
                     if (!tokenOk) { conn.close(1008, "invalid lab token"); return; }
                     conn.setAttachment("client");
                 }
@@ -588,6 +588,33 @@ public final class LocalBridgeService extends Service {
         });
         try { return latch.await(3, TimeUnit.SECONDS) && Boolean.TRUE.equals(launched.get()); }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); return false; }
+    }
+
+    /** Identify local clients without writing the LAB_TOKEN into diagnostics. */
+    private String clientTag(ClientHandshake handshake) {
+        String header = handshake.getFieldValue("X-RBL-Client");
+        if (header != null && !header.trim().isEmpty()) return safeClientTag(header);
+        try {
+            URI uri = URI.create(handshake.getResourceDescriptor());
+            String query = uri.getRawQuery();
+            if (query != null) {
+                for (String pair : query.split("&")) {
+                    String[] parts = pair.split("=", 2);
+                    if (parts.length == 2 && "client".equals(parts[0])) {
+                        return safeClientTag(URLDecoder.decode(parts[1],
+                                StandardCharsets.UTF_8.name()));
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return "";
+    }
+
+    private String safeClientTag(String value) {
+        if (value == null) return "";
+        String clean = value.trim();
+        if (clean.matches("[A-Za-z0-9._-]{1,32}")) return clean;
+        return "untrusted";
     }
 
     private boolean validToken(String resource) {
