@@ -1,11 +1,19 @@
 package com.remorerus.revisionbridgelab;
 
+import android.Manifest;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageManager;
+import android.location.LocationManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.wifi.WifiManager;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.Build;
 import android.os.Process;
 import android.os.SystemClock;
 import android.provider.Settings;
@@ -28,6 +36,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.json.JSONObject;
 
 /**
  * Diagnostic journal for the local channel. It is independent of the WebSocket server,
@@ -200,24 +209,111 @@ public final class BridgeDiag {
         lastUp = up;
 
         long ms = probeTcp(500);
-        String state = "svc=" + serviceAlive + " tcp=" + (ms >= 0) + " a11yListed=" + a11yListed();
+        JSONObject snapshot = environmentSnapshot(appCtx);
+        try {
+            snapshot.put("tcpPortAccepting", ms >= 0);
+            snapshot.put("tcpConnectMs", ms);
+        } catch (Exception ignored) {}
+        String state = snapshot.toString();
         boolean periodic = (++tickN % PERIODIC_TICKS) == 0;
         if (periodic || !state.equals(lastState)) {
-            log(ms >= 0 ? "TCP_PROBE_OK" : "TCP_PROBE_FAILED", state + " connectMs=" + ms);
+            log(ms >= 0 ? "TCP_PROBE_OK" : "TCP_PROBE_FAILED",
+                    "connectMs=" + ms + " snapshot=" + state);
             lastState = state;
         }
         if (periodic && ms >= 0) log("WS_HANDSHAKE_PROBE", probeHandshake(1000));
     }
 
-    /** Is our AccessibilityService listed in system settings? Records whether the entry disappears after sleep. */
-    private static String a11yListed() {
+    /**
+     * A privacy-safe environment snapshot. It records permission and service state only:
+     * no coordinates, location history, Wi-Fi SSID, BSSID, or network password are read.
+     */
+    public static JSONObject environmentSnapshot(Context context) {
+        Context c = context.getApplicationContext();
+        JSONObject state = new JSONObject();
         try {
-            Context c = appCtx;
-            String enabled = Settings.Secure.getString(c.getContentResolver(),
-                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-            return String.valueOf(enabled != null && enabled.contains(c.getPackageName()));
-        } catch (Throwable t) {
-            return "err";
+            state.put("serviceAlive", serviceAlive);
+            state.put("accessibilityEnabled", WifiAccessibilityService.isEnabled(c));
+            state.put("accessibilityConnected", WifiAccessibilityService.isConnected());
+            state.put("accessibilityDiagnostic",
+                    WifiAccessibilityService.getLastUiDiagnostic());
+
+            boolean fineGranted = c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+                    == PackageManager.PERMISSION_GRANTED;
+            state.put("locationFinePermissionGranted", fineGranted);
+            Boolean locationEnabled = readLocationSwitch(c);
+            state.put("locationSystemEnabled",
+                    locationEnabled == null ? JSONObject.NULL : locationEnabled);
+
+            Boolean wifiEnabled = readWifiEnabled(c);
+            Boolean wifiConnected = readWifiConnected(c);
+            state.put("wifiEnabled", wifiEnabled == null ? JSONObject.NULL : wifiEnabled);
+            state.put("wifiConnected", wifiConnected == null ? JSONObject.NULL : wifiConnected);
+
+            // Explicit privacy markers make the scope of this diagnostic data unambiguous.
+            state.put("coordinatesRecorded", false);
+            state.put("locationHistoryRecorded", false);
+            state.put("wifiSsidRecorded", false);
+        } catch (Exception e) {
+            try { state.put("snapshotError", e.getClass().getSimpleName()); }
+            catch (Exception ignored) {}
+        }
+        return state;
+    }
+
+    private static Boolean readLocationSwitch(Context c) {
+        try {
+            if (Build.VERSION.SDK_INT >= 28) {
+                LocationManager location = (LocationManager)
+                        c.getSystemService(Context.LOCATION_SERVICE);
+                return location == null ? null : location.isLocationEnabled();
+            }
+            return Settings.Secure.getInt(c.getContentResolver(),
+                    Settings.Secure.LOCATION_MODE, Settings.Secure.LOCATION_MODE_OFF)
+                    != Settings.Secure.LOCATION_MODE_OFF;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static Boolean readWifiEnabled(Context c) {
+        try {
+            WifiManager wifi = (WifiManager) c.getApplicationContext()
+                    .getSystemService(Context.WIFI_SERVICE);
+            return wifi == null ? null : wifi.isWifiEnabled();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static Boolean readWifiConnected(Context c) {
+        try {
+            ConnectivityManager cm = (ConnectivityManager)
+                    c.getSystemService(Context.CONNECTIVITY_SERVICE);
+            Network active = cm == null ? null : cm.getActiveNetwork();
+            NetworkCapabilities caps = active == null || cm == null
+                    ? null : cm.getNetworkCapabilities(active);
+            return caps == null ? false : caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * Store the complete status response for diagnosis, but redact the actual Wi-Fi network
+     * name. The separate ssidAvailable flag is retained because it is diagnostically useful.
+     */
+    public static void logStatusSnapshot(JSONObject response) {
+        try {
+            JSONObject safe = new JSONObject(response.toString());
+            JSONObject wifi = safe.optJSONObject("wifi");
+            if (wifi != null) {
+                wifi.put("ssid", "");
+                wifi.put("ssidValueRecorded", false);
+            }
+            log("STATUS_SNAPSHOT", "response=" + safe.toString());
+        } catch (Exception e) {
+            log("STATUS_SNAPSHOT_ERROR", e.getClass().getSimpleName());
         }
     }
 
