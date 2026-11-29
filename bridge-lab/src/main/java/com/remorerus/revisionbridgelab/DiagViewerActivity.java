@@ -1,6 +1,9 @@
 package com.remorerus.revisionbridgelab;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -11,13 +14,17 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /**
- * Shows the persisted journal. It never starts LocalBridgeService and never touches the
- * WebSocket, so the journal can be read before Bridge Lab is "repaired" by opening it.
+ * Shows and exports the persisted journal. It never starts LocalBridgeService.
  */
 public final class DiagViewerActivity extends Activity {
-    private static final int TAIL_CHARS = 6000;
+    // The journal is bounded to two files of 512 KiB each.
+    private static final int MAX_JOURNAL_CHARS = 1100000;
     private TextView log;
     private ScrollView scroll;
 
@@ -45,18 +52,27 @@ public final class DiagViewerActivity extends Activity {
         root.addView(heading, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        Button refresh = new Button(this);
-        refresh.setText("Обновить журнал");
-        refresh.setAllCaps(false);
-        refresh.setTextSize(13);
-        refresh.setTextColor(Color.rgb(231, 238, 247));
-        refresh.setBackground(card());
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(46));
-        bp.bottomMargin = dp(8);
-        root.addView(refresh, bp);
+        Button refresh = makeButton("Обновить журнал");
+        LinearLayout.LayoutParams fullButton = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(44));
+        fullButton.bottomMargin = dp(6);
+        root.addView(refresh, fullButton);
 
-        // The journal has its own scroll area and takes the remaining height.
+        LinearLayout copyRow = new LinearLayout(this);
+        copyRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button copyAll = makeButton("Скопировать всё");
+        Button copyJson = makeButton("Скопировать JSON");
+        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        half.rightMargin = dp(4);
+        copyRow.addView(copyAll, half);
+        LinearLayout.LayoutParams half2 = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        half2.leftMargin = dp(4);
+        copyRow.addView(copyJson, half2);
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rowParams.bottomMargin = dp(8);
+        root.addView(copyRow, rowParams);
+
         scroll = new ScrollView(this);
         scroll.setBackground(card());
         scroll.setVerticalScrollBarEnabled(true);
@@ -73,8 +89,25 @@ public final class DiagViewerActivity extends Activity {
         refresh.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { reload(); }
         });
+        copyAll.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { copyJournal(false); }
+        });
+        copyJson.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { copyJournal(true); }
+        });
+
         setContentView(root);
         reload();
+    }
+
+    private Button makeButton(String label) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTextSize(13);
+        b.setTextColor(Color.rgb(231, 238, 247));
+        b.setBackground(card());
+        return b;
     }
 
     private GradientDrawable card() {
@@ -85,17 +118,77 @@ public final class DiagViewerActivity extends Activity {
         return shape;
     }
 
+    private String readCompleteJournal() {
+        // readTail joins the rotated file (.1) and the active file in chronological order.
+        return BridgeDiag.readTail(this, MAX_JOURNAL_CHARS);
+    }
+
+    private void copyJournal(boolean asJson) {
+        final String journal = readCompleteJournal();
+        if (journal.isEmpty()) {
+            Toast.makeText(this, "Журнал пока пуст", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            String output = asJson ? toJson(journal) : journal;
+            ClipboardManager clipboard =
+                    (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            clipboard.setPrimaryClip(ClipData.newPlainText(
+                    asJson ? "Bridge Lab journal JSON" : "Bridge Lab journal", output));
+            Toast.makeText(this,
+                    asJson ? "Полный журнал JSON скопирован" : "Полный журнал скопирован",
+                    Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Не удалось скопировать: " + e.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private String toJson(String journal) throws Exception {
+        JSONArray entries = new JSONArray();
+        String[] lines = journal.split("\\r?\\n");
+        for (String line : lines) {
+            if (line.trim().isEmpty()) continue;
+            JSONObject item = new JSONObject();
+            item.put("raw", line);
+            String[] p = line.split(" ", 6);
+            if (p.length >= 6) {
+                item.put("date", p[0]);
+                item.put("time", p[1]);
+                item.put("pid", valueAfterEquals(p[2]));
+                item.put("elapsedRealtimeMs", valueAfterEquals(p[3]));
+                item.put("uptimeMs", valueAfterEquals(p[4]));
+                String[] eventAndDetail = p[5].split(" ", 2);
+                item.put("event", eventAndDetail[0]);
+                item.put("detail", eventAndDetail.length > 1 ? eventAndDetail[1] : "");
+            } else {
+                item.put("event", "UNPARSED");
+            }
+            entries.put(item);
+        }
+        JSONObject root = new JSONObject();
+        root.put("applicationId", "com.remorerus.revisionbridgelab");
+        root.put("format", "Bridge Lab diagnostic journal v0.3+");
+        root.put("entryCount", entries.length());
+        root.put("entries", entries);
+        return root.toString(2);
+    }
+
+    private String valueAfterEquals(String value) {
+        int i = value.indexOf('=');
+        return i >= 0 ? value.substring(i + 1) : value;
+    }
+
     private void reload() {
         log.setText("Читаю журнал…");
         new Thread(new Runnable() {
             @Override public void run() {
-                // Snapshot taken NOW, in this process, without starting the service.
                 long tcp = BridgeDiag.probeTcp(800);
                 final String now = "СЕЙЧАС: pid=" + Process.myPid()
                         + " serviceFlagInThisProcess=" + BridgeDiag.isServiceAlive()
                         + " tcpConnectMs=" + tcp + (tcp < 0 ? " (порт не принимает)" : "")
-                        + "\n------------------------------\n";
-                final String text = BridgeDiag.readTail(DiagViewerActivity.this, TAIL_CHARS);
+                        + "\\n------------------------------\\n";
+                final String text = readCompleteJournal();
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
                         log.setText(now + (text.isEmpty() ? "(журнал пуст)" : text));
