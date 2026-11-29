@@ -474,6 +474,10 @@ public final class BridgeDiag {
                 if (am != null && Build.VERSION.SDK_INT >= 28) {
                     state.put("appBackgroundRestricted", am.isBackgroundRestricted());
                 }
+                if (am != null && Build.VERSION.SDK_INT >= 30) {
+                    state.put("lowMemoryKillReportSupported",
+                            am.isLowMemoryKillReportSupported());
+                }
                 ActivityManager.RunningAppProcessInfo processInfo =
                         new ActivityManager.RunningAppProcessInfo();
                 ActivityManager.getMyMemoryState(processInfo);
