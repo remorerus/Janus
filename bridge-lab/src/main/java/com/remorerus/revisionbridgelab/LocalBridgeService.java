@@ -46,19 +46,25 @@ public final class LocalBridgeService extends Service {
     private final Runnable watchdogRunnable = new Runnable() {
         @Override public void run() {
             if (destroyed) return;
-            boolean healthy;
+            boolean recover;
             synchronized (LocalBridgeService.this) {
-                healthy = server != null && listening;
-                if (healthy) listening = true;
+                // A bind attempt that never reaches onStart must not block recovery forever.
+                if (serverStarting && System.currentTimeMillis() - serverStartAt > 10000L) {
+                    Log.w("RevisionBridgeLab", "WebSocket start timed out; clearing stale start state");
+                    serverStarting = false;
+                    listening = false;
+                }
+                recover = !serverStarting && (server == null || !listening);
             }
-            if (!healthy) {
-                Log.w("RevisionBridgeLab", "Watchdog detected a missing WebSocket listener; recovering");
+            if (recover) {
+                Log.w("RevisionBridgeLab", "Watchdog detected an incomplete WebSocket start; recovering");
                 startServer();
             }
             if (!destroyed) recoveryHandler.postDelayed(this, WATCHDOG_INTERVAL_MS);
         }
     };
     private volatile long startedAt;
+    private volatile long serverStartAt;
     private volatile boolean listening;
     private volatile boolean serverStarting;
     private volatile boolean destroyed;
@@ -79,8 +85,7 @@ public final class LocalBridgeService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        // Re-check the actual server thread, not just the Java object reference.
-        // A stale WebSocketServer instance must not block recovery after sleep/wake.
+        // Re-enter the guarded startup path; stale object/start states are handled below.
         startServer();
         return START_STICKY;
     }
@@ -103,6 +108,7 @@ public final class LocalBridgeService extends Service {
         }
         recoveryHandler.removeCallbacks(restartServerRunnable);
         serverStarting = true;
+        serverStartAt = System.currentTimeMillis();
         try {
             WebSocketServer candidate = new WebSocketServer(
                     new InetSocketAddress(InetAddress.getByName("127.0.0.1"), PORT)) {
