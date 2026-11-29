@@ -10,8 +10,8 @@ android {
         // Match the proven RE:Vision Voice Bridge compatibility mode.
         // Android 10+ permits WifiManager.setWifiEnabled() for legacy apps targeting <= 28.
         targetSdk 28
-        versionCode 2
-        versionName '0.2-lab-recovery'
+        versionCode 3
+        versionName '0.3-diag'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 
