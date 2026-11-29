@@ -1,6 +1,8 @@
 package com.remorerus.revisionbridgelab;
 
 import android.Manifest;
+import android.app.ActivityManager;
+import android.app.ApplicationExitInfo;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -15,6 +17,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Build;
 import android.os.Process;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
@@ -34,6 +37,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONObject;
@@ -69,6 +73,7 @@ public final class BridgeDiag {
     private static final Object LOCK = new Object();
     private static final AtomicBoolean INITED = new AtomicBoolean();
     private static final AtomicBoolean BEATING = new AtomicBoolean();
+    private static final AtomicBoolean OBSERVERS_REGISTERED = new AtomicBoolean();
 
     private static volatile Context appCtx;
     private static volatile File file;
@@ -87,9 +92,165 @@ public final class BridgeDiag {
         if (!INITED.compareAndSet(false, true)) return;
         appCtx = ctx.getApplicationContext();
         file = new File(appCtx.getFilesDir(), LOG_NAME);
+        logPreviousProcessExit(appCtx);
         log("PROCESS_START", "pid=" + Process.myPid()
                 + " procStartEl=" + Process.getStartElapsedRealtime()
+                + " api=" + Build.VERSION.SDK_INT
+                + " targetSdk=" + appCtx.getApplicationInfo().targetSdkVersion
                 + " prevLast=[" + lastLine(appCtx) + "]");
+    }
+
+    /**
+     * Read Android's historical exit record for this package before starting a new
+     * process session. On Android 11+ this can distinguish crash, ANR, low-memory kill,
+     * user stop, excessive resource use, dependency death, and other system reasons.
+     */
+    private static void logPreviousProcessExit(Context context) {
+        if (Build.VERSION.SDK_INT < 30) {
+            log("PROCESS_EXIT_REASON_UNAVAILABLE", "api=" + Build.VERSION.SDK_INT
+                    + " requiresApi=30");
+            return;
+        }
+        try {
+            ActivityManager am = (ActivityManager)
+                    context.getSystemService(Context.ACTIVITY_SERVICE);
+            if (am == null) {
+                log("PROCESS_EXIT_HISTORY_ERROR", "ActivityManager unavailable");
+                return;
+            }
+            List<ApplicationExitInfo> exits = am.getHistoricalProcessExitReasons(
+                    context.getPackageName(), 0, 8);
+            if (exits == null || exits.isEmpty()) {
+                log("PROCESS_EXIT_HISTORY", "count=0");
+                return;
+            }
+            android.content.SharedPreferences prefs = context.getSharedPreferences(
+                    "bridge_diag_meta", Context.MODE_PRIVATE);
+            long lastLoggedTimestamp = prefs.getLong("last_exit_timestamp", 0L);
+            long newestLogged = lastLoggedTimestamp;
+            int logged = 0;
+            for (ApplicationExitInfo info : exits) {
+                if (info == null || info.getTimestamp() <= lastLoggedTimestamp) continue;
+                String description = info.getDescription();
+                if (description == null) description = "";
+                description = description.replace('\n', ' ').replace('\r', ' ');
+                if (description.length() > 240) description = description.substring(0, 240);
+                log("PREVIOUS_PROCESS_EXIT",
+                        "pid=" + info.getPid()
+                        + " process=" + info.getProcessName()
+                        + " reason=" + ApplicationExitInfo.reasonToString(info.getReason())
+                        + " reasonCode=" + info.getReason()
+                        + " status=" + info.getStatus()
+                        + " importance=" + info.getImportance()
+                        + " pssKb=" + info.getPss()
+                        + " rssKb=" + info.getRss()
+                        + " timestamp=" + info.getTimestamp()
+                        + " description=[" + description + "]");
+                newestLogged = Math.max(newestLogged, info.getTimestamp());
+                logged++;
+            }
+            if (logged == 0) {
+                log("PROCESS_EXIT_HISTORY", "count=" + exits.size()
+                        + " noNewExitRecords=true");
+            }
+            if (newestLogged > lastLoggedTimestamp) {
+                prefs.edit().putLong("last_exit_timestamp", newestLogged).apply();
+            }
+        } catch (Throwable t) {
+            log("PROCESS_EXIT_HISTORY_ERROR", t.getClass().getSimpleName()
+                    + " " + String.valueOf(t.getMessage()));
+        }
+    }
+
+    /**
+     * Process-lifetime observers keep collecting radio and network transitions even
+     * when the foreground service is being restarted. No SSID, BSSID, or location is read.
+     */
+    public static void registerSystemObservers(Context context) {
+        if (!OBSERVERS_REGISTERED.compareAndSet(false, true)) return;
+        final Context c = context.getApplicationContext();
+        try {
+            IntentFilter filter = new IntentFilter();
+            filter.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
+            filter.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
+            filter.addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED);
+            BroadcastReceiver receiver = new BroadcastReceiver() {
+                @Override public void onReceive(Context ignored, Intent intent) {
+                    if (intent == null) return;
+                    String action = intent.getAction();
+                    String detail = "action=" + action;
+                    if (WifiManager.WIFI_STATE_CHANGED_ACTION.equals(action)) {
+                        int state = intent.getIntExtra(WifiManager.EXTRA_WIFI_STATE, -1);
+                        int previous = intent.getIntExtra(
+                                WifiManager.EXTRA_PREVIOUS_WIFI_STATE, -1);
+                        detail += " wifiState=" + wifiStateName(state)
+                                + " previousWifiState=" + wifiStateName(previous);
+                    } else if (Intent.ACTION_AIRPLANE_MODE_CHANGED.equals(action)) {
+                        int airplane = Settings.Global.getInt(c.getContentResolver(),
+                                Settings.Global.AIRPLANE_MODE_ON, 0);
+                        detail += " airplaneMode=" + (airplane == 1);
+                    }
+                    JSONObject snapshot = environmentSnapshot(c);
+                    log("RADIO_SYSTEM_EVENT", detail + " snapshot=" + snapshot.toString());
+                }
+            };
+            c.registerReceiver(receiver, filter);
+        } catch (Throwable t) {
+            log("RADIO_OBSERVER_ERROR", t.getClass().getSimpleName());
+        }
+
+        try {
+            ConnectivityManager cm = (ConnectivityManager)
+                    c.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                cm.registerDefaultNetworkCallback(new ConnectivityManager.NetworkCallback() {
+                    @Override public void onAvailable(Network network) {
+                        log("DEFAULT_NETWORK_AVAILABLE", networkSummary(c, network));
+                    }
+                    @Override public void onLost(Network network) {
+                        log("DEFAULT_NETWORK_LOST", "networkChanged=true");
+                    }
+                    @Override public void onCapabilitiesChanged(
+                            Network network, NetworkCapabilities caps) {
+                        log("DEFAULT_NETWORK_CAPABILITIES", capabilitiesSummary(caps));
+                    }
+                });
+            }
+        } catch (Throwable t) {
+            log("NETWORK_OBSERVER_ERROR", t.getClass().getSimpleName());
+        }
+    }
+
+    private static String wifiStateName(int state) {
+        switch (state) {
+            case WifiManager.WIFI_STATE_DISABLING: return "DISABLING";
+            case WifiManager.WIFI_STATE_DISABLED: return "DISABLED";
+            case WifiManager.WIFI_STATE_ENABLING: return "ENABLING";
+            case WifiManager.WIFI_STATE_ENABLED: return "ENABLED";
+            case WifiManager.WIFI_STATE_UNKNOWN: return "UNKNOWN";
+            default: return "UNAVAILABLE(" + state + ")";
+        }
+    }
+
+    private static String networkSummary(Context context, Network network) {
+        try {
+            ConnectivityManager cm = (ConnectivityManager)
+                    context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            NetworkCapabilities caps = cm == null ? null : cm.getNetworkCapabilities(network);
+            return capabilitiesSummary(caps);
+        } catch (Throwable t) {
+            return "capabilitiesError=" + t.getClass().getSimpleName();
+        }
+    }
+
+    private static String capabilitiesSummary(NetworkCapabilities caps) {
+        if (caps == null) return "capabilities=unavailable";
+        return "wifi=" + caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                + " cellular=" + caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+                + " ethernet=" + caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+                + " vpn=" + caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                + " internet=" + caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                + " validated=" + caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
     }
 
     /** LocalBridgeService reports its state; the process-wide heartbeat mirrors it. */
@@ -241,7 +402,10 @@ public final class BridgeDiag {
 
             boolean fineGranted = c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
                     == PackageManager.PERMISSION_GRANTED;
+            boolean coarseGranted = c.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    == PackageManager.PERMISSION_GRANTED;
             state.put("locationFinePermissionGranted", fineGranted);
+            state.put("locationCoarsePermissionGranted", coarseGranted);
             Boolean locationEnabled = readLocationSwitch(c);
             state.put("locationSystemEnabled",
                     locationEnabled == null ? JSONObject.NULL : locationEnabled);
@@ -255,6 +419,39 @@ public final class BridgeDiag {
             state.put("coordinatesRecorded", false);
             state.put("locationHistoryRecorded", false);
             state.put("wifiSsidRecorded", false);
+            state.put("wifiStatePermissionGranted",
+                    c.checkSelfPermission(Manifest.permission.ACCESS_WIFI_STATE)
+                            == PackageManager.PERMISSION_GRANTED);
+            state.put("wifiChangePermissionGranted",
+                    c.checkSelfPermission(Manifest.permission.CHANGE_WIFI_STATE)
+                            == PackageManager.PERMISSION_GRANTED);
+
+            try {
+                PowerManager power = (PowerManager)
+                        c.getSystemService(Context.POWER_SERVICE);
+                if (power != null) {
+                    state.put("powerSaveMode", power.isPowerSaveMode());
+                    state.put("deviceIdleMode", Build.VERSION.SDK_INT >= 23
+                            ? power.isDeviceIdleMode() : JSONObject.NULL);
+                    state.put("interactive", power.isInteractive());
+                }
+            } catch (Exception e) {
+                state.put("powerStateError", e.getClass().getSimpleName());
+            }
+            try {
+                ActivityManager am = (ActivityManager)
+                        c.getSystemService(Context.ACTIVITY_SERVICE);
+                if (am != null && Build.VERSION.SDK_INT >= 28) {
+                    state.put("appBackgroundRestricted", am.isBackgroundRestricted());
+                }
+                ActivityManager.RunningAppProcessInfo processInfo =
+                        new ActivityManager.RunningAppProcessInfo();
+                ActivityManager.getMyMemoryState(processInfo);
+                state.put("processImportance", processInfo.importance);
+                state.put("processImportanceReasonCode", processInfo.importanceReasonCode);
+            } catch (Exception e) {
+                state.put("processStateError", e.getClass().getSimpleName());
+            }
         } catch (Exception e) {
             try { state.put("snapshotError", e.getClass().getSimpleName()); }
             catch (Exception ignored) {}
