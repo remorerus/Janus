@@ -32,11 +32,68 @@ function speak(text) {
   } catch (e) { console.warn('[BridgeLab] TTS failed', e); }
 }
 
-function sendCommandOnce(command, network) {
+const AIUI_DIAG_STORAGE_KEY = 'revision_bridge_lab_ws_diag';
+const AIUI_DIAG_MAX_EVENTS = 40;
+
+function readAiuiDiagQueue() {
+  try {
+    if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') {
+      const value = wx.getStorageSync(AIUI_DIAG_STORAGE_KEY);
+      return Array.isArray(value) ? value : [];
+    }
+  } catch (e) {
+    console.warn('[BridgeLab] Cannot read persisted diagnostic queue', e);
+  }
+  return [];
+}
+
+function writeAiuiDiagQueue(queue) {
+  try {
+    if (typeof wx !== 'undefined' && typeof wx.setStorageSync === 'function') {
+      wx.setStorageSync(AIUI_DIAG_STORAGE_KEY, queue);
+      return true;
+    }
+  } catch (e) {
+    console.warn('[BridgeLab] Cannot persist diagnostic queue', e);
+  }
+  return false;
+}
+
+function recordAiuiDiag(command, attempt, eventName, detail) {
+  try {
+    const queue = readAiuiDiagQueue();
+    queue.push({
+      timeMs: Date.now(),
+      command: String(command || '').slice(0, 32),
+      attempt: Number(attempt || 0),
+      event: String(eventName || 'UNKNOWN').slice(0, 32),
+      detail: String(detail || '').replace(/[\\r\\n]/g, ' ').slice(0, 100)
+    });
+    if (queue.length > AIUI_DIAG_MAX_EVENTS) {
+      queue.splice(0, queue.length - AIUI_DIAG_MAX_EVENTS);
+    }
+    writeAiuiDiagQueue(queue);
+  } catch (e) {
+    console.warn('[BridgeLab] Diagnostic event could not be stored', e);
+  }
+}
+
+function removeReportedAiuiDiagEvents(count) {
+  const queue = readAiuiDiagQueue();
+  writeAiuiDiagQueue(queue.slice(Math.max(0, count)));
+}
+
+function sendCommandOnce(command, network, attempt) {
   return new Promise((resolve, reject) => {
     let settled = false;
     let socket;
     let timeoutId;
+    let originalResult = null;
+    let awaitingDiagAck = false;
+    let reportCount = 0;
+    const startedAt = Date.now();
+    recordAiuiDiag(command, attempt, 'CONNECT_START', '');
+
     const finish = (error, result) => {
       if (settled) return;
       settled = true;
@@ -44,21 +101,89 @@ function sendCommandOnce(command, network) {
       try { if (socket) socket.close(); } catch (e) {}
       if (error) reject(error); else resolve(result);
     };
+
     try {
       socket = new WebSocket(SOCKET_URL);
       socket.onopen = () => {
+        recordAiuiDiag(command, attempt, 'WEBSOCKET_OPEN',
+          'elapsedMs=' + (Date.now() - startedAt));
         const payload = { type: 'command', command };
         if (network) payload.network = network;
-        socket.send(JSON.stringify(payload));
+        try {
+          socket.send(JSON.stringify(payload));
+        } catch (e) {
+          recordAiuiDiag(command, attempt, 'COMMAND_SEND_ERROR', 'send_failed');
+          finish(new Error('Не удалось отправить команду Android.'));
+        }
       };
       socket.onmessage = event => {
-        try { finish(null, JSON.parse(String(event.data))); }
-        catch (e) { finish(new Error('Android вернул некорректный ответ.')); }
+        let parsed;
+        try {
+          parsed = JSON.parse(String(event.data));
+        } catch (e) {
+          recordAiuiDiag(command, attempt, 'RESPONSE_PARSE_ERROR', 'invalid_json');
+          finish(new Error('Android вернул некорректный ответ.'));
+          return;
+        }
+
+        if (awaitingDiagAck) {
+          if (parsed && parsed.ok === true && Number(parsed.received) === reportCount) {
+            removeReportedAiuiDiagEvents(reportCount);
+          } else {
+            recordAiuiDiag(command, attempt, 'DIAG_REPORT_NOT_ACCEPTED',
+              'acknowledgement_not_confirmed');
+          }
+          finish(null, originalResult);
+          return;
+        }
+
+        originalResult = parsed;
+        recordAiuiDiag(command, attempt, 'COMMAND_RESPONSE',
+          'ok=' + (parsed.ok === true)
+          + ' verified=' + (parsed.verified === true)
+          + ' error=' + String(parsed.error || 'none').slice(0, 32)
+          + ' elapsedMs=' + (Date.now() - startedAt));
+
+        const pendingEvents = readAiuiDiagQueue();
+        if (pendingEvents.length > 0 && command !== 'aiui_diag_report') {
+          awaitingDiagAck = true;
+          reportCount = pendingEvents.length;
+          try {
+            socket.send(JSON.stringify({
+              type: 'command',
+              command: 'aiui_diag_report',
+              reportId: String(Date.now()),
+              events: pendingEvents
+            }));
+            return;
+          } catch (e) {
+            recordAiuiDiag(command, attempt, 'DIAG_REPORT_SEND_ERROR', 'send_failed');
+          }
+        }
+        finish(null, parsed);
       };
-      socket.onerror = () => finish(new Error('Локальный канал Android недоступен.'));
-      socket.onclose = event => { if (!settled) finish(new Error('Канал закрыт. Код ' + event.code)); };
-      timeoutId = setTimeout(() => finish(new Error('Истекло время ожидания ответа Android.')), 8000);
-    } catch (e) { finish(e); }
+      socket.onerror = () => {
+        recordAiuiDiag(command, attempt, 'WEBSOCKET_ERROR',
+          'elapsedMs=' + (Date.now() - startedAt));
+        finish(new Error('Локальный канал Android недоступен.'));
+      };
+      socket.onclose = event => {
+        if (!settled) {
+          recordAiuiDiag(command, attempt, 'WEBSOCKET_CLOSE',
+            'code=' + Number(event && event.code || 0)
+            + ' elapsedMs=' + (Date.now() - startedAt));
+          finish(new Error('Канал закрыт. Код ' + Number(event && event.code || 0)));
+        }
+      };
+      timeoutId = setTimeout(() => {
+        recordAiuiDiag(command, attempt, 'TIMEOUT',
+          'elapsedMs=' + (Date.now() - startedAt));
+        finish(new Error('Истекло время ожидания ответа Android.'));
+      }, 8000);
+    } catch (e) {
+      recordAiuiDiag(command, attempt, 'WEBSOCKET_CREATE_ERROR', 'constructor_failed');
+      finish(e);
+    }
   });
 }
 
@@ -67,10 +192,12 @@ async function sendCommand(command, network) {
   let lastError;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      return await sendCommandOnce(command, network);
+      return await sendCommandOnce(command, network, attempt + 1);
     } catch (error) {
       lastError = error;
       if (attempt < delays.length) {
+        recordAiuiDiag(command, attempt + 1, 'RETRY_SCHEDULED',
+          'delayMs=' + delays[attempt]);
         await new Promise(resolve => setTimeout(resolve, delays[attempt]));
       }
     }
