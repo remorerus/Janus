@@ -31,6 +31,8 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        BridgeDiag.init(this);
+        BridgeDiag.log("MAIN_ACTIVITY_CREATE", "serviceFlagBefore=" + BridgeDiag.isServiceAlive());
         getWindow().setStatusBarColor(Color.rgb(16, 21, 29));
         getWindow().setNavigationBarColor(Color.rgb(16, 21, 29));
         if (Build.VERSION.SDK_INT >= 23) {
@@ -87,6 +89,7 @@ public final class MainActivity extends Activity {
         addButton(commands, "Выключить Wi-Fi", () -> sendCommand("wifi_disable", null));
         addButton(commands, "Открыть настройки Wi-Fi", () -> sendCommand("open_wifi_settings", null));
         addButton(commands, "Открыть Janus", () -> sendCommand("open_janus", null));
+        addButton(commands, "Журнал диагностики", () -> startActivity(new Intent(this, DiagViewerActivity.class)));
         addButton(commands, "Остановить службу", () -> {
             stopService(new Intent(this, LocalBridgeService.class));
             status.setText("Служба остановлена.");
@@ -127,6 +130,7 @@ public final class MainActivity extends Activity {
 
     private void startServiceAndCheck() {
         try {
+            BridgeDiag.log("ACTIVITY_START_SERVICE", "serviceFlagBefore=" + BridgeDiag.isServiceAlive());
             Intent i = new Intent(this, LocalBridgeService.class);
             i.setAction(LocalBridgeService.ACTION_START);
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
@@ -188,6 +192,7 @@ public final class MainActivity extends Activity {
                         runOnUiThread(() -> status.setText("Ошибка WebSocket: " + ex.getMessage()));
                     }
                 };
+                client.addHeader("X-RBL-Client", "mainactivity");
                 boolean connected = client.connectBlocking(6, java.util.concurrent.TimeUnit.SECONDS);
                 if (!connected) runOnUiThread(() -> status.setText("Нет соединения: служба или WebSocket не отвечают."));
             } catch (Exception e) {

@@ -1,0 +1,275 @@
+package com.remorerus.revisionbridgelab;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Process;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.util.Log;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.io.RandomAccessFile;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Diagnostic journal for the local channel. It is independent of the WebSocket server,
+ * survives process death (file in internal storage) and can be read without starting
+ * LocalBridgeService.
+ *
+ * Levels it helps to separate: process (PROCESS_START, pid), service (SERVICE_*),
+ * WebSocket (WS_*, TCP_PROBE_*, WS_HANDSHAKE_PROBE) and AIUI client (WS_CLIENT_OPEN
+ * with handshake headers). It records facts only; it draws no conclusions.
+ */
+public final class BridgeDiag {
+    public static final int PORT = 38763;
+    /** Header that marks the journal's own handshake probe; the server must not treat it as a client. */
+    public static final String PROBE_HEADER = "X-RBL-Probe";
+
+    private static final String TAG = "RBL-DIAG";
+    private static final String LOG_NAME = "bridge-diag.log";
+    private static final long MAX_BYTES = 512 * 1024;      // two files: .log and .log.1
+    private static final long HB_MS = 5000;
+    private static final long GAP_MS = 12000;
+    private static final int PERIODIC_TICKS = 12;           // about 60 s
+
+    private static final DateTimeFormatter FMT =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS").withZone(ZoneId.systemDefault());
+    // Events that are rare and decisive: flushed to disk with fsync.
+    // (write() alone already survives process death; fsync only adds protection against power loss.)
+    private static final Set<String> SYNC_EVENTS = new HashSet<>(Arrays.asList(
+            "PROCESS_START", "SERVICE_DESTROY", "TASK_REMOVED", "SCREEN_OFF", "HEARTBEAT_GAP"));
+
+    private static final Object LOCK = new Object();
+    private static final AtomicBoolean INITED = new AtomicBoolean();
+    private static final AtomicBoolean BEATING = new AtomicBoolean();
+
+    private static volatile Context appCtx;
+    private static volatile File file;
+    private static volatile boolean serviceAlive;
+
+    // Heartbeat state: touched only from the heartbeat thread.
+    private static long lastEl = -1;
+    private static long lastUp = -1;
+    private static int tickN;
+    private static String lastState = "";
+
+    private BridgeDiag() {}
+
+    /** Idempotent. Called from Application.onCreate; other entry points may call it too. */
+    public static void init(Context ctx) {
+        if (!INITED.compareAndSet(false, true)) return;
+        appCtx = ctx.getApplicationContext();
+        file = new File(appCtx.getFilesDir(), LOG_NAME);
+        log("PROCESS_START", "pid=" + Process.myPid()
+                + " procStartEl=" + Process.getStartElapsedRealtime()
+                + " prevLast=[" + lastLine(appCtx) + "]");
+    }
+
+    /** LocalBridgeService reports its state; the process-wide heartbeat mirrors it. */
+    public static void setServiceAlive(boolean alive) {
+        serviceAlive = alive;
+    }
+
+    public static boolean isServiceAlive() {
+        return serviceAlive;
+    }
+
+    public static void log(String event, String detail) {
+        String line = FMT.format(Instant.now())
+                + " pid=" + Process.myPid()
+                + " el=" + SystemClock.elapsedRealtime()
+                + " up=" + SystemClock.uptimeMillis()
+                + " " + event + " " + detail;
+        Log.i(TAG, line);
+        synchronized (LOCK) {
+            if (file == null) return;
+            try {
+                if (file.length() > MAX_BYTES) rotate();
+                try (FileOutputStream fos = new FileOutputStream(file, true)) {
+                    fos.write((line + "\n").getBytes(StandardCharsets.UTF_8));
+                    if (SYNC_EVENTS.contains(event)) fos.getFD().sync();
+                }
+            } catch (IOException e) {
+                Log.w(TAG, "diag write failed", e);
+            }
+        }
+    }
+
+    private static void rotate() {
+        File old = new File(file.getPath() + ".1");
+        if (old.exists() && !old.delete()) Log.w(TAG, "rotate: delete .1 failed");
+        if (!file.renameTo(old)) {
+            Log.w(TAG, "rotate: rename failed, truncating");
+            try (FileOutputStream t = new FileOutputStream(file, false)) {
+                // truncated
+            } catch (IOException e) {
+                Log.w(TAG, "rotate: truncate failed", e);
+            }
+        }
+    }
+
+    // ---------- port checks ----------
+
+    /** Does the port accept a TCP connection? Returns connect time in ms, or -1. Proves nothing about the WebSocket layer. */
+    public static long probeTcp(int timeoutMs) {
+        long t0 = SystemClock.elapsedRealtime();
+        try (Socket s = new Socket()) {
+            s.connect(new InetSocketAddress("127.0.0.1", PORT), timeoutMs);
+            return SystemClock.elapsedRealtime() - t0;
+        } catch (IOException e) {
+            return -1;
+        }
+    }
+
+    /**
+     * Does the WebSocket layer answer the opening handshake? Sent without the lab token
+     * and with PROBE_HEADER, so the server recognises and ignores it.
+     * Returns the first response line (expected "HTTP/1.1 101 ...") or the failure reason.
+     */
+    public static String probeHandshake(int timeoutMs) {
+        try (Socket s = new Socket()) {
+            s.connect(new InetSocketAddress("127.0.0.1", PORT), timeoutMs);
+            s.setSoTimeout(timeoutMs);
+            String req = "GET /bridge HTTP/1.1\r\n"
+                    + "Host: 127.0.0.1:" + PORT + "\r\n"
+                    + "Upgrade: websocket\r\n"
+                    + "Connection: Upgrade\r\n"
+                    + "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                    + "Sec-WebSocket-Version: 13\r\n"
+                    + PROBE_HEADER + ": 1\r\n\r\n";
+            OutputStream o = s.getOutputStream();
+            o.write(req.getBytes(StandardCharsets.US_ASCII));
+            o.flush();
+            BufferedReader r = new BufferedReader(
+                    new InputStreamReader(s.getInputStream(), StandardCharsets.US_ASCII));
+            String line = r.readLine();
+            return line == null ? "EOF" : line;
+        } catch (IOException e) {
+            return "ERR " + e.getClass().getSimpleName() + ":" + e.getMessage();
+        }
+    }
+
+    // ---------- heartbeat (process-wide, does not depend on the service being alive) ----------
+
+    public static void startHeartbeat() {
+        if (!BEATING.compareAndSet(false, true)) return;
+        HandlerThread ht = new HandlerThread("rbl-heartbeat");
+        ht.start();
+        final Handler h = new Handler(ht.getLooper());
+        h.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    tick();
+                } catch (Throwable t) {
+                    log("HEARTBEAT_ERROR", String.valueOf(t));
+                }
+                h.postDelayed(this, HB_MS);
+            }
+        });
+    }
+
+    private static void tick() {
+        long el = SystemClock.elapsedRealtime();
+        long up = SystemClock.uptimeMillis();
+        if (lastEl > 0 && el - lastEl > GAP_MS) {
+            // Facts only. upDelta much smaller than elDelta: the system was suspended.
+            // upDelta close to elDelta: the system was awake but this thread did not run.
+            log("HEARTBEAT_GAP", "expectedMs=" + HB_MS + " elDelta=" + (el - lastEl)
+                    + " upDelta=" + (up - lastUp) + " deepSleepMs~=" + ((el - lastEl) - (up - lastUp))
+                    + " svc=" + serviceAlive);
+        }
+        lastEl = el;
+        lastUp = up;
+
+        long ms = probeTcp(500);
+        String state = "svc=" + serviceAlive + " tcp=" + (ms >= 0) + " a11yListed=" + a11yListed();
+        boolean periodic = (++tickN % PERIODIC_TICKS) == 0;
+        if (periodic || !state.equals(lastState)) {
+            log(ms >= 0 ? "TCP_PROBE_OK" : "TCP_PROBE_FAILED", state + " connectMs=" + ms);
+            lastState = state;
+        }
+        if (periodic && ms >= 0) log("WS_HANDSHAKE_PROBE", probeHandshake(1000));
+    }
+
+    /** Is our AccessibilityService listed in system settings? Records whether the entry disappears after sleep. */
+    private static String a11yListed() {
+        try {
+            Context c = appCtx;
+            String enabled = Settings.Secure.getString(c.getContentResolver(),
+                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            return String.valueOf(enabled != null && enabled.contains(c.getPackageName()));
+        } catch (Throwable t) {
+            return "err";
+        }
+    }
+
+    // ---------- screen events (auxiliary; not proof of sleep or wake of the glasses) ----------
+
+    public static BroadcastReceiver registerScreen(Context ctx) {
+        BroadcastReceiver r = new BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent i) {
+                String a = i == null ? null : i.getAction();
+                if (Intent.ACTION_SCREEN_OFF.equals(a)) log("SCREEN_OFF", "");
+                else if (Intent.ACTION_SCREEN_ON.equals(a)) log("SCREEN_ON", "");
+            }
+        };
+        IntentFilter f = new IntentFilter();
+        f.addAction(Intent.ACTION_SCREEN_OFF);
+        f.addAction(Intent.ACTION_SCREEN_ON);
+        ctx.registerReceiver(r, f);
+        return r;
+    }
+
+    // ---------- reading: needs no init() and never starts the service ----------
+
+    public static String readTail(Context ctx, int maxChars) {
+        File dir = ctx.getApplicationContext().getFilesDir();
+        File cur = new File(dir, LOG_NAME);
+        File old = new File(dir, LOG_NAME + ".1");
+        String s;
+        synchronized (LOCK) {
+            s = tail(old, maxChars) + tail(cur, maxChars);
+        }
+        if (s.isEmpty()) return "";
+        return s.length() <= maxChars ? s : s.substring(s.length() - maxChars);
+    }
+
+    private static String tail(File f, int max) {
+        if (!f.exists()) return "";
+        try (RandomAccessFile r = new RandomAccessFile(f, "r")) {
+            long start = Math.max(0, r.length() - max);
+            r.seek(start);
+            byte[] b = new byte[(int) (r.length() - start)];
+            r.readFully(b);
+            return new String(b, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
+    private static String lastLine(Context ctx) {
+        String[] lines = readTail(ctx, 4000).split("\n");
+        for (int i = lines.length - 1; i >= 0; i--) {
+            if (!lines[i].trim().isEmpty()) return lines[i];
+        }
+        return "none";
+    }
+}

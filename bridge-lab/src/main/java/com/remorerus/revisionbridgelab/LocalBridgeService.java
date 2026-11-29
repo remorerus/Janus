@@ -4,6 +4,7 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Intent;
 import android.net.ConnectivityManager;
 import android.net.Network;
@@ -38,6 +39,7 @@ public final class LocalBridgeService extends Service {
     private static final String CHANNEL = "revision_bridge_lab";
     private static final String JANUS_PACKAGE = "com.ymid.wakeonlan";
     private WebSocketServer server;
+    private BroadcastReceiver screenReceiver;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Handler recoveryHandler = new Handler(Looper.getMainLooper());
     private static final long[] RESTART_DELAYS_MS = {1000L, 2000L, 5000L, 10000L, 30000L};
@@ -69,10 +71,17 @@ public final class LocalBridgeService extends Service {
     private volatile boolean serverStarting;
     private volatile boolean destroyed;
     private volatile int recoveryAttempt;
+    private volatile long lastPreHandshakeErrLog;
 
     @Override public void onCreate() {
         super.onCreate();
         startedAt = System.currentTimeMillis();
+        BridgeDiag.init(this);
+        BridgeDiag.startHeartbeat();
+        BridgeDiag.setServiceAlive(true);
+        BridgeDiag.log("SERVICE_CREATE", "startedAt=" + startedAt);
+        try { screenReceiver = BridgeDiag.registerScreen(this); }
+        catch (RuntimeException e) { BridgeDiag.log("SCREEN_RECEIVER_ERROR", String.valueOf(e)); }
         createChannel();
         Notification n = new Notification.Builder(this, CHANNEL)
                 .setContentTitle("RE:Vision Bridge Lab")
@@ -85,6 +94,9 @@ public final class LocalBridgeService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        BridgeDiag.log("SERVICE_START_COMMAND", "action=" + (intent == null ? "null-intent(restart)" : intent.getAction())
+                + " flags=" + flags + " startId=" + startId + " listening=" + listening
+                + " serverObject=" + (server != null) + " starting=" + serverStarting);
         // Re-enter the guarded startup path; stale object/start states are handled below.
         startServer();
         return START_STICKY;
@@ -100,6 +112,7 @@ public final class LocalBridgeService extends Service {
             WebSocketServer staleServer = server;
             server = null;
             listening = false;
+            BridgeDiag.log("WS_STALE_CLOSE", "server object present but listening=false; replacing");
             try {
                 staleServer.stop(500);
             } catch (Exception e) {
@@ -109,20 +122,54 @@ public final class LocalBridgeService extends Service {
         recoveryHandler.removeCallbacks(restartServerRunnable);
         serverStarting = true;
         serverStartAt = System.currentTimeMillis();
+        BridgeDiag.log("WS_STARTING", "recoveryAttempt=" + recoveryAttempt);
         try {
             WebSocketServer candidate = new WebSocketServer(
                     new InetSocketAddress(InetAddress.getByName("127.0.0.1"), PORT)) {
                 @Override public void onOpen(WebSocket conn, ClientHandshake handshake) {
-                    if (!validToken(handshake.getResourceDescriptor())) conn.close(1008, "invalid lab token");
+                    // The journal's own probe is recognised first and never counted as a client.
+                    if (handshake.hasFieldValue(BridgeDiag.PROBE_HEADER)) {
+                        conn.setAttachment("probe");
+                        BridgeDiag.log("WS_PROBE_OPEN", "journal probe, closing; it can never run commands");
+                        conn.close(1000, "probe");
+                        return;
+                    }
+                    boolean tokenOk = validToken(handshake.getResourceDescriptor());
+                    BridgeDiag.log(tokenOk ? "WS_CLIENT_OPEN" : "WS_CLIENT_REJECTED",
+                            "remote=" + conn.getRemoteSocketAddress()
+                            + " ua=[" + handshake.getFieldValue("User-Agent") + "]"
+                            + " origin=[" + handshake.getFieldValue("Origin") + "]"
+                            + " rblClient=[" + handshake.getFieldValue("X-RBL-Client") + "]");
+                    if (!tokenOk) { conn.close(1008, "invalid lab token"); return; }
+                    conn.setAttachment("client");
                 }
-                @Override public void onClose(WebSocket conn, int code, String reason, boolean remote) {}
+                @Override public void onClose(WebSocket conn, int code, String reason, boolean remote) {
+                    if ("client".equals(conn.getAttachment())) {
+                        BridgeDiag.log("WS_CLIENT_CLOSE", "code=" + code + " remote=" + remote + " reason=[" + reason + "]");
+                    }
+                }
                 @Override public void onMessage(WebSocket conn, String message) {
+                    // Whitelist: only a connection that passed the LAB_TOKEN check in onOpen is
+                    // marked "client". Probes, rejected clients and anything unmarked are dropped.
+                    if (!"client".equals(conn.getAttachment())) {
+                        BridgeDiag.log("WS_MESSAGE_BLOCKED", "attachment=" + conn.getAttachment());
+                        conn.close(1008, "not authorised");
+                        return;
+                    }
                     try {
                         JSONObject request = null;
                         if (message != null && message.trim().startsWith("{")) {
                             try { request = new JSONObject(message); } catch (Exception ignored) {}
                         }
-                        if (request != null && "command".equals(request.optString("type"))) conn.send(handleCommand(request).toString());
+                        if (request != null && "command".equals(request.optString("type"))) {
+                            String cmdName = request.optString("command", "");
+                            BridgeDiag.log("COMMAND_RECEIVED", "command=" + cmdName);
+                            JSONObject result = handleCommand(request);
+                            BridgeDiag.log("COMMAND_EXECUTED", "command=" + cmdName + " ok=" + result.optBoolean("ok")
+                                    + " verified=" + result.optBoolean("verified")
+                                    + " error=" + result.optString("error", "-"));
+                            conn.send(result.toString());
+                        }
                         else {
                             JSONObject response = new JSONObject();
                             response.put("ok", true);
@@ -141,6 +188,21 @@ public final class LocalBridgeService extends Service {
                     }
                 }
                 @Override public void onError(WebSocket conn, Exception ex) {
+                    if (conn == null) {
+                        BridgeDiag.log("WS_ERROR", "server " + ex);
+                    } else {
+                        Object kind = conn.getAttachment();
+                        if ("client".equals(kind)) {
+                            BridgeDiag.log("WS_CLIENT_ERROR", String.valueOf(ex));
+                        } else if (!"probe".equals(kind)) {
+                            // Bare TCP probes or pre-handshake failures: logged at most once a minute.
+                            long now = System.currentTimeMillis();
+                            if (now - lastPreHandshakeErrLog > 60000L) {
+                                lastPreHandshakeErrLog = now;
+                                BridgeDiag.log("WS_PREHANDSHAKE_ERROR", String.valueOf(ex));
+                            }
+                        }
+                    }
                     if (conn == null) handleServerFailure(this, ex);
                     else Log.w("RevisionBridgeLab", "WebSocket client error", ex);
                 }
@@ -152,6 +214,7 @@ public final class LocalBridgeService extends Service {
                             recoveryAttempt = 0;
                         }
                     }
+                    BridgeDiag.log("WS_LISTENING", "port=" + PORT);
                     Log.i("RevisionBridgeLab", "Listening on 127.0.0.1:" + PORT);
                 }
             };
@@ -162,6 +225,7 @@ public final class LocalBridgeService extends Service {
             server = null;
             listening = false;
             serverStarting = false;
+            BridgeDiag.log("WS_ERROR", "start failed: " + e);
             Log.e("RevisionBridgeLab", "Cannot start local WebSocket", e);
             scheduleServerRestart();
         }
@@ -498,7 +562,23 @@ public final class LocalBridgeService extends Service {
         }
     }
 
+    @Override public void onTaskRemoved(Intent rootIntent) {
+        BridgeDiag.log("TASK_REMOVED", "listening=" + listening);
+        super.onTaskRemoved(rootIntent);
+    }
+
+    @Override public void onTrimMemory(int level) {
+        BridgeDiag.log("TRIM_MEMORY", "level=" + level);
+        super.onTrimMemory(level);
+    }
+
     @Override public void onDestroy() {
+        BridgeDiag.log("SERVICE_DESTROY", "listening=" + listening + " serverObject=" + (server != null));
+        BridgeDiag.setServiceAlive(false);
+        if (screenReceiver != null) {
+            try { unregisterReceiver(screenReceiver); } catch (RuntimeException ignored) {}
+            screenReceiver = null;
+        }
         destroyed = true;
         recoveryHandler.removeCallbacks(restartServerRunnable);
         recoveryHandler.removeCallbacks(watchdogRunnable);
