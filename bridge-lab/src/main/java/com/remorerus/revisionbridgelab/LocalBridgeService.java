@@ -15,6 +15,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
 
@@ -336,18 +337,32 @@ public final class LocalBridgeService extends Service {
             }
             case "wifi_enable":
             case "wifi_disable": {
+                long toggleStartedAt = SystemClock.elapsedRealtime();
                 boolean enabled = "wifi_enable".equals(command);
+                JSONObject before = wifiStatus();
+                BridgeDiag.log("WIFI_TOGGLE_BEGIN", "requestedEnabled=" + enabled
+                        + " beforeEnabled=" + before.optBoolean("enabled")
+                        + " beforeConnected=" + before.optBoolean("connected")
+                        + " a11yEnabled=" + WifiAccessibilityService.isEnabled(this)
+                        + " a11yConnected=" + WifiAccessibilityService.isConnected()
+                        + " locationFineGranted="
+                        + (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
+                                == android.content.pm.PackageManager.PERMISSION_GRANTED));
                 // RV101 research found a Rokid-specific persisted setting consumed by
                 // AssistServer. Request only the documented/proven ON value here.
                 // OFF is intentionally not sent: symmetry has not been verified on-device.
                 if (enabled) requestRokidWifiEnableSetting(response);
-                JSONObject before = wifiStatus();
                 if (before.optBoolean("enabled") == enabled) {
                     response.put("ok", true);
                     response.put("verified", true);
                     response.put("alreadyInRequestedState", true);
                     response.put("wifi", before);
                     response.put("message", enabled ? "Wi-Fi уже включён." : "Wi-Fi уже выключен.");
+                    BridgeDiag.log("WIFI_TOGGLE_RESULT", "requestedEnabled=" + enabled
+                            + " method=already_in_requested_state verified=true"
+                            + " elapsedMs=" + (SystemClock.elapsedRealtime() - toggleStartedAt)
+                            + " afterEnabled=" + before.optBoolean("enabled")
+                            + " afterConnected=" + before.optBoolean("connected"));
                     break;
                 }
                 // First try the same legacy API path used by the original Voice Bridge.
@@ -374,6 +389,13 @@ public final class LocalBridgeService extends Service {
                     response.put("message", enabled
                             ? "Wi-Fi включён через совместимый системный API и проверен."
                             : "Wi-Fi выключен через совместимый системный API и проверен.");
+                    BridgeDiag.log("WIFI_TOGGLE_RESULT", "requestedEnabled=" + enabled
+                            + " method=WifiManager.setWifiEnabled"
+                            + " legacyAccepted=true verified=true"
+                            + " elapsedMs=" + (SystemClock.elapsedRealtime() - toggleStartedAt)
+                            + " beforeEnabled=" + before.optBoolean("enabled")
+                            + " afterEnabled=" + actual.optBoolean("enabled")
+                            + " afterConnected=" + actual.optBoolean("connected"));
                     break;
                 }
 
@@ -386,7 +408,17 @@ public final class LocalBridgeService extends Service {
                     response.put("detail", legacyAccepted
                             ? "Системный API принял запрос, но Wi-Fi не перешёл в нужное состояние; Accessibility fallback не подключён."
                             : "Системный API не разрешил переключение, а служба RE:Vision — управление Wi-Fi не подключена.");
-                    response.put("wifi", wifiStatus());
+                    JSONObject actual = wifiStatus();
+                    response.put("wifi", actual);
+                    BridgeDiag.log("WIFI_TOGGLE_RESULT", "requestedEnabled=" + enabled
+                            + " method=legacy_api_no_a11y_fallback"
+                            + " legacyAccepted=" + legacyAccepted + " verified=false"
+                            + " error=" + response.optString("error", "-")
+                            + " elapsedMs=" + (SystemClock.elapsedRealtime() - toggleStartedAt)
+                            + " beforeEnabled=" + before.optBoolean("enabled")
+                            + " afterEnabled=" + actual.optBoolean("enabled")
+                            + " a11yEnabled=" + WifiAccessibilityService.isEnabled(this)
+                            + " a11yConnected=" + WifiAccessibilityService.isConnected());
                     break;
                 }
                 WifiAccessibilityService.queueWifiToggle(this, enabled);
@@ -411,6 +443,17 @@ public final class LocalBridgeService extends Service {
                         : (opened
                             ? "Android открыл панель, но фактическое состояние Wi-Fi не изменилось. Команда не выполнена."
                             : "Не удалось открыть системную панель Wi-Fi."));
+                BridgeDiag.log("WIFI_TOGGLE_RESULT", "requestedEnabled=" + enabled
+                        + " method=accessibility_ui"
+                        + " legacyAccepted=" + legacyAccepted + " panelOpened=" + opened
+                        + " verified=" + verified
+                        + " elapsedMs=" + (SystemClock.elapsedRealtime() - toggleStartedAt)
+                        + " beforeEnabled=" + before.optBoolean("enabled")
+                        + " afterEnabled=" + actual.optBoolean("enabled")
+                        + " afterConnected=" + actual.optBoolean("connected")
+                        + " a11yEnabled=" + WifiAccessibilityService.isEnabled(this)
+                        + " a11yConnected=" + WifiAccessibilityService.isConnected()
+                        + " a11yInterrupted=" + WifiAccessibilityService.isInterrupted());
                 if (!verified) {
                     response.put("error", opened ? "wifi_toggle_not_verified" : "wifi_panel_unavailable");
                     response.put("detail", opened
@@ -463,10 +506,14 @@ public final class LocalBridgeService extends Service {
     private void requestRokidWifiEnableSetting(JSONObject response) {
         try {
             sendBroadcast(createRokidWifiEnableIntent());
+            BridgeDiag.log("WIFI_ASSISTSERVER_BROADCAST",
+                    "setting=settings_wifi_enable=true receiverConfirmed=false");
             response.put("rokidAssistServerBroadcastRequested", true);
             response.put("rokidAssistServerSetting", "settings_wifi_enable=true");
             response.put("rokidAssistServerReceiverConfirmed", false);
         } catch (Exception e) {
+            BridgeDiag.log("WIFI_ASSISTSERVER_BROADCAST_ERROR",
+                    e.getClass().getSimpleName());
             Log.w("RevisionBridgeLab", "Rokid AssistServer Wi-Fi preference request failed", e);
             try {
                 response.put("rokidAssistServerBroadcastRequested", false);
