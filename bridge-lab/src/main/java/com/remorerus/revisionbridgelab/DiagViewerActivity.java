@@ -187,7 +187,7 @@ public final class DiagViewerActivity extends Activity {
                 final String now = "СЕЙЧАС: pid=" + Process.myPid()
                         + " serviceFlagInThisProcess=" + BridgeDiag.isServiceAlive()
                         + " tcpConnectMs=" + tcp + (tcp < 0 ? " (порт не принимает)" : "")
-                        + "\\n------------------------------\\n";
+                        + "\n------------------------------\n";
                 final String text = readCompleteJournal();
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
