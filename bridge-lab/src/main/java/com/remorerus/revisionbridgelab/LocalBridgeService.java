@@ -42,6 +42,22 @@ public final class LocalBridgeService extends Service {
     private final Handler recoveryHandler = new Handler(Looper.getMainLooper());
     private static final long[] RESTART_DELAYS_MS = {1000L, 2000L, 5000L, 10000L, 30000L};
     private final Runnable restartServerRunnable = this::startServer;
+    private static final long WATCHDOG_INTERVAL_MS = 15000L;
+    private final Runnable watchdogRunnable = new Runnable() {
+        @Override public void run() {
+            if (destroyed) return;
+            boolean healthy;
+            synchronized (LocalBridgeService.this) {
+                healthy = server != null && server.isRunning();
+                if (healthy) listening = true;
+            }
+            if (!healthy) {
+                Log.w("RevisionBridgeLab", "Watchdog detected a missing WebSocket listener; recovering");
+                startServer();
+            }
+            if (!destroyed) recoveryHandler.postDelayed(this, WATCHDOG_INTERVAL_MS);
+        }
+    };
     private volatile long startedAt;
     private volatile boolean listening;
     private volatile boolean serverStarting;
@@ -59,15 +75,32 @@ public final class LocalBridgeService extends Service {
                 .setOngoing(true).build();
         startForeground(PORT, n);
         startServer();
+        recoveryHandler.postDelayed(watchdogRunnable, WATCHDOG_INTERVAL_MS);
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (server == null && !serverStarting) startServer();
+        // Re-check the actual server thread, not just the Java object reference.
+        // A stale WebSocketServer instance must not block recovery after sleep/wake.
+        startServer();
         return START_STICKY;
     }
 
     private synchronized void startServer() {
-        if (destroyed || server != null || serverStarting) return;
+        if (destroyed || serverStarting) return;
+        if (server != null) {
+            if (server.isRunning()) {
+                listening = true;
+                return;
+            }
+            WebSocketServer staleServer = server;
+            server = null;
+            listening = false;
+            try {
+                staleServer.stop(500);
+            } catch (Exception e) {
+                Log.w("RevisionBridgeLab", "Unable to close stale WebSocket instance", e);
+            }
+        }
         recoveryHandler.removeCallbacks(restartServerRunnable);
         serverStarting = true;
         try {
@@ -462,6 +495,7 @@ public final class LocalBridgeService extends Service {
     @Override public void onDestroy() {
         destroyed = true;
         recoveryHandler.removeCallbacks(restartServerRunnable);
+        recoveryHandler.removeCallbacks(watchdogRunnable);
         listening = false;
         serverStarting = false;
         if (server != null) {
