@@ -105,6 +105,7 @@ public final class LocalBridgeServiceTest {
             org.json.JSONObject diagnostics = json.getJSONObject("diagnostics");
             assertTrue(response.get(), diagnostics.has("accessibilityEnabled"));
             assertTrue(response.get(), diagnostics.has("accessibilityConnected"));
+            assertTrue(response.get(), diagnostics.has("accessibilityInterrupted"));
             assertTrue(response.get(), diagnostics.has("locationFinePermissionGranted"));
             assertTrue(response.get(), diagnostics.has("locationSystemEnabled"));
             assertTrue(response.get(), diagnostics.has("wifiEnabled"));
