@@ -37,7 +37,7 @@ public final class LocalBridgeServiceTest {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         while (System.nanoTime() < deadline && !connected) {
             client = new WebSocketClient(new URI(
-                    "ws://127.0.0.1:38763/bridge?token=" + LocalBridgeService.LAB_TOKEN)) {
+                    "ws://127.0.0.1:38763/bridge?token=" + LocalBridgeService.LAB_TOKEN + "&client=instrumentation-test")) {
                 @Override public void onOpen(ServerHandshake handshake) { send("instrumentation-ping"); }
                 @Override public void onMessage(String message) {
                     response.set(message);
