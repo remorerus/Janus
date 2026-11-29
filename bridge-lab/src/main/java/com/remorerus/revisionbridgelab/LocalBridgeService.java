@@ -25,7 +25,6 @@ import org.json.JSONObject;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
-import java.net.Socket;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CountDownLatch;
@@ -49,7 +48,7 @@ public final class LocalBridgeService extends Service {
             if (destroyed) return;
             boolean healthy;
             synchronized (LocalBridgeService.this) {
-                healthy = server != null && listening && isListenerSocketReachable();
+                healthy = server != null && listening;
                 if (healthy) listening = true;
             }
             if (!healthy) {
@@ -86,19 +85,10 @@ public final class LocalBridgeService extends Service {
         return START_STICKY;
     }
 
-    private boolean isListenerSocketReachable() {
-        try (Socket probe = new Socket()) {
-            probe.connect(new InetSocketAddress("127.0.0.1", PORT), 500);
-            return true;
-        } catch (Exception ignored) {
-            return false;
-        }
-    }
-
     private synchronized void startServer() {
         if (destroyed || serverStarting) return;
         if (server != null) {
-            if (listening && isListenerSocketReachable()) {
+            if (listening) {
                 listening = true;
                 return;
             }
