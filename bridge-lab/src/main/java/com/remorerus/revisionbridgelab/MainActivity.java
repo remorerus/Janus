@@ -4,12 +4,17 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.java_websocket.client.WebSocketClient;
@@ -20,37 +25,95 @@ import java.net.URI;
 
 public final class MainActivity extends Activity {
     private TextView status;
+    private int dp(float value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        getWindow().setStatusBarColor(Color.rgb(16, 21, 29));
+        getWindow().setNavigationBarColor(Color.rgb(16, 21, 29));
+        if (Build.VERSION.SDK_INT >= 23) {
+            getWindow().getDecorView().setSystemUiVisibility(0);
+        }
+
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(28, 36, 28, 28);
-        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.setPadding(dp(16), dp(12), dp(16), dp(10));
+        root.setBackgroundColor(Color.rgb(16, 21, 29));
+
+        TextView heading = new TextView(this);
+        heading.setText("RE:Vision — лаборатория команд");
+        heading.setTextColor(Color.rgb(239, 244, 250));
+        heading.setTextSize(19);
+        heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        heading.setPadding(dp(2), dp(2), dp(2), dp(10));
+        root.addView(heading, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        // Status has its own bounded scroll area: long JSON and diagnostics cannot
+        // push the command controls off-screen.
+        ScrollView statusScroll = new ScrollView(this);
+        statusScroll.setFillViewport(false);
+        statusScroll.setVerticalScrollBarEnabled(true);
+        statusScroll.setBackground(cardBackground());
         status = new TextView(this);
-        status.setTextSize(18);
-        status.setText("RE:Vision — лаборатория команд\nПроверяю службу…");
-        root.addView(status);
-        addButton(root, "Запустить / восстановить службу", this::startServiceAndCheck);
-        addButton(root, "Включить управление Wi-Fi (спец. возможности)",
+        status.setTextColor(Color.rgb(225, 232, 241));
+        status.setTextSize(13);
+        status.setLineSpacing(dp(2), 1.0f);
+        status.setPadding(dp(12), dp(10), dp(12), dp(10));
+        status.setText("Проверяю службу…");
+        statusScroll.addView(status);
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(112));
+        statusParams.bottomMargin = dp(10);
+        root.addView(statusScroll, statusParams);
+
+        // The command list scrolls independently and always retains its own space.
+        ScrollView commandsScroll = new ScrollView(this);
+        commandsScroll.setFillViewport(false);
+        commandsScroll.setVerticalScrollBarEnabled(true);
+        LinearLayout commands = new LinearLayout(this);
+        commands.setOrientation(LinearLayout.VERTICAL);
+        commands.setPadding(0, 0, 0, dp(4));
+        addButton(commands, "Запустить / восстановить службу", this::startServiceAndCheck);
+        addButton(commands, "Включить управление Wi-Fi (спец. возможности)",
                 () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-        addButton(root, "Разрешить чтение имени Wi-Fi", this::requestWifiPermission);
-        addButton(root, "Проверить канал и Wi-Fi", () -> sendCommand("status", null));
-        addButton(root, "Подключиться к Studio", () -> sendCommand("connect_wifi", "Studio"));
-        addButton(root, "Подключиться к Local_Network_5G", () -> sendCommand("connect_wifi", "Local_Network_5G"));
-        addButton(root, "Включить Wi-Fi", () -> sendCommand("wifi_enable", null));
-        addButton(root, "Выключить Wi-Fi", () -> sendCommand("wifi_disable", null));
-        addButton(root, "Открыть настройки Wi-Fi", () -> sendCommand("open_wifi_settings", null));
-        addButton(root, "Открыть Janus", () -> sendCommand("open_janus", null));
-        addButton(root, "Остановить службу", () -> {
+        addButton(commands, "Разрешить чтение имени Wi-Fi", this::requestWifiPermission);
+        addButton(commands, "Проверить канал и Wi-Fi", () -> sendCommand("status", null));
+        addButton(commands, "Подключиться к Studio", () -> sendCommand("connect_wifi", "Studio"));
+        addButton(commands, "Подключиться к Local_Network_5G", () -> sendCommand("connect_wifi", "Local_Network_5G"));
+        addButton(commands, "Включить Wi-Fi", () -> sendCommand("wifi_enable", null));
+        addButton(commands, "Выключить Wi-Fi", () -> sendCommand("wifi_disable", null));
+        addButton(commands, "Открыть настройки Wi-Fi", () -> sendCommand("open_wifi_settings", null));
+        addButton(commands, "Открыть Janus", () -> sendCommand("open_janus", null));
+        addButton(commands, "Остановить службу", () -> {
             stopService(new Intent(this, LocalBridgeService.class));
             status.setText("Служба остановлена.");
+            statusScroll.scrollTo(0, 0);
         });
+        commandsScroll.addView(commands);
+        root.addView(commandsScroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f));
+
         TextView note = new TextView(this);
-        note.setText("\nЛокальный канал: 127.0.0.1:38763\nАвтоматический выбор сетей и переключение Wi-Fi требуют вручную включённой службы специальных возможностей. Пароль и системные подтверждения вводятся пользователем.");
-        root.addView(note);
+        note.setText("Локальный канал: 127.0.0.1:38763  •  Автоматический выбор сетей требует включённой службы специальных возможностей. Пароли и системные подтверждения вводятся пользователем.");
+        note.setTextColor(Color.rgb(151, 163, 179));
+        note.setTextSize(10);
+        note.setPadding(dp(2), dp(8), dp(2), 0);
+        root.addView(note, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
         setContentView(root);
         startServiceAndCheck();
+    }
+
+    private GradientDrawable cardBackground() {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(Color.rgb(28, 36, 48));
+        shape.setCornerRadius(dp(10));
+        shape.setStroke(dp(1), Color.rgb(54, 66, 82));
+        return shape;
     }
 
     private void requestWifiPermission() {
@@ -77,7 +140,17 @@ public final class MainActivity extends Activity {
     private void addButton(LinearLayout root, String label, Runnable action) {
         Button b = new Button(this);
         b.setText(label);
-        root.addView(b);
+        b.setAllCaps(false);
+        b.setTextSize(13);
+        b.setTextColor(Color.rgb(231, 238, 247));
+        b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        b.setPadding(dp(12), 0, dp(12), 0);
+        b.setMinHeight(dp(44));
+        b.setBackground(cardBackground());
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(46));
+        params.bottomMargin = dp(6);
+        root.addView(b, params);
         b.setOnClickListener(v -> action.run());
     }
 
