@@ -17,6 +17,7 @@ on:
       - revision-ssh-preserved-named-focus-2026-11-28
       - revision-aiui-widget-routing-2026-11-28
       - revision-aiui-widget-routing-c54-2026-11-29
+      - revision-voice-assistant-2026-11-29
     paths:
       - "aiui/revision-voice/**"
       - ".github/workflows/build-aiui-agent.yml"
@@ -47,12 +48,12 @@ jobs:
       - name: Package AIX
         run: |
           mkdir -p dist
-          aix pack ./aiui/revision-voice -o ./dist/RE-Vision.aix
+          aix pack ./aiui/revision-voice -o ./dist/RE-Vision-Voice-Assistant.aix
 
       - name: Upload AIX artifact
         uses: actions/upload-artifact@v4
         with:
-          name: RE-Vision-AIUI-AIX
+          name: RE-Vision-Voice-Assistant-AIX
           path: dist/RE-Vision.aix
           if-no-files-found: error
           retention-days: 14
