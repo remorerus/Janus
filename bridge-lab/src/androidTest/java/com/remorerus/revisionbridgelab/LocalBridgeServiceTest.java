@@ -119,6 +119,9 @@ public final class LocalBridgeServiceTest {
             assertTrue(response.get(), diagnostics.has("processImportance"));
             assertTrue(response.get(), diagnostics.has("apiLevel"));
             assertTrue(response.get(), diagnostics.has("processExitHistorySupported"));
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                assertTrue(response.get(), diagnostics.has("lowMemoryKillReportSupported"));
+            }
             assertFalse(response.get(), diagnostics.optBoolean("coordinatesRecorded", true));
             assertFalse(response.get(), diagnostics.optBoolean("locationHistoryRecorded", true));
             assertFalse(response.get(), diagnostics.optBoolean("wifiSsidRecorded", true));
