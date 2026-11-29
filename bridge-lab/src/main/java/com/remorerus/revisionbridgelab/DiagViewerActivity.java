@@ -4,6 +4,9 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.provider.DocumentsContract;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -16,6 +19,11 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -27,6 +35,8 @@ public final class DiagViewerActivity extends Activity {
     private static final int MAX_JOURNAL_CHARS = 1100000;
     private TextView log;
     private ScrollView scroll;
+    private static final int CREATE_JOURNAL_REQUEST = 4721;
+    private String pendingJournalForZip;
 
     private int dp(float v) {
         return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
@@ -73,6 +83,12 @@ public final class DiagViewerActivity extends Activity {
         rowParams.bottomMargin = dp(8);
         root.addView(copyRow, rowParams);
 
+        Button saveZip = makeButton("Сохранить журнал ZIP");
+        LinearLayout.LayoutParams exportParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(44));
+        exportParams.bottomMargin = dp(8);
+        root.addView(saveZip, exportParams);
+
         scroll = new ScrollView(this);
         scroll.setBackground(card());
         scroll.setVerticalScrollBarEnabled(true);
@@ -94,6 +110,9 @@ public final class DiagViewerActivity extends Activity {
         });
         copyJson.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { copyJournal(true); }
+        });
+        saveZip.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { saveJournalZip(); }
         });
 
         setContentView(root);
@@ -142,6 +161,70 @@ public final class DiagViewerActivity extends Activity {
             Toast.makeText(this, "Не удалось скопировать: " + e.getMessage(),
                     Toast.LENGTH_LONG).show();
         }
+    }
+
+    private void saveJournalZip() {
+        final String journal = readCompleteJournal();
+        if (journal.isEmpty()) {
+            Toast.makeText(this, "Журнал пока пуст", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        pendingJournalForZip = journal;
+        String stamp = new java.text.SimpleDateFormat(
+                "yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date());
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/zip");
+        intent.putExtra(Intent.EXTRA_TITLE, "BridgeLab-journal-" + stamp + ".zip");
+        // Open the Android file picker directly in the shared Download folder.
+        Uri downloads = DocumentsContract.buildDocumentUri(
+                "com.android.externalstorage.documents", "primary:Download");
+        intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, downloads);
+        try {
+            startActivityForResult(intent, CREATE_JOURNAL_REQUEST);
+        } catch (Exception e) {
+            pendingJournalForZip = null;
+            Toast.makeText(this, "Не удалось открыть сохранение файла: " + e.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != CREATE_JOURNAL_REQUEST) return;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            pendingJournalForZip = null;
+            Toast.makeText(this, "Сохранение отменено", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final String journal = pendingJournalForZip;
+        pendingJournalForZip = null;
+        if (journal == null || journal.isEmpty()) {
+            Toast.makeText(this, "Журнал не удалось подготовить", Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            OutputStream output = getContentResolver().openOutputStream(data.getData());
+            if (output == null) throw new java.io.IOException("Не удалось открыть файл");
+            try (ZipOutputStream zip = new ZipOutputStream(output)) {
+                addZipEntry(zip, "bridge-diag.txt", journal);
+                addZipEntry(zip, "bridge-diag.json", toJson(journal));
+                zip.finish();
+            }
+            Toast.makeText(this,
+                    "ZIP с TXT и JSON сохранён. Открой Rokid Shell → Download на ПК.",
+                    Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Ошибка сохранения архива: " + e.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void addZipEntry(ZipOutputStream zip, String name, String content)
+            throws java.io.IOException {
+        zip.putNextEntry(new ZipEntry(name));
+        zip.write(content.getBytes(StandardCharsets.UTF_8));
+        zip.closeEntry();
     }
 
     private String toJson(String journal) throws Exception {
