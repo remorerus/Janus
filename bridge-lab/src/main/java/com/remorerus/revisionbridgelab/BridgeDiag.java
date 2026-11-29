@@ -140,7 +140,7 @@ public final class BridgeDiag {
                 log("PREVIOUS_PROCESS_EXIT",
                         "pid=" + info.getPid()
                         + " process=" + info.getProcessName()
-                        + " reason=" + ApplicationExitInfo.reasonToString(info.getReason())
+                        + " reason=" + exitReasonName(info.getReason())
                         + " reasonCode=" + info.getReason()
                         + " status=" + info.getStatus()
                         + " importance=" + info.getImportance()
@@ -161,6 +161,29 @@ public final class BridgeDiag {
         } catch (Throwable t) {
             log("PROCESS_EXIT_HISTORY_ERROR", t.getClass().getSimpleName()
                     + " " + String.valueOf(t.getMessage()));
+        }
+    }
+
+    private static String exitReasonName(int reason) {
+        switch (reason) {
+            case ApplicationExitInfo.REASON_UNKNOWN: return "UNKNOWN";
+            case ApplicationExitInfo.REASON_EXIT_SELF: return "EXIT_SELF";
+            case ApplicationExitInfo.REASON_SIGNALED: return "SIGNALED";
+            case ApplicationExitInfo.REASON_LOW_MEMORY: return "LOW_MEMORY";
+            case ApplicationExitInfo.REASON_CRASH: return "CRASH";
+            case ApplicationExitInfo.REASON_CRASH_NATIVE: return "CRASH_NATIVE";
+            case ApplicationExitInfo.REASON_ANR: return "ANR";
+            case ApplicationExitInfo.REASON_INITIALIZATION_FAILURE: return "INITIALIZATION_FAILURE";
+            case ApplicationExitInfo.REASON_PERMISSION_CHANGE: return "PERMISSION_CHANGE";
+            case ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE: return "EXCESSIVE_RESOURCE_USAGE";
+            case ApplicationExitInfo.REASON_USER_REQUESTED: return "USER_REQUESTED";
+            case ApplicationExitInfo.REASON_USER_STOPPED: return "USER_STOPPED";
+            case ApplicationExitInfo.REASON_DEPENDENCY_DIED: return "DEPENDENCY_DIED";
+            case ApplicationExitInfo.REASON_OTHER: return "OTHER";
+            case ApplicationExitInfo.REASON_FREEZER: return "FREEZER";
+            case ApplicationExitInfo.REASON_PACKAGE_STATE_CHANGE: return "PACKAGE_STATE_CHANGE";
+            case ApplicationExitInfo.REASON_PACKAGE_UPDATED: return "PACKAGE_UPDATED";
+            default: return "UNRECOGNIZED";
         }
     }
 
