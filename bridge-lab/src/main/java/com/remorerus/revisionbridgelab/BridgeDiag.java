@@ -68,7 +68,9 @@ public final class BridgeDiag {
     // Events that are rare and decisive: flushed to disk with fsync.
     // (write() alone already survives process death; fsync only adds protection against power loss.)
     private static final Set<String> SYNC_EVENTS = new HashSet<>(Arrays.asList(
-            "PROCESS_START", "SERVICE_DESTROY", "TASK_REMOVED", "SCREEN_OFF", "HEARTBEAT_GAP"));
+            "PROCESS_START", "PREVIOUS_PROCESS_EXIT", "SERVICE_DESTROY", "TASK_REMOVED",
+            "SCREEN_OFF", "HEARTBEAT_GAP", "WIFI_TOGGLE_BEGIN", "WIFI_TOGGLE_RESULT",
+            "RADIO_SYSTEM_EVENT", "DEFAULT_NETWORK_LOST", "APP_TRIM_MEMORY", "APP_LOW_MEMORY"));
 
     private static final Object LOCK = new Object();
     private static final AtomicBoolean INITED = new AtomicBoolean();
@@ -394,6 +396,11 @@ public final class BridgeDiag {
         JSONObject state = new JSONObject();
         try {
             state.put("serviceAlive", serviceAlive);
+            state.put("apiLevel", Build.VERSION.SDK_INT);
+            state.put("androidRelease", Build.VERSION.RELEASE);
+            state.put("deviceManufacturer", Build.MANUFACTURER);
+            state.put("deviceModel", Build.MODEL);
+            state.put("processExitHistorySupported", Build.VERSION.SDK_INT >= 30);
             state.put("accessibilityEnabled", WifiAccessibilityService.isEnabled(c));
             state.put("accessibilityConnected", WifiAccessibilityService.isConnected());
             state.put("accessibilityInterrupted", WifiAccessibilityService.isInterrupted());
