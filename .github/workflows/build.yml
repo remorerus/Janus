@@ -23,6 +23,7 @@ on:
       - revision-fix-active-ip-agent-status-2026-11-27
       - revision-active-ip-agent-status-apk-2026-11-27
       - revision-ssh-preserved-named-focus-2026-11-28
+      - fix-revision-dynamic-device-names-2026-11-30
     paths:
       - "app/**"
       - "*.gradle"

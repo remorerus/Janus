@@ -584,13 +584,21 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         } else if ("GET".equals(method) && "/windows/status".equals(path)) {
             JsonObject response = new JsonObject();
             response.addProperty("ok", true);
+            String requestedName = queryParameter(target, "deviceName");
             boolean configured = WindowsAgentClient.isAnyConfigured(this);
             response.addProperty("configured", configured);
             if (configured) {
                 try { response.add("agent", JsonParser.parseString(
-                        WindowsAgentClient.statusForDeviceName(this, "").toString()).getAsJsonObject()); }
-                catch (Exception e) { response.addProperty("reachable", false); response.addProperty("error", safeError(e)); }
-            } else { response.addProperty("reachable", false); response.addProperty("error", "windows_agent_not_paired"); }
+                        WindowsAgentClient.statusForDeviceName(this, requestedName).toString()).getAsJsonObject()); }
+                catch (Exception e) {
+                    response.addProperty("ok", false);
+                    response.addProperty("reachable", false);
+                    response.addProperty("error", safeError(e));
+                }
+            } else {
+                response.addProperty("reachable", false);
+                response.addProperty("error", "windows_agent_not_paired");
+            }
             writeResponse(socket.getOutputStream(), 200, response);
         } else if ("POST".equals(method) && "/windows/execute".equals(path)) {
             try {
@@ -623,7 +631,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             try {
                 JsonObject requestBody = JsonParser.parseString(new String(body, StandardCharsets.UTF_8)).getAsJsonObject();
                 String phrase = requestBody.has("phrase") ? requestBody.get("phrase").getAsString() : "";
-                String deviceName = requestBody.has("deviceName") ? requestBody.get("deviceName").getAsString() : "STUDIO";
+                String deviceName = requestBody.has("deviceName") ? requestBody.get("deviceName").getAsString() : "";
                 JsonObject response = executeWinSshAgentPhrase(deviceName, phrase);
                 writeResponse(socket.getOutputStream(), 200, response);
             } catch (Exception e) {
@@ -655,29 +663,19 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
 
     private JsonObject executeWinSshAgentPhrase(String deviceName, String phrase) throws Exception {
         if (phrase == null || phrase.trim().isEmpty()) return error("command_phrase_required");
+        if (deviceName == null || deviceName.trim().isEmpty())
+            return error("ssh_device_name_required");
         List<Device> devices = DeviceRepository.getInstance(this).getAll();
-        String wanted = normalizeDeviceLookupName(deviceName == null || deviceName.trim().isEmpty() ? "STUDIO" : deviceName);
-        Device selected = null;
-        List<Device> sshCandidates = new java.util.ArrayList<>();
+        String wanted = normalizeDeviceLookupName(deviceName);
+        List<Device> matches = new java.util.ArrayList<>();
         for (Device device : devices) {
             if (device.name == null || device.sshKeyAlias == null || device.sshKeyAlias.isEmpty()) continue;
-            sshCandidates.add(device);
             String stored = normalizeDeviceLookupName(device.name);
-            if (stored.equalsIgnoreCase(wanted)) {
-                selected = device;
-                break;
-            }
+            if (stored.equalsIgnoreCase(wanted)) matches.add(device);
         }
-        if (selected == null) {
-            List<Device> partialMatches = new java.util.ArrayList<>();
-            for (Device device : sshCandidates) {
-                String stored = normalizeDeviceLookupName(device.name);
-                if (stored.contains(wanted) || wanted.contains(stored)) partialMatches.add(device);
-            }
-            if (partialMatches.size() == 1) selected = partialMatches.get(0);
-            else if (partialMatches.isEmpty() && sshCandidates.size() == 1) selected = sshCandidates.get(0);
-        }
-        if (selected == null) return error("ssh_device_not_found_or_ambiguous");
+        if (matches.size() != 1) return error(matches.isEmpty()
+                ? "ssh_device_not_found" : "ssh_device_name_ambiguous");
+        Device selected = matches.get(0);
         JsonObject result = JsonParser.parseString(
                 WinSshAgentClient.executePhrase(this, selected, phrase).toString()).getAsJsonObject();
         result.addProperty("device", selected.name);
