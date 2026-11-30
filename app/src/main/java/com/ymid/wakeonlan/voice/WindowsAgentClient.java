@@ -760,7 +760,9 @@ public final class WindowsAgentClient {
                 new java.util.ArrayList<>();
         for (com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity device : paired) {
             if (!device.enabled) continue;
-            boolean match = wanted.equals(normalizeDeviceName(device.displayName));
+            // displayName is populated from the Windows Agent's hostname during pairing;
+            // it is not the user's friendly label in RE:Vision and must not be treated as one.
+            boolean match = false;
             try {
                 org.json.JSONArray aliases = new org.json.JSONArray(device.voiceAliasesJson);
                 for (int i = 0; !match && i < aliases.length(); i++)
