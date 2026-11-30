@@ -7,7 +7,6 @@ import android.content.Intent;
 import android.content.ComponentName;
 import android.provider.Settings;
 import android.net.ConnectivityManager;
-import android.net.Uri;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.wifi.WifiInfo;
@@ -585,7 +584,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         } else if ("GET".equals(method) && "/windows/status".equals(path)) {
             JsonObject response = new JsonObject();
             response.addProperty("ok", true);
-            String requestedName = Uri.parse(target).getQueryParameter("deviceName");
+            String requestedName = queryParameter(target, "deviceName");
             boolean configured = WindowsAgentClient.isAnyConfigured(this);
             response.addProperty("configured", configured);
             if (configured) {
