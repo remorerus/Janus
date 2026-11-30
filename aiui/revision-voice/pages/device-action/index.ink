@@ -1,14 +1,14 @@
 <script def>
 {
   "navigationBarTitleText": "Ревижн",
-  "description": "Голосовое управление устройствами RE:Vision и Wi-Fi на очках Rokid. Для обычного выключения компьютера фразами «выключи Студио локал», «выключи компьютер Студио локал» или «заверши работу Студио локал» всегда выбирай action=shutdown и передавай deviceName «Студио локал». Слово «устройство» не требуется. Не выбирай windows_shutdown для обычного голосового выключения: оно должно идти через штатный SSH-механизм RE:Vision. Для команд Windows разбирай фразу как «действие + имя компьютера в конце»: например, «пауза AIMP, студио локал» означает выполнить команду «пауза AIMP» на компьютере, найденном по имени в сканировании/списке RE:Vision. Передавай произнесённое имя устройства отдельно в deviceName, а в commandPhrase оставляй только действие; не ограничивайся заранее заданным названием «Studio Local». Не выбирай компьютер по IP-адресу или имени Wi-Fi. Для Wi-Fi строго различай команды: узнать текущую подключённую сеть или проверить Wi-Fi — wifi_status; перечислить видимые сети — wifi_list; открыть системные настройки Wi-Fi — wifi; подключиться или переключиться на названную сеть — wifi_connect. Никогда не открывай настройки Wi-Fi в ответ на вопрос о текущей сети или её статусе. Для устройств показывай сохранённые устройства, проверяй доступность, включай и выключай настроенные устройства. Команды Windows: windows_status — проверить Windows Agent; windows_ssh_launch — выполнить команду из каталога Win SSH Agent через SSH-ключ; windows_lock — заблокировать выбранный компьютер; windows_launch — выполнять команду Windows Agent на выбранном компьютере, включая точное переключение на названное приложение. Разбирай фразу как «действие + имя устройства в конце»: «пауза AIMP, студио локал» означает commandPhrase «пауза AIMP» и deviceName с точным именем «Студио локал» из списка/сканирования RE:Vision. Не подставляй STUDIO PC по умолчанию и не используй IP или имя Wi-Fi как имя устройства. «Открой/запусти AIMP (аимп/аип)» всегда означает запуск приложения на компьютере, а не воспроизведение музыки на телефоне; windows_shutdown — устаревший совместимый action, не использовать для обычного голосового выключения компьютера (используй shutdown через SSH RE:Vision); windows_restart — перезагрузить Windows; windows_cancel_shutdown — отменить запланированное выключение. Для команд Windows Agent требуется предварительное сопряжение Windows Agent в настройках RE:Vision. Для windows_ssh_launch требуется сохранённый SSH-ключ RE:Vision, включённый OpenSSH Server на STUDIO PC и установленный SSH-команда выполняется встроенным SSH runner Windows Agent на STUDIO PC через сохранённый SSH-ключ; не требуй отдельное приложение SSH Agent для текущего встроенного пути.",
+  "description": "Голосовое управление устройствами RE:Vision и Wi-Fi на очках Rokid. Команда «Открой Janus» или «Открой Ревижн» означает открыть полное Android-приложение через защищённый Voice Bridge (action=open_app), а не виджет. Для обычного выключения компьютера фразами «выключи Студио локал», «выключи компьютер Студио локал» или «заверши работу Студио локал» всегда выбирай action=shutdown и передавай deviceName «Студио локал». Слово «устройство» не требуется. Не выбирай windows_shutdown для обычного голосового выключения: оно должно идти через штатный SSH-механизм RE:Vision. Для команд Windows разбирай фразу как «действие + имя компьютера в конце»: например, «пауза AIMP, студио локал» означает выполнить команду «пауза AIMP» на компьютере, найденном по имени в сканировании/списке RE:Vision. Передавай произнесённое имя устройства отдельно в deviceName, а в commandPhrase оставляй только действие; не ограничивайся заранее заданным названием «Studio Local». Не выбирай компьютер по IP-адресу или имени Wi-Fi. Для Wi-Fi строго различай команды: узнать текущую подключённую сеть или проверить Wi-Fi — wifi_status; перечислить видимые сети — wifi_list; открыть системные настройки Wi-Fi — wifi; подключиться или переключиться на названную сеть — wifi_connect. Никогда не открывай настройки Wi-Fi в ответ на вопрос о текущей сети или её статусе. Для устройств показывай сохранённые устройства, проверяй доступность, включай и выключай настроенные устройства. Команды Windows: windows_status — проверить Windows Agent; windows_ssh_launch — выполнить команду из каталога Win SSH Agent через SSH-ключ; windows_lock — заблокировать выбранный компьютер; windows_launch — выполнять команду Windows Agent на выбранном компьютере, включая точное переключение на названное приложение. Разбирай фразу как «действие + имя устройства в конце»: «пауза AIMP, студио локал» означает commandPhrase «пауза AIMP» и deviceName с точным именем «Студио локал» из списка/сканирования RE:Vision. Не подставляй STUDIO PC по умолчанию и не используй IP или имя Wi-Fi как имя устройства. «Открой/запусти AIMP (аимп/аип)» всегда означает запуск приложения на компьютере, а не воспроизведение музыки на телефоне; windows_shutdown — устаревший совместимый action, не использовать для обычного голосового выключения компьютера (используй shutdown через SSH RE:Vision); windows_restart — перезагрузить Windows; windows_cancel_shutdown — отменить запланированное выключение. Для команд Windows Agent требуется предварительное сопряжение Windows Agent в настройках RE:Vision. Для windows_ssh_launch требуется сохранённый SSH-ключ RE:Vision, включённый OpenSSH Server на STUDIO PC и установленный SSH-команда выполняется встроенным SSH runner Windows Agent на STUDIO PC через сохранённый SSH-ключ; не требуй отдельное приложение SSH Agent для текущего встроенного пути.",
   "schema": {
     "data": {
       "type": "object",
       "properties": {
         "action": {
           "type": "string",
-          "enum": ["list", "status", "wake", "shutdown", "wifi_enable", "wifi_disable", "wifi", "wifi_connect", "wifi_status", "wifi_list", "wifi_names", "bridge_settings", "show_widget", "windows_status", "windows_lock", "windows_launch", "windows_ssh_launch", "windows_shutdown", "windows_restart", "windows_cancel_shutdown"],
+          "enum": ["list", "status", "wake", "shutdown", "wifi_enable", "wifi_disable", "wifi", "wifi_connect", "wifi_status", "wifi_list", "wifi_names", "bridge_settings", "show_widget", "windows_status", "windows_lock", "windows_launch", "windows_ssh_launch", "windows_shutdown", "windows_restart", "windows_cancel_shutdown", "open_app"],
           "description": "Операция: list — показать устройства; status — проверить доступность устройства; shutdown — выключить компьютер через сохранённый SSH-профиль RE:Vision; для любой фразы «выключи + имя компьютера» выбирай shutdown и передавай точное имя в deviceName, даже если пользователь не произнёс слово «устройство»; не выбирай windows_shutdown для обычного выключения; wake — включить устройство; windows_launch — выполнить команду на выбранном Windows Agent. Для «пауза AIMP, студио локал» выбери action=windows_launch, передай commandPhrase «пауза AIMP», а deviceName — имя «Студио локал», найденное в списке устройств RE:Vision. Для «переключись на AIMP, студио локал», «переключи на Chrome, студио локал», «перейди в AIMP, студио локал» и «активируй Chrome, студио локал» также выбирай windows_launch: оставляй название программы внутри commandPhrase целиком (например, «переключись на AIMP»), а компьютер передавай отдельно в deviceName. Не заменяй названную программу на команду «следующее окно». Имя компьютера обычно находится в конце фразы. Не подставляй другой компьютер, если имя не удалось сопоставить; wifi_status — узнать, включён ли Wi-Fi и к какой сети подключены (в том числе вопросы «проверь Wi-Fi», «какая сеть подключена», «назови сеть»); wifi_list — перечислить видимые сети («покажи доступные сети»); wifi_names — открыть страницу «Имена команд» для привязки голосовых фраз к SSID из уже сохранённого списка RE:Vision → Доверенные сети; wifi — только открыть системные настройки Wi-Fi по прямой просьбе «открой настройки Wi-Fi»; wifi_connect — подключиться или переключиться на сеть по имени (Студио = Studio, Локал нетворк = Local_Network_5G). wifi_enable — включить Wi-Fi; wifi_disable — выключить Wi-Fi; show_widget — по фразам «покажи виджет Ревижн», «открой виджет состояния», «покажи статус Ревижн» открыть AIUI-виджет состояния командой window.open; bridge_settings — открыть меню восстановления Voice Bridge и системные настройки специальных возможностей RE:Vision. Фразы «открой настройки Ревижн», «открой меню Voice Bridge», «зайди в Voice Bridge», «перейди напрямую в Voice Bridge», «открой страницу Voice Bridge», «войс бридж», «проверь службу Ревижн», «дай доступ к Voice Bridge», «подключись к Voice Bridge», «восстанови Voice Bridge», «почему не работает Voice Bridge», «открой настройки голосового моста», «включи службу Ревижн» должны выбирать bridge_settings. При любом явном запросе пользователя перейти непосредственно к Voice Bridge выбирай bridge_settings, а не обычные настройки приложения и не действие Wi-Fi. Для включения/выключения обязательно выбирай отдельное действие wifi_enable или wifi_disable по смыслу фразы. Не используй wifi_toggle, если AIUI не передал enabled. Команды включения/выключения Wi-Fi никогда не направляй в wifi и не открывай настройки. Если пользователь явно говорит «выключи Wi-Fi», «отключи Wi-Fi», «выруби вай-фай» или «отключи вайфай», всегда выбирай wifi_disable и не задавай уточняющий вопрос. Если пользователь говорит «включи Wi-Fi» или «подключи Wi-Fi», всегда выбирай wifi_enable. Не выбирай wifi_toggle: это внутренний режим совместимости, он не является голосовым действием. Не используй wifi для проверки статуса. Для wifi_connect Android открывает системный выбор, где пользователь подтверждает сеть. Не утверждай, что подключение завершено, пока wifi_status не подтвердит SSID."
         },
         "networkName": {
@@ -54,17 +54,22 @@ function readWifiCommandMappings() {
 
 function resolveWifiCommandNetwork(value) {
   const wanted = normalize(value);
-  if (!wanted) return '';
+  if (!wanted) return { ssid: '', error: '' };
   const rows = readWifiCommandMappings().map(row => ({
     ssid: String(row.ssid || '').trim(),
     aliases: [row.commandName].concat(Array.isArray(row.phrases) ? row.phrases : [])
       .map(item => normalize(item)).filter(Boolean)
   })).filter(row => row.ssid && row.aliases.length);
   const exact = rows.filter(row => row.aliases.some(alias => alias === wanted));
-  if (exact.length === 1) return exact[0].ssid;
-  if (exact.length > 1) return '';
-  const partial = rows.filter(row => row.aliases.some(alias => alias.length >= 3 && wanted.includes(alias)));
-  return partial.length === 1 ? partial[0].ssid : '';
+  if (exact.length === 1) return { ssid: exact[0].ssid, error: '' };
+  if (exact.length > 1) return { ssid: '', error: 'ambiguous' };
+
+  // Built-in names are exact aliases only. Do not let generic words select a network.
+  if (['студио', 'studio'].includes(wanted)) return { ssid: 'Studio', error: '' };
+  if (['локалнетворк', 'localnetwork', 'локалнетворк5g', 'localnetwork5g'].includes(wanted)) {
+    return { ssid: 'Local_Network_5G', error: '' };
+  }
+  return { ssid: '', error: '' };
 }
 function normalize(value) {
   return String(value || '')
@@ -512,7 +517,7 @@ export default {
       ? 'shutdown'
       : (requestedAction === 'wifi_enable' || requestedAction === 'wifi_disable')
         ? 'wifi_toggle' : requestedAction;
-    const allowedActions = ['list', 'status', 'wake', 'shutdown', 'wifi_toggle', 'wifi', 'wifi_connect', 'wifi_status', 'wifi_list', 'windows_status', 'windows_lock', 'windows_launch', 'windows_ssh_launch', 'windows_shutdown', 'windows_restart', 'windows_cancel_shutdown'];
+    const allowedActions = ['list', 'status', 'wake', 'shutdown', 'wifi_toggle', 'wifi', 'wifi_connect', 'wifi_status', 'wifi_list', 'windows_status', 'windows_lock', 'windows_launch', 'windows_ssh_launch', 'windows_shutdown', 'windows_restart', 'windows_cancel_shutdown', 'open_app'];
     if (!allowedActions.includes(action)) {
       const message = 'Команда не распознана как действие RE:Vision. Уточни команду: список устройств, статус устройства или команда Wi-Fi.';
       this.setData({ statusText: message, detailText: 'Не получено корректное значение action. Команды микрофона выполняются средствами Rokid и не относятся к RE:Vision.', busy: false });
@@ -527,7 +532,7 @@ export default {
 
     // Windows commands must target the name spoken by the user. Never fall back
     // to a default PC when the voice intent omitted or failed to recognize it.
-    if (action.startsWith('windows_') && !requestedName) {
+    if (action.startsWith('windows_') && action !== 'windows_status' && !requestedName) {
       const message = 'Не расслышал имя компьютера. Повтори команду, назвав устройство в конце.';
       this.setData({ statusText: message, detailText: 'Например: «Пауза AIMP, студио локал».', busy: false });
       speakAndReturn(this, message);
@@ -564,6 +569,24 @@ export default {
         const message = 'Связь с RE:Vision обнаружена, но ключ доступа ещё не настроен. Открой настройки агента и введи ключ из приложения RE:Vision.';
         this.setData({ statusText: message, detailText: 'Команды пока заблокированы до настройки защиты.', showSettingsButton: true, busy: false });
         speakAndReturn(this, 'Связь с RE:Vision есть. Нужно настроить ключ доступа.');
+        return;
+      }
+
+      if (action === 'open_app') {
+        const result = await request('/app/open', 'POST', token, {});
+        if (!result || result.ok !== true || result.opened !== true) {
+          throw new Error(result && (result.detail || result.error)
+            ? String(result.detail || result.error)
+            : 'Android не подтвердил открытие приложения RE:Vision');
+        }
+        const message = 'Открываю приложение RE:Vision.';
+        this.setData({
+          statusText: 'Приложение RE:Vision/Janus открыто.',
+          detailText: 'Полный интерфейс для ручного управления устройствами.',
+          resultText: message,
+          busy: false
+        });
+        speakAndReturn(this, message);
         return;
       }
 
@@ -670,32 +693,48 @@ export default {
       }
 
       if (action === 'wifi' || action === 'wifi_connect') {
-        let targetNetwork = decodeQueryValue(query.networkName || query.ssid || '').trim();
-        if (action === 'wifi_connect' && targetNetwork) {
-          const mappedSsid = resolveWifiCommandNetwork(targetNetwork);
-          if (mappedSsid) {
-            console.log('[RE:Vision] Wi-Fi voice phrase resolved to a saved command mapping', {
-              requestedPhrase: targetNetwork,
-              ssid: mappedSsid
-            });
-            targetNetwork = mappedSsid;
-          }
-        }
+        const rawNetworkName = decodeQueryValue(query.networkName || query.ssid || '').trim();
+        let targetNetwork = '';
         let result;
         let openedPickerForChoice = false;
 
+        if (action === 'wifi_connect' && rawNetworkName) {
+          const mapping = resolveWifiCommandNetwork(rawNetworkName);
+          if (mapping.error === 'ambiguous') {
+            const message = 'Голосовая фраза привязана к нескольким сетям. Исправь привязки в разделе «Имена команд».';
+            this.setData({ statusText: message, detailText: 'Подключение не выполнялось.', resultText: message, busy: false });
+            speakAndReturn(this, message);
+            return;
+          }
+
+          // A mapping is valid only while its target remains in RE:Vision's
+          // trusted network list. Raw SSIDs are accepted by exact match only.
+          const trusted = await request('/wifi/trusted', 'GET', token);
+          if (!trusted || trusted.ok !== true || !Array.isArray(trusted.networks)) {
+            throw new Error(trusted && trusted.error ? trusted.error : 'Не удалось получить список доверенных сетей RE:Vision');
+          }
+          const candidate = mapping.ssid || rawNetworkName;
+          const exactTrusted = trusted.networks
+            .map(item => String(item && item.ssid || '').trim())
+            .filter(ssid => ssid && normalize(ssid) === normalize(candidate));
+          if (exactTrusted.length !== 1) {
+            const message = exactTrusted.length > 1
+              ? 'Найдено несколько одинаковых имён Wi-Fi. Проверь список доверенных сетей RE:Vision.'
+              : 'Сеть или голосовое имя не найдены среди доверенных сетей RE:Vision. Проверь раздел «Имена команд» или добавь сеть в доверенные.';
+            this.setData({ statusText: message, detailText: 'Подключение не выполнялось; случайная сеть не выбиралась.', resultText: message, busy: false });
+            speakAndReturn(this, message);
+            return;
+          }
+          targetNetwork = exactTrusted[0];
+        }
+
         if (action === 'wifi_connect' && !targetNetwork) {
-          // AIUI sometimes recognizes "connect to another Wi-Fi" but omits the SSID.
-          // In that case, show Android's network picker instead of reporting an error.
+          // Without a recognized network name, open the system picker for a
+          // generic request to choose a network manually.
           result = await request('/wifi', 'POST', token, {});
           openedPickerForChoice = true;
         } else if (action === 'wifi_connect') {
-          result = await request('/wifi/connect', 'POST', token, { networkName: targetNetwork });
-          if (result && result.ok !== true && result.error === 'wifi_network_required') {
-            // Unknown or lost SSID: fall back to the visible Android Wi-Fi list.
-            result = await request('/wifi', 'POST', token, {});
-            openedPickerForChoice = true;
-          }
+          result = await request('/wifi/connect', 'POST', token, { ssid: targetNetwork });
         } else {
           result = await request('/wifi', 'POST', token, {});
         }
@@ -715,7 +754,7 @@ export default {
           }
           const message = result.selectionClicked === true
             ? 'Сеть ' + (result.targetSsid || targetNetwork) + ' выбрана. Если Android запросит подтверждение, подтверди подключение. Затем скажи: Ревижн, проверь Wi-Fi.'
-            : 'Открыл список Wi-Fi. Найди сеть ' + (result.targetSsid || targetNetwork) + ' и выбери её. Затем скажи: Ревижн, проверь Wi-Fi.';
+            : 'Открыл список Wi-Fi. Выбираю сохранённую сеть ' + (result.targetSsid || targetNetwork) + '. Затем скажи: Ревижн, проверь Wi-Fi.';
           this.setData({ statusText: message, detailText: 'Подключение ещё не подтверждено Android.', resultText: message, busy: false });
           speakAndReturn(this, message);
           return;
