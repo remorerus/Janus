@@ -30,110 +30,105 @@ export default {
     });
   },
 
+  // The two-finger hold wakes the Rokid AI Assistant/RE:Vision host.
+  // Do not start a second recognizer here and do not cancel the host event.
   onVoiceWakeup(event) {
     const keyword = String(event && event.keyword || '');
-    console.log('[RE:Vision] voice/touch wakeup received', { keyword });
-    // A single temple tap is the agent's push-to-talk trigger. Intercept the
-    // host shortcut so Rokid does not require a press-and-hold gesture.
-    if (keyword === 'clickAiAssist') {
-      if (event && typeof event.preventDefault === 'function') event.preventDefault();
-      console.log('[RE:Vision] single-tap AI Assistant shortcut intercepted; starting Russian recognition');
-      this.startListening();
-      return;
-    }
-    // Explicit non-touch wake words use the same local Russian recognition route.
-    if (event && typeof event.preventDefault === 'function') event.preventDefault();
+    console.log('[RE:Vision] AIUI wakeup received', { keyword });
+    this.setData({
+      statusText: 'Ревижн готов. Нажми один раз для голосового ввода.',
+      detailText: 'Ожидаю GlobalHook от кнопки на дужке.'
+    });
+  },
+
+  // One temple tap is delivered by Rokid firmware as GlobalHook.
+  // wx.speech owns the recognition UI/session; never create SpeechRecognition here.
+  onKeyUp(event) {
+    const code = String(event && event.code || '');
+    if (code !== 'GlobalHook') return;
+    console.log('[RE:Vision] GlobalHook received');
     this.startListening();
   },
 
-  onKeyUp(event) {
-    const code = String(event && event.code || '');
-    if (code === 'GlobalHook') {
-      // Some firmware versions report the same single tap as GlobalHook.
-      // Prevent the native long-press assistant and start recognition once.
-      if (event && typeof event.preventDefault === 'function') event.preventDefault();
-      console.log('[RE:Vision] single temple tap received through GlobalHook');
-      this.startListening();
-    }
-  },
-
   onUnload() {
-    if (this.recognition && typeof this.recognition.abort === 'function') {
-      try { this.recognition.abort(); } catch (e) {}
-    }
-    this.recognition = null;
     this.voiceListening = false;
+    this.voiceResultHandled = true;
+    this.recognitionSessionId = null;
   },
 
   startListening() {
-    if (this.voiceListening) return;
-    if (typeof SpeechRecognition === 'undefined') {
+    if (this.voiceListening) {
+      console.log('[RE:Vision] duplicate GlobalHook ignored; recognition is already active');
+      return;
+    }
+    if (typeof wx === 'undefined' || !wx.speech || typeof wx.speech.startRecognition !== 'function') {
       this.setData({
-        statusText: 'Распознавание речи недоступно.',
-        detailText: 'Штатный голосовой канал Rokid остаётся доступен.'
+        statusText: 'Голосовой ввод Rokid недоступен.',
+        detailText: 'В текущем AIUI runtime отсутствует wx.speech.startRecognition.'
       });
+      console.error('[RE:Vision] wx.speech.startRecognition is unavailable');
       return;
     }
 
     this.voiceListening = true;
+    this.voiceResultHandled = false;
     this.setData({
-      statusText: 'Слушаю команду…',
+      statusText: 'Открываю голосовой ввод…',
       detailText: 'Скажи команду по-русски.'
     });
 
-    let recognition;
     try {
-      recognition = new SpeechRecognition();
-      this.recognition = recognition;
-      recognition.lang = 'ru-RU';
-      recognition.interimResults = false;
-      recognition.maxAlternatives = 1;
-
-      recognition.onresult = (resultEvent) => {
-        const result = resultEvent && resultEvent.results &&
-          resultEvent.results[resultEvent.resultIndex || 0];
-        const alternative = result && result[0];
-        const transcript = String(alternative && alternative.transcript || '').trim();
-        this.voiceListening = false;
-        this.recognition = null;
-        if (typeof recognition.abort === 'function') {
-          try { recognition.abort(); } catch (e) {}
+      const sessionId = wx.speech.startRecognition({
+        lang: 'ru-RU',
+        success: (result) => {
+          if (this.voiceResultHandled) return;
+          const transcript = String(result && (result.transcript || result.text) || '').trim();
+          const isFinal = !result || result.isFinal !== false;
+          console.log('[RE:Vision] wx.speech recognition result', {
+            sessionId: this.recognitionSessionId, transcript, isFinal
+          });
+          if (!isFinal) {
+            this.setData({ statusText: 'Распознаю…', detailText: transcript || 'Слушаю команду.' });
+            return;
+          }
+          this.voiceResultHandled = true;
+          this.voiceListening = false;
+          this.recognitionSessionId = null;
+          if (!transcript) {
+            this.setData({ statusText: 'Не расслышал команду.', detailText: 'Нажми один раз и повтори команду.' });
+            return;
+          }
+          this.setData({ statusText: 'Команда распознана.', detailText: transcript });
+          console.log('[RE:Vision] recognized command', transcript);
+          this.routeVoiceCommand(transcript);
+        },
+        fail: (error) => {
+          this.voiceListening = false;
+          this.recognitionSessionId = null;
+          console.warn('[RE:Vision] wx.speech recognition failed', error);
+          this.setData({
+            statusText: 'Не удалось открыть голосовой ввод.',
+            detailText: String(error && (error.errMsg || error.message) || error || 'Ошибка распознавания')
+          });
+        },
+        complete: () => {
+          this.voiceListening = false;
+          this.recognitionSessionId = null;
+          console.log('[RE:Vision] wx.speech recognition session completed');
         }
-        if (!transcript) {
-          this.setData({ statusText: 'Не расслышал команду.', detailText: 'Повтори после пробуждения Ревижн.' });
-          return;
-        }
-        console.log('[RE:Vision] local speech recognized', transcript);
-        this.routeVoiceCommand(transcript);
-      };
-
-      recognition.onerror = (error) => {
-        console.warn('[RE:Vision] speech recognition error', error);
-        this.voiceListening = false;
-        this.recognition = null;
-        this.setData({
-          statusText: 'Не удалось распознать речь.',
-          detailText: 'Ошибка микрофона/распознавания. Штатный канал Rokid не изменён.'
-        });
-      };
-
-      recognition.onend = () => {
-        this.voiceListening = false;
-        if (this.recognition === recognition) this.recognition = null;
-      };
-
-      recognition.start();
+      });
+      this.recognitionSessionId = sessionId || null;
+      console.log('[RE:Vision] wx.speech.startRecognition requested', { sessionId: this.recognitionSessionId });
     } catch (error) {
       this.voiceListening = false;
-      this.recognition = null;
-      console.warn('[RE:Vision] could not start SpeechRecognition', error);
+      this.recognitionSessionId = null;
+      console.error('[RE:Vision] could not start wx.speech recognition', error);
       this.setData({
-        statusText: 'Не удалось запустить распознавание.',
+        statusText: 'Не удалось запустить голосовой ввод.',
         detailText: String(error && error.message || error)
       });
     }
   },
-
   routeVoiceCommand(transcript) {
     const text = String(transcript || '').toLowerCase().replace(/ё/g, 'е').trim();
     const compact = text.replace(/[^a-zа-я0-9]+/g, ' ').trim();
