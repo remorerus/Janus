@@ -495,7 +495,7 @@ export default {
 
     // Windows commands must target the name spoken by the user. Never fall back
     // to a default PC when the voice intent omitted or failed to recognize it.
-    if (action.startsWith('windows_') && !requestedName) {
+    if (action.startsWith('windows_') && action !== 'windows_status' && !requestedName) {
       const message = 'Не расслышал имя компьютера. Повтори команду, назвав устройство в конце.';
       this.setData({ statusText: message, detailText: 'Назови компьютер так, как он подписан в RE:Vision.', busy: false });
       speakAndReturn(this, message);
@@ -549,7 +549,7 @@ export default {
                   alternatives: parseCommandAlternatives(query && query.commandAlternatives)
                 }, 24000)
               : windowsAction === 'ssh_launch'
-                ? await request('/windows/ssh/execute', 'POST', token, { phrase: decodeQueryValue(query && query.commandPhrase || '').trim(), deviceName: requestedName || 'STUDIO' })
+                ? await request('/windows/ssh/execute', 'POST', token, { phrase: decodeQueryValue(query && query.commandPhrase || '').trim(), deviceName: requestedName })
                 : await request('/windows/command/' + windowsAction.replace(/_/g, '-'), 'POST', token, { deviceName: requestedName });
           if (!result || result.ok !== true) throw new Error(result && result.error ? result.error : 'Windows Agent вернул неожиданный ответ');
           let message;
