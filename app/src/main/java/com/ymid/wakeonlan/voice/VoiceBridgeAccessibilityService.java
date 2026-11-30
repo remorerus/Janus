@@ -989,7 +989,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 String savedSsid = candidate.SSID.trim();
                 if (savedSsid.length() >= 2 && savedSsid.startsWith("\"") && savedSsid.endsWith("\""))
                     savedSsid = savedSsid.substring(1, savedSsid.length() - 1);
-                if (target.equalsIgnoreCase(savedSsid)) { match = candidate; break; }
+                if (target.equals(savedSsid)) { match = candidate; break; }
             }
             if (match == null) return null;
             boolean enabled = wifi.enableNetwork(match.networkId, true);
@@ -999,7 +999,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             while (System.currentTimeMillis() < deadline) {
                 JsonObject status = wifiStatus();
                 if (status.has("connected") && status.get("connected").getAsBoolean()
-                        && status.has("ssid") && target.equalsIgnoreCase(status.get("ssid").getAsString())) {
+                        && status.has("ssid") && target.equals(status.get("ssid").getAsString())) {
                     status.addProperty("targetSsid", target);
                     status.addProperty("opened", false);
                     status.addProperty("alreadyConnected", false);
