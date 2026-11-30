@@ -7,6 +7,12 @@ on:
     paths:
       - "aiui/revision-voice/**"
       - ".github/workflows/aiui-aix.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "aiui/revision-voice/**"
+      - ".github/workflows/aiui-aix.yml"
   workflow_dispatch:
 
 permissions:
