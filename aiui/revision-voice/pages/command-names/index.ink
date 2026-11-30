@@ -220,7 +220,7 @@ export default {
     <text class="section">Сохранённые команды</text>
     <view class="entry" wx:for="{{mappings}}" wx:key="index">
       <text class="entry-title">{{item.name}} → {{item.ssid}}</text>
-      <text class="hint">{{item.phrases.join(' · ')}}</text>
+      <text class="hint">{{item.phrases[0]}}</text>
       <view class="actions">
         <button size="mini" data-index="{{index}}" bindtap="editMapping">Изменить</button>
         <button size="mini" data-index="{{index}}" bindtap="deleteMapping">Удалить</button>
