@@ -59,3 +59,12 @@ jobs:
           path: dist/RE-Vision-Voice-Assistant.aix
           if-no-files-found: error
           retention-days: 14
+
+      - name: Upload source project with stable Agent ID
+        uses: actions/upload-artifact@v4
+        with:
+          name: RE-Vision-Voice-Assistant-Source
+          path: aiui/revision-voice/
+          if-no-files-found: error
+          retention-days: 14
+          include-hidden-files: true
