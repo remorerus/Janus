@@ -10,21 +10,21 @@ export default {
   data: {
     title: 'Ревижн',
     statusText: 'Ревижн готов.',
-    detailText: 'Произнеси действие, затем имя устройства из списка Ревижн.'
+    detailText: 'Произнеси действие, затем имя компьютера так, как оно указано в RE:Vision.'
   },
 
   onLoad() {
     console.log('[RE:Vision] стартовая страница загружена; используется штатное распознавание Rokid AIUI');
     this.setData({
       statusText: 'Ревижн готов.',
-      detailText: 'Например: «Пауза AIMP, студио локал».'
+      detailText: 'Назови компьютер так, как он подписан в RE:Vision.'
     });
   },
 
   onShow() {
     this.setData({
       statusText: 'Ревижн готов.',
-      detailText: 'Ожидаю команду через голосовой канал Rokid AIUI.'
+      detailText: 'Ожидаю команду через голосовой канал Rokid AIUI. Имя компьютера передаётся без подмены.'
     });
   },
 
