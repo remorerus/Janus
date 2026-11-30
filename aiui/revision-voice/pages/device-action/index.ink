@@ -342,7 +342,7 @@ function readWifiCommandNames() {
   try {
     if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') items = wx.getStorageSync(WIFI_COMMAND_NAMES_KEY);
   } catch (e) {}
-  if (!Array.isArray(items)) {
+  if (!Array.isArray(items) || items.length === 0) {
     try {
       if (typeof localStorage !== 'undefined') items = JSON.parse(localStorage.getItem(WIFI_COMMAND_NAMES_KEY) || 'null');
     } catch (e) {}
