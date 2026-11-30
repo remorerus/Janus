@@ -34,7 +34,7 @@ function readMappings() {
   try {
     if (typeof wx !== 'undefined' && wx.getStorageSync) value = wx.getStorageSync(STORAGE_KEY);
   } catch (e) {}
-  if (!Array.isArray(value)) {
+  if (!Array.isArray(value) || value.length === 0) {
     try {
       if (typeof localStorage !== 'undefined') value = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
     } catch (e) {}
