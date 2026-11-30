@@ -18,6 +18,7 @@ on:
       - revision-aiui-widget-routing-2026-11-28
       - revision-aiui-widget-routing-c54-2026-11-29
       - revision-voice-assistant-2026-11-29
+      - revision-voice-agent-repair-2026-12-01
     paths:
       - "aiui/revision-voice/**"
       - ".github/workflows/build-aiui-agent.yml"
