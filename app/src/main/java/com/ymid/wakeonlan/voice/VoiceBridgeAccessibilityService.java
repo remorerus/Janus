@@ -13,6 +13,7 @@ import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.content.SharedPreferences;
+import androidx.preference.PreferenceManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -110,6 +111,47 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         response.addProperty("ok", true);
         response.addProperty("opened", true);
         response.addProperty("accessibilityEnabled", isAccessibilityEnabled(this));
+        return response;
+    }
+
+    /** Opens the exported launcher entry point of the companion app after PIN authentication. */
+    private JsonObject openCompanionApplication() {
+        final boolean[] opened = new boolean[1];
+        final String[] failure = new String[1];
+        CountDownLatch latch = new CountDownLatch(1);
+        new Handler(Looper.getMainLooper()).post(() -> {
+            try {
+                Intent launchIntent = getPackageManager().getLaunchIntentForPackage(getPackageName());
+                if (launchIntent == null) {
+                    failure[0] = "launch_intent_not_found";
+                    return;
+                }
+                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                startActivity(launchIntent);
+                opened[0] = true;
+            } catch (RuntimeException e) {
+                failure[0] = e.getClass().getSimpleName();
+            } finally {
+                latch.countDown();
+            }
+        });
+        try {
+            if (!latch.await(4, TimeUnit.SECONDS)) return error("app_open_timeout");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return error("app_open_interrupted");
+        }
+        if (!opened[0]) {
+            JsonObject response = error("app_open_failed");
+            if (failure[0] != null) response.addProperty("detail", failure[0]);
+            return response;
+        }
+        JsonObject response = new JsonObject();
+        response.addProperty("ok", true);
+        response.addProperty("opened", true);
+        response.addProperty("packageName", getPackageName());
         return response;
     }
 
@@ -544,8 +586,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         boolean protectedEndpoint =
                 ("GET".equals(method) && ("/devices".equals(path) || "/status".equals(path))) ||
                 ("POST".equals(method) && ("/command".equals(path) || "/wifi".equals(path) || "/wifi/toggle".equals(path))) ||
-                ("GET".equals(method) && ("/wifi/status".equals(path) || "/wifi/networks".equals(path) || "/windows/status".equals(path))) ||
-                ("POST".equals(method) && ("/wifi".equals(path) || "/wifi/connect".equals(path) || "/wifi/toggle".equals(path))) ||
+                ("GET".equals(method) && ("/wifi/status".equals(path) || "/wifi/networks".equals(path) || "/wifi/trusted".equals(path) || "/windows/status".equals(path))) ||
+                ("POST".equals(method) && ("/app/open".equals(path) || "/wifi".equals(path) || "/wifi/connect".equals(path) || "/wifi/toggle".equals(path))) ||
                 ("POST".equals(method) && (path.startsWith("/windows/command/") || "/windows/execute".equals(path) || "/windows/ssh/execute".equals(path)));
         if (protectedEndpoint && !isAuthorized(suppliedToken)) {
             Log.w(TAG, "HTTP 401 for " + path);
@@ -565,6 +607,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             writeResponse(socket.getOutputStream(), 200, response);
         } else if ("POST".equals(method) && "/accessibility/settings".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, openAccessibilitySettings());
+        } else if ("POST".equals(method) && "/app/open".equals(path)) {
+            writeResponse(socket.getOutputStream(), 200, openCompanionApplication());
         } else if ("GET".equals(method) && "/devices".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, listDevices());
         } else if ("GET".equals(method) && "/status".equals(path)) {
@@ -579,6 +623,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             writeResponse(socket.getOutputStream(), 200, wifiStatus());
         } else if ("GET".equals(method) && "/wifi/networks".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, wifiNetworks());
+        } else if ("GET".equals(method) && "/wifi/trusted".equals(path)) {
+            writeResponse(socket.getOutputStream(), 200, trustedWifiNetworks());
         } else if ("POST".equals(method) && "/wifi/connect".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, connectWifi(new String(body, StandardCharsets.UTF_8)));
         } else if ("GET".equals(method) && "/windows/status".equals(path)) {
@@ -897,6 +943,33 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         }
     }
 
+    /** Returns only SSIDs explicitly saved in RE:Vision → Доверенные сети. */
+    private JsonObject trustedWifiNetworks() {
+        java.util.Set<String> configured = PreferenceManager
+                .getDefaultSharedPreferences(getApplicationContext())
+                .getStringSet("pref_trusted_ssids", java.util.Collections.emptySet());
+        java.util.ArrayList<String> sorted = new java.util.ArrayList<>();
+        if (configured != null) {
+            for (String value : configured) {
+                if (value == null) continue;
+                String ssid = value.trim();
+                if (!ssid.isEmpty() && !sorted.contains(ssid)) sorted.add(ssid);
+            }
+        }
+        java.util.Collections.sort(sorted, String.CASE_INSENSITIVE_ORDER);
+        JsonArray networks = new JsonArray();
+        for (String ssid : sorted) {
+            JsonObject item = new JsonObject();
+            item.addProperty("ssid", ssid);
+            networks.add(item);
+        }
+        JsonObject response = new JsonObject();
+        response.addProperty("ok", true);
+        response.addProperty("source", "revision_trusted_ssids");
+        response.addProperty("count", sorted.size());
+        response.add("networks", networks);
+        return response;
+    }
     /**
      * Android 10+ blocks ordinary apps targeting API 29+ from enumerating or
      * enabling saved Wi-Fi configurations. This Rokid build targets API 28
@@ -960,17 +1033,45 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     private JsonObject connectWifi(String body) throws Exception {
         JsonObject request = JsonParser.parseString(body).getAsJsonObject();
         String requested = request.has("networkName") ? request.get("networkName").getAsString() : "";
-        String normalized = requested.trim().toLowerCase(java.util.Locale.ROOT).replace('ё', 'е');
+        String normalized = requested.trim().toLowerCase(java.util.Locale.ROOT)
+                .replace('ё', 'е').replaceAll("[^a-zа-я0-9]", "");
         String target = null;
-        if (normalized.contains("студи") || normalized.contains("studio")) target = "Studio";
-        else if (normalized.contains("локал") || normalized.contains("local") ||
-                normalized.contains("нетворк") || normalized.contains("network")) target = "Local_Network_5G";
-        else if (request.has("ssid")) target = request.get("ssid").getAsString().trim();
+        if ("студио".equals(normalized) || "studio".equals(normalized)) {
+            target = "Studio";
+        } else if ("локалнетворк".equals(normalized) || "localnetwork".equals(normalized)
+                || "локалнетворк5g".equals(normalized) || "localnetwork5g".equals(normalized)) {
+            target = "Local_Network_5G";
+        } else if (request.has("ssid")) {
+            target = request.get("ssid").getAsString().trim();
+        } else if (!requested.trim().isEmpty()) {
+            target = requested.trim();
+        }
         if (target == null || target.isEmpty()) {
             JsonObject invalid = error("wifi_network_required");
-            invalid.addProperty("message", "Назови сеть: Студио или Локал нетворк.");
+            invalid.addProperty("message", "Назови сеть точным именем или выбери её в списке доверенных сетей.");
             return invalid;
         }
+
+        // Voice commands may connect only to a network the user explicitly
+        // added to RE:Vision → Доверенные сети. Match the SSID exactly.
+        java.util.Set<String> trustedSsids = PreferenceManager
+                .getDefaultSharedPreferences(getApplicationContext())
+                .getStringSet("pref_trusted_ssids", java.util.Collections.emptySet());
+        String trustedTarget = null;
+        if (trustedSsids != null) {
+            for (String trustedSsid : trustedSsids) {
+                if (trustedSsid != null && trustedSsid.trim().equalsIgnoreCase(target)) {
+                    trustedTarget = trustedSsid.trim();
+                    break;
+                }
+            }
+        }
+        if (trustedTarget == null || trustedTarget.isEmpty()) {
+            JsonObject denied = error("wifi_network_not_trusted");
+            denied.addProperty("message", "Эта сеть не найдена в RE:Vision → Доверенные сети.");
+            return denied;
+        }
+        target = trustedTarget;
         // Do not reopen Settings when the requested saved network is already active.
         JsonObject current = wifiStatus();
         if (current.has("connected") && current.get("connected").getAsBoolean()
