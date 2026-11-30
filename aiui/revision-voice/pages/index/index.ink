@@ -22,9 +22,43 @@ export default {
   },
 
   onShow() {
+    // Каждый новый показ голосового окна начинает отсчёт заново.
+    this.backPressCount = 0;
     this.setData({
       statusText: 'Ревижн готов.',
       detailText: 'Ожидаю команду через голосовой канал Rokid AIUI.'
+    });
+  },
+
+  // Три нажатия системной кнопки «Назад» закрывают агент.
+  // Первые два перехватываются, чтобы Rokid не закрыл страницу раньше времени.
+  onKeyUp(event) {
+    if (!event || event.code !== 'Backspace') return;
+
+    if (event.preventDefault) event.preventDefault();
+
+    this.backPressCount = (this.backPressCount || 0) + 1;
+    console.log('[RE:Vision] back key', {
+      count: this.backPressCount,
+      remaining: Math.max(0, 3 - this.backPressCount)
+    });
+
+    if (this.backPressCount >= 3) {
+      console.log('[RE:Vision] три нажатия «Назад» — закрываю голосовой агент');
+      this.backPressCount = 0;
+      if (typeof this.finish === 'function') {
+        this.finish();
+      } else {
+        console.error('[RE:Vision] Page.finish() недоступен; выход не выполнен');
+      }
+      return;
+    }
+
+    const remaining = 3 - this.backPressCount;
+    this.setData({
+      statusText: 'Ревижн готов.',
+      detailText: 'Для выхода нажми «Назад» ещё ' + remaining + ' ' +
+        (remaining === 2 ? 'раза.' : 'раз.')
     });
   },
 
