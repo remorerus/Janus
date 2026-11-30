@@ -916,31 +916,20 @@ public final class WindowsAgentClient {
         }
     }
 
-    private static boolean isLegacyStudioAlias(String value) {
-        String normalized = normalizeDeviceName(value);
-        return normalized.equals("studio") || normalized.equals("studiopc")
-                || normalized.equals("студия") || normalized.equals("студиописи");
-    }
-
     private static String normalizeDeviceName(String value) {
         if (value == null) return "";
         String normalized = value.toLowerCase(java.util.Locale.ROOT)
                 .replace('ё', 'е').replaceAll("[^a-zа-я0-9]", "");
-        // Treat the spoken Cyrillic alias "студио локал" as the same RE:Vision
-        // device name as its Latin display form "Studio Local".
-        return normalized.replace("студиолокал", "studiolocal");
+        // Normalize the two common speech spellings of the same Russian display label.
+        // Device identity is still resolved from RE:Vision's saved name/aliases and Agent ID.
+        return normalized.replace("студиолокал", "studiolocal")
+                .replace("студиялокал", "studiolocal");
     }
 
     public static JSONObject executePhraseForDeviceName(Context context, String deviceName, String phrase) throws Exception {
         if (deviceName == null || deviceName.trim().isEmpty()) return executePhraseOnDefault(context, phrase);
-        com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity device;
-        try {
-            device = resolveRegisteredDevice(context, deviceName);
-        } catch (IllegalStateException notFound) {
-            if (isLegacyStudioAlias(deviceName)
-                    && isConfigured(context)) return executePhrase(context, phrase);
-            throw notFound;
-        }
+        com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity device =
+                resolveRegisteredDevice(context, deviceName);
         if (device == null) throw new IllegalStateException("Компьютер по умолчанию не настроен.");
         return executePhrase(context, device.deviceId, phrase);
     }
@@ -949,14 +938,8 @@ public final class WindowsAgentClient {
             java.util.List<String> alternatives) throws Exception {
         if (deviceName == null || deviceName.trim().isEmpty())
             return executePhraseOnDefault(context, phrase, alternatives);
-        com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity device;
-        try {
-            device = resolveRegisteredDevice(context, deviceName);
-        } catch (IllegalStateException notFound) {
-            if (isLegacyStudioAlias(deviceName) && isConfigured(context))
-                return executeLegacyPhrase(context, phrase, alternatives);
-            throw notFound;
-        }
+        com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity device =
+                resolveRegisteredDevice(context, deviceName);
         return executePhrase(context, device.deviceId, phrase, alternatives);
     }
 
@@ -967,14 +950,8 @@ public final class WindowsAgentClient {
             if (defaultDevice != null) return command(context, defaultDevice.deviceId, action);
             return command(context, action);
         }
-        com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity device;
-        try {
-            device = resolveRegisteredDevice(context, deviceName);
-        } catch (IllegalStateException notFound) {
-            if (isLegacyStudioAlias(deviceName) && isConfigured(context))
-                return command(context, action);
-            throw notFound;
-        }
+        com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity device =
+                resolveRegisteredDevice(context, deviceName);
         return command(context, device.deviceId, action);
     }
 
