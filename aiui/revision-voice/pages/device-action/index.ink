@@ -8,12 +8,12 @@
       "properties": {
         "action": {
           "type": "string",
-          "enum": ["list", "status", "wake", "shutdown", "wifi_enable", "wifi_disable", "wifi", "wifi_connect", "wifi_status", "wifi_list", "bridge_settings", "windows_status", "windows_lock", "windows_launch", "windows_ssh_launch", "windows_shutdown", "windows_restart", "windows_cancel_shutdown"],
-          "description": "Операция: list — показать устройства; status — проверить доступность устройства; wake — включить устройство; shutdown — выключить устройство; wifi_status — узнать, включён ли Wi-Fi и к какой сети подключены (в том числе вопросы «проверь Wi-Fi», «какая сеть подключена», «назови сеть»); wifi_list — перечислить видимые сети («покажи доступные сети»); wifi — только открыть системные настройки Wi-Fi по прямой просьбе «открой настройки Wi-Fi»; wifi_connect — подключиться или переключиться на сеть по имени (Студио = Studio, Локал нетворк = Local_Network_5G). wifi_enable — включить Wi-Fi; wifi_disable — выключить Wi-Fi; bridge_settings — открыть меню восстановления Voice Bridge и системные настройки специальных возможностей RE:Vision. Фразы «открой настройки Ревижн», «открой меню Voice Bridge», «зайди в Voice Bridge», «перейди напрямую в Voice Bridge», «открой страницу Voice Bridge», «войс бридж», «проверь службу Ревижн», «дай доступ к Voice Bridge», «подключись к Voice Bridge», «восстанови Voice Bridge», «почему не работает Voice Bridge», «открой настройки голосового моста», «включи службу Ревижн» должны выбирать bridge_settings. При любом явном запросе пользователя перейти непосредственно к Voice Bridge выбирай bridge_settings, а не обычные настройки приложения и не действие Wi-Fi. Для включения/выключения обязательно выбирай отдельное действие wifi_enable или wifi_disable по смыслу фразы. Не используй wifi_toggle, если AIUI не передал enabled. Команды включения/выключения Wi-Fi никогда не направляй в wifi и не открывай настройки. Если пользователь явно говорит «выключи Wi-Fi», «отключи Wi-Fi», «выруби вай-фай» или «отключи вайфай», всегда выбирай wifi_disable и не задавай уточняющий вопрос. Если пользователь говорит «включи Wi-Fi» или «подключи Wi-Fi», всегда выбирай wifi_enable. Не выбирай wifi_toggle: это внутренний режим совместимости, он не является голосовым действием. Не используй wifi для проверки статуса. Для wifi_connect Android открывает системный выбор, где пользователь подтверждает сеть. Не утверждай, что подключение завершено, пока wifi_status не подтвердит SSID."
+          "enum": ["list", "status", "wake", "shutdown", "wifi_enable", "wifi_disable", "wifi", "wifi_connect", "wifi_status", "wifi_list", "bridge_settings", "command_names", "windows_status", "windows_lock", "windows_launch", "windows_ssh_launch", "windows_shutdown", "windows_restart", "windows_cancel_shutdown"],
+          "description": "Операция: list — показать устройства; status — проверить доступность устройства; wake — включить устройство; shutdown — выключить устройство; wifi_status — узнать, включён ли Wi-Fi и к какой сети подключены (в том числе вопросы «проверь Wi-Fi», «какая сеть подключена», «назови сеть»); wifi_list — перечислить видимые сети («покажи доступные сети»); wifi — только открыть системные настройки Wi-Fi по прямой просьбе «открой настройки Wi-Fi»; wifi_connect — подключиться к сети по имени или фразе из раздела «Имена команд»; встроенные сети: Студио = Studio и Локал нетворк = Local_Network_5G. wifi_enable — включить Wi-Fi; wifi_disable — выключить Wi-Fi; bridge_settings — открыть меню восстановления Voice Bridge и системные настройки специальных возможностей RE:Vision. Фразы «имена команд», «открой имена команд», «настроить имена команд» должны выбирать command_names и открывать отдельный редактор SSID и голосовых фраз; это не системные настройки Wi-Fi. Фразы «открой настройки Ревижн», «открой меню Voice Bridge», «зайди в Voice Bridge», «перейди напрямую в Voice Bridge», «открой страницу Voice Bridge», «войс бридж», «проверь службу Ревижн», «дай доступ к Voice Bridge», «подключись к Voice Bridge», «восстанови Voice Bridge», «почему не работает Voice Bridge», «открой настройки голосового моста», «включи службу Ревижн» должны выбирать bridge_settings. При любом явном запросе пользователя перейти непосредственно к Voice Bridge выбирай bridge_settings, а не обычные настройки приложения и не действие Wi-Fi. Для включения/выключения обязательно выбирай отдельное действие wifi_enable или wifi_disable по смыслу фразы. Не используй wifi_toggle, если AIUI не передал enabled. Команды включения/выключения Wi-Fi никогда не направляй в wifi и не открывай настройки. Если пользователь явно говорит «выключи Wi-Fi», «отключи Wi-Fi», «выруби вай-фай» или «отключи вайфай», всегда выбирай wifi_disable и не задавай уточняющий вопрос. Если пользователь говорит «включи Wi-Fi» или «подключи Wi-Fi», всегда выбирай wifi_enable. Не выбирай wifi_toggle: это внутренний режим совместимости, он не является голосовым действием. Не используй wifi для проверки статуса. Для wifi_connect Android открывает системный выбор, где пользователь подтверждает сеть. Не утверждай, что подключение завершено, пока wifi_status не подтвердит SSID."
         },
         "networkName": {
           "type": "string",
-          "description": "Целевая сеть Wi-Fi: Студио / Studio или Локал нетворк / Local_Network_5G."
+          "description": "Произнесённое имя сети или фраза из раздела «Имена команд». Для встроенных сетей: Студио / Studio или Локал нетворк / Local_Network_5G. Не угадывай SSID."
         },
         "enabled": {
           "type": "boolean",
@@ -21,7 +21,7 @@
         },
         "deviceName": {
           "type": "string",
-          "description": "Имя или разговорное название сохранённого устройства. Например STUDIO / студия или Odyssey Ark / Одиссей Арк. Не придумывай имя."
+          "description": "Точное актуальное имя устройства из списка RE:Vision. Не используй старые алиасы и догадки."
         },
         "commandPhrase": {
           "type": "string",
@@ -323,16 +323,7 @@ function speakAndReturn(page, text) {
 function resolveDevice(devices, requested) {
   const wanted = normalize(requested);
   if (!wanted) return { error: 'device_name_required' };
-  const aliases = [];
-  aliases.push(wanted);
-  if (wanted.includes('студи') || wanted.includes('studio')) aliases.push('studio');
-  if (wanted.includes('одиссей') || wanted.includes('odyssey') || wanted.includes('арк') || wanted.includes('ark')) {
-    aliases.push('odysseyark', 'odyssey');
-  }
-  const matches = (devices || []).filter(item => {
-    const name = normalize(item.name);
-    return aliases.some(alias => name === alias || name.includes(alias) || alias.includes(name));
-  });
+  const matches = (devices || []).filter(item => normalize(item && item.name) === wanted);
   if (matches.length === 1) return { device: matches[0] };
   if (matches.length > 1) return { error: 'device_ambiguous', matches };
   return { error: 'device_not_found' };
@@ -344,6 +335,31 @@ function delay(ms) {
 
 // The PIN is duplicated in AIUI's wx storage and Web Storage. If one
 // backend loses its copy during a resource update, recover it from the other.
+const WIFI_COMMAND_NAMES_KEY = 'revision_wifi_command_names';
+
+function readWifiCommandNames() {
+  let items = null;
+  try {
+    if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') items = wx.getStorageSync(WIFI_COMMAND_NAMES_KEY);
+  } catch (e) {}
+  if (!Array.isArray(items)) {
+    try {
+      if (typeof localStorage !== 'undefined') items = JSON.parse(localStorage.getItem(WIFI_COMMAND_NAMES_KEY) || 'null');
+    } catch (e) {}
+  }
+  return Array.isArray(items) ? items.filter(item => item && item.ssid && item.name) : [];
+}
+
+function resolveWifiCommand(value) {
+  const wanted = normalize(value);
+  if (!wanted) return null;
+  for (const item of readWifiCommandNames()) {
+    const candidates = [item.name].concat(Array.isArray(item.phrases) ? item.phrases : []);
+    if (candidates.some(candidate => normalize(candidate) === wanted)) return item;
+  }
+  return null;
+}
+
 const TOKEN_KEY = 'revision_bridge_token';
 
 function validBridgeToken(value) {
@@ -416,6 +432,10 @@ export default {
 
   async onLoad(query) {
     const requestedAction = String((query && query.action) || '').toLowerCase().trim();
+    if (requestedAction === 'command_names') {
+      wx.navigateTo({ url: '/pages/command-names/index' });
+      return;
+    }
     if (requestedAction === 'bridge_settings') {
       wx.navigateTo({ url: '/pages/bridge-settings/index' });
       return;
@@ -567,19 +587,46 @@ export default {
       }
 
       if (action === 'wifi' || action === 'wifi_connect') {
-        const targetNetwork = String(query.networkName || query.ssid || '').trim();
+        const spokenNetwork = String(query.networkName || query.ssid || '').trim();
+        let targetNetwork = spokenNetwork;
+        let connectBody = { networkName: spokenNetwork };
         let result;
         let openedPickerForChoice = false;
 
+        if (action === 'wifi_connect' && spokenNetwork) {
+          const customName = resolveWifiCommand(spokenNetwork);
+          if (customName) {
+            targetNetwork = customName.ssid;
+            connectBody = { ssid: customName.ssid };
+          } else {
+            const normalized = normalize(spokenNetwork);
+            const isBuiltIn = normalized.includes('студи') || normalized.includes('studio')
+              || normalized.includes('локал') || normalized.includes('local')
+              || normalized.includes('нетворк') || normalized.includes('network');
+            if (!isBuiltIn) {
+              try {
+                const scan = await requestWithRetry('/wifi/networks', 'GET', token, null, 2, 6000);
+                const exact = (scan.networks || []).find(item =>
+                  String(item && item.ssid || '').toLowerCase() === spokenNetwork.toLowerCase());
+                if (exact) {
+                  targetNetwork = exact.ssid;
+                  connectBody = { ssid: exact.ssid };
+                } else {
+                  targetNetwork = '';
+                }
+              } catch (scanError) {
+                targetNetwork = '';
+              }
+            }
+          }
+        }
+
         if (action === 'wifi_connect' && !targetNetwork) {
-          // AIUI sometimes recognizes "connect to another Wi-Fi" but omits the SSID.
-          // In that case, show Android's network picker instead of reporting an error.
           result = await request('/wifi', 'POST', token, {});
           openedPickerForChoice = true;
         } else if (action === 'wifi_connect') {
-          result = await request('/wifi/connect', 'POST', token, { networkName: targetNetwork });
+          result = await request('/wifi/connect', 'POST', token, connectBody);
           if (result && result.ok !== true && result.error === 'wifi_network_required') {
-            // Unknown or lost SSID: fall back to the visible Android Wi-Fi list.
             result = await request('/wifi', 'POST', token, {});
             openedPickerForChoice = true;
           }
