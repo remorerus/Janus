@@ -592,6 +592,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 try { response.add("agent", JsonParser.parseString(
                         WindowsAgentClient.statusForDeviceName(this, requestedName).toString()).getAsJsonObject()); }
                 catch (Exception e) {
+                    response.addProperty("ok", false);
                     response.addProperty("reachable", false);
                     response.addProperty("error", safeError(e));
                 }
