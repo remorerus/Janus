@@ -1060,7 +1060,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         String trustedTarget = null;
         if (trustedSsids != null) {
             for (String trustedSsid : trustedSsids) {
-                if (trustedSsid != null && trustedSsid.trim().equalsIgnoreCase(target)) {
+                if (trustedSsid != null && trustedSsid.trim().equals(target)) {
                     trustedTarget = trustedSsid.trim();
                     break;
                 }
