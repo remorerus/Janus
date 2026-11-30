@@ -1075,7 +1075,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         // Do not reopen Settings when the requested saved network is already active.
         JsonObject current = wifiStatus();
         if (current.has("connected") && current.get("connected").getAsBoolean()
-                && current.has("ssid") && target.equalsIgnoreCase(current.get("ssid").getAsString())) {
+                && current.has("ssid") && target.equals(current.get("ssid").getAsString())) {
             current.addProperty("targetSsid", target);
             current.addProperty("opened", true);
             current.addProperty("alreadyConnected", true);
