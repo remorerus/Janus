@@ -1,0 +1,55 @@
+name: Build RE:Vision AIUI AIX
+
+on:
+  push:
+    branches:
+      - revision-aiui-widget-routing-c54-2026-11-29
+    paths:
+      - "aiui/revision-voice/**"
+      - ".github/workflows/aiui-aix.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "aiui/revision-voice/**"
+      - ".github/workflows/aiui-aix.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-aix:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Rokid AIX CLI
+        run: npm install --global @yodaos-pkg/aix-cli
+
+      - name: Validate AIUI agent
+        run: aix check ./aiui/revision-voice
+
+      - name: Package AIUI agent
+        run: |
+          mkdir -p dist
+          aix pack ./aiui/revision-voice -o ./dist/RE-Vision.aix
+
+      - name: Verify package exists
+        run: |
+          test -s ./dist/RE-Vision.aix
+          ls -lh ./dist/RE-Vision.aix
+
+      - name: Publish AIX artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RE-Vision-AIUI-AIX
+          path: dist/RE-Vision.aix
+          if-no-files-found: error
+          retention-days: 30
