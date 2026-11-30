@@ -63,8 +63,9 @@ Windows Agent на STUDIO PC подключается через Android Voice B
 - `POST /wifi/toggle` с `{ "enabled": true | false }` — внутренний вызов для изменения состояния Wi-Fi.
 - `GET /wifi/status`
 - `GET /wifi/networks`
+- `GET /wifi/trusted` — вернуть только SSID из RE:Vision → Доверенные сети; голосовое подключение использует точную запись из этого списка.
 - `POST /wifi` — открыть системные настройки Wi-Fi.
-- `POST /wifi/connect` — открыть системный выбор сети.
+- `POST /wifi/connect` с `{ "ssid": "точный SSID" }` — выбрать сохранённую сеть; факт подключения подтверждать отдельной проверкой статуса.
 - `GET /devices`
 - `GET /status?deviceId=...`
 - `POST /command` с действием `wake` или `shutdown`.
