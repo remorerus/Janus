@@ -13,6 +13,7 @@ import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.content.SharedPreferences;
+import androidx.preference.PreferenceManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -544,7 +545,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         boolean protectedEndpoint =
                 ("GET".equals(method) && ("/devices".equals(path) || "/status".equals(path))) ||
                 ("POST".equals(method) && ("/command".equals(path) || "/wifi".equals(path) || "/wifi/toggle".equals(path))) ||
-                ("GET".equals(method) && ("/wifi/status".equals(path) || "/wifi/networks".equals(path) || "/windows/status".equals(path))) ||
+                ("GET".equals(method) && ("/wifi/status".equals(path) || "/wifi/networks".equals(path) || "/wifi/trusted".equals(path) || "/windows/status".equals(path))) ||
                 ("POST".equals(method) && ("/wifi".equals(path) || "/wifi/connect".equals(path) || "/wifi/toggle".equals(path))) ||
                 ("POST".equals(method) && (path.startsWith("/windows/command/") || "/windows/execute".equals(path) || "/windows/ssh/execute".equals(path)));
         if (protectedEndpoint && !isAuthorized(suppliedToken)) {
@@ -579,6 +580,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             writeResponse(socket.getOutputStream(), 200, wifiStatus());
         } else if ("GET".equals(method) && "/wifi/networks".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, wifiNetworks());
+        } else if ("GET".equals(method) && "/wifi/trusted".equals(path)) {
+            writeResponse(socket.getOutputStream(), 200, trustedWifiNetworks());
         } else if ("POST".equals(method) && "/wifi/connect".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, connectWifi(new String(body, StandardCharsets.UTF_8)));
         } else if ("GET".equals(method) && "/windows/status".equals(path)) {
@@ -897,6 +900,33 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         }
     }
 
+    /** Returns only SSIDs explicitly saved in RE:Vision → Доверенные сети. */
+    private JsonObject trustedWifiNetworks() {
+        java.util.Set<String> configured = PreferenceManager
+                .getDefaultSharedPreferences(getApplicationContext())
+                .getStringSet("pref_trusted_ssids", java.util.Collections.emptySet());
+        java.util.ArrayList<String> sorted = new java.util.ArrayList<>();
+        if (configured != null) {
+            for (String value : configured) {
+                if (value == null) continue;
+                String ssid = value.trim();
+                if (!ssid.isEmpty() && !sorted.contains(ssid)) sorted.add(ssid);
+            }
+        }
+        java.util.Collections.sort(sorted, String.CASE_INSENSITIVE_ORDER);
+        JsonArray networks = new JsonArray();
+        for (String ssid : sorted) {
+            JsonObject item = new JsonObject();
+            item.addProperty("ssid", ssid);
+            networks.add(item);
+        }
+        JsonObject response = new JsonObject();
+        response.addProperty("ok", true);
+        response.addProperty("source", "revision_trusted_ssids");
+        response.addProperty("count", sorted.size());
+        response.add("networks", networks);
+        return response;
+    }
     /**
      * Android 10+ blocks ordinary apps targeting API 29+ from enumerating or
      * enabling saved Wi-Fi configurations. This Rokid build targets API 28
