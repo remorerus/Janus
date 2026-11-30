@@ -716,7 +716,8 @@ export default {
           const candidate = mapping.ssid || rawNetworkName;
           const exactTrusted = trusted.networks
             .map(item => String(item && item.ssid || '').trim())
-            .filter(ssid => ssid && normalize(ssid) === normalize(candidate));
+            // SSIDs are case-sensitive: compare the canonical saved value exactly.
+            .filter(ssid => ssid && ssid === candidate);
           if (exactTrusted.length !== 1) {
             const message = exactTrusted.length > 1
               ? 'Найдено несколько одинаковых имён Wi-Fi. Проверь список доверенных сетей RE:Vision.'
