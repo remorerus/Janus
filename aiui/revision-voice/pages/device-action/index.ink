@@ -745,6 +745,12 @@ export default {
         }
 
         if (action === 'wifi_connect' && !openedPickerForChoice) {
+          if (result.backgroundConnect === true) {
+            const message = 'Android принял запрос на подключение к сети ' + (result.targetSsid || targetNetwork) + '. Подключение ещё не подтверждено. Скажи: Ревижн, проверь Wi-Fi.';
+            this.setData({ statusText: message, detailText: 'Запрос принят Android; ожидаю подтверждения фактического SSID.', resultText: message, busy: false });
+            speakAndReturn(this, message);
+            return;
+          }
           if (result.connected === true) {
             const message = result.alreadyConnected
               ? 'Ты уже подключён к сети ' + (result.targetSsid || targetNetwork) + '.'
