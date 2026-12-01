@@ -448,7 +448,9 @@ function resolveDevice(devices, requested) {
   const aliases = [wanted];
   // Device names are distinct from Wi-Fi SSIDs. Match only the canonical
   // Windows computer name and explicitly supported spoken variants.
-  if (['студиялокал', 'студиолокал', 'studiolocal', 'studiolokal'].includes(wanted)) {
+  if (['студиялокал', 'студиолокал', 'студио', 'stудио', 'studiolocal', 'studiolokal', 'studio'].includes(wanted)) {
+    // The glasses may shorten the spoken device name to just "студио".
+    // Treat it as an alias of the canonical Windows computer name, never as an AIMP command.
     aliases.push('студиялокал', 'студиолокал', 'studiolocal', 'studiolokal');
   }
   if (['одиссейарк', 'odysseyark', 'одиссей', 'odyssey'].includes(wanted)) {
