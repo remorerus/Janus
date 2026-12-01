@@ -26,6 +26,7 @@ on:
       - revision-command-manager-android-2026-12-01
     paths:
       - "app/**"
+      - "command-manager/**"
       - "*.gradle"
       - "gradle/**"
       - "gradle.properties"
@@ -113,6 +114,8 @@ jobs:
           script: |
             chmod +x ./gradlew
             ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.ymid.wakeonlan.ui.MainActivityTest#launches_showsDeviceList
+            adb install -r command-manager/build/outputs/apk/debug/command-manager-debug.apk
+            adb shell monkey -p com.ymid.revision.commandmanager 1
 
       # Diagnostics must never hold up APK production if the emulator is unhealthy.
       - name: Capture emulator diagnostics on smoke-test failure
@@ -142,7 +145,7 @@ jobs:
         if: always() && steps.unit_tests.outcome != 'cancelled'
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon clean assembleDebug assembleRelease assembleDiagnostic \
+          ./gradlew --no-daemon clean assembleDebug assembleRelease assembleDiagnostic :command-manager:assembleDebug :command-manager:assembleRelease \
             -PUPLOAD_KEYSTORE_PATH="$UPLOAD_KEYSTORE_PATH" \
             -PKEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" \
             -PKEY_ALIAS="$KEY_ALIAS" \
@@ -172,6 +175,15 @@ jobs:
         with:
           name: RE-Vision-Clean-Diagnostic-APK
           path: app/build/outputs/apk/diagnostic/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload standalone Command Manager APK
+        if: always() && steps.unit_tests.outcome != 'cancelled'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Command-Manager-Standalone-APK
+          path: command-manager/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
 
