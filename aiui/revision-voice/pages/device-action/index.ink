@@ -625,6 +625,12 @@ export default {
           speakAndReturn(this, message);
           return;
         }
+        if (action.startsWith('windows_') && action !== 'windows_status' && !requestedName) {
+          const message = 'Для этой пользовательской команды не задан компьютер. Добавь имя устройства в параметрах команды.';
+          this.setData({ statusText: message, detailText: 'Команда не отправлена.', busy: false });
+          speakAndReturn(this, message);
+          return;
+        }
       }
 
       if (action === 'open_app') {
