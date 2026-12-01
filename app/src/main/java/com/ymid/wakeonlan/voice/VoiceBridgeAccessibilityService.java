@@ -1001,6 +1001,13 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         }
     }
 
+    private static String normalizeCommandAlias(String value) {
+        if (value == null) return "";
+        return java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFKC)
+                .toLowerCase(java.util.Locale.ROOT).replace('ё', 'е')
+                .replaceAll("[^\\\\p{L}\\\\p{N}]", "");
+    }
+
     /** Validate and atomically persist the complete versioned registry document. */
     private JsonObject writeCommandRegistry(String raw) {
         try {
@@ -1012,6 +1019,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             JsonArray commands = document.getAsJsonArray("commands");
             if (commands.size() > 500) return error("command_registry_too_many_commands");
             java.util.HashSet<String> ids = new java.util.HashSet<>();
+            java.util.HashSet<String> aliases = new java.util.HashSet<>();
             for (com.google.gson.JsonElement element : commands) {
                 if (!element.isJsonObject()) return error("command_registry_item_invalid");
                 JsonObject item = element.getAsJsonObject();
@@ -1023,6 +1031,14 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                         || name.isEmpty() || name.length() > 160) {
                     return error("command_registry_item_invalid");
                 }
+                if (item.has("params") && !item.get("params").isJsonObject())
+                    return error("command_registry_params_invalid");
+                if (item.has("ssid") && (!item.get("ssid").isJsonPrimitive()
+                        || item.get("ssid").getAsString().length() > 128))
+                    return error("command_registry_ssid_invalid");
+                if (item.has("deviceName") && (!item.get("deviceName").isJsonPrimitive()
+                        || item.get("deviceName").getAsString().length() > 160))
+                    return error("command_registry_device_invalid");
                 if (item.has("phrases")) {
                     if (!item.get("phrases").isJsonArray() || item.getAsJsonArray("phrases").size() > 100)
                         return error("command_registry_phrases_invalid");
@@ -1032,8 +1048,20 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                             return error("command_registry_phrase_invalid");
                     }
                 }
-                if (item.has("enabled") && !item.get("enabled").isJsonPrimitive())
+                if (item.has("enabled") && (!item.get("enabled").isJsonPrimitive()
+                        || !item.getAsJsonPrimitive("enabled").isBoolean()))
                     return error("command_registry_enabled_invalid");
+                java.util.ArrayList<String> itemAliases = new java.util.ArrayList<>();
+                itemAliases.add(name);
+                if (item.has("phrases") && item.get("phrases").isJsonArray()) {
+                    for (com.google.gson.JsonElement phrase : item.getAsJsonArray("phrases"))
+                        itemAliases.add(phrase.getAsString());
+                }
+                for (String alias : itemAliases) {
+                    String normalizedAlias = normalizeCommandAlias(alias);
+                    if (normalizedAlias.isEmpty() || !aliases.add(normalizedAlias))
+                        return error("command_registry_phrase_conflict");
+                }
             }
             long currentRevision = getSharedPreferences(COMMAND_REGISTRY_PREFS, MODE_PRIVATE)
                     .getLong("revision", 0L);
