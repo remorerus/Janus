@@ -27,6 +27,7 @@ label{font-weight:600;font-size:14px}.grid{display:grid;grid-template-columns:1f
 <div><label for="actionId">Action ID</label><input id="actionId" autocomplete="off" placeholder="wifi_connect"></div>
 </div>
 <label for="ssid">SSID (необязательно)</label><input id="ssid" autocomplete="off" placeholder="SSID из доверенных или системных сетей">
+<label for="deviceName">Имя компьютера/устройства (необязательно)</label><input id="deviceName" autocomplete="off" placeholder="Например: Studio Local">
 <label for="phrases">Фразы и варианты произношения (каждая с новой строки)</label><textarea id="phrases" placeholder="Подключи Studio&#10;Переключись на Studio"></textarea>
 <label for="params">Параметры JSON (необязательно)</label><textarea id="params">{}</textarea>
 <div class="row"><label><input id="enabled" type="checkbox" checked style="width:auto;margin:0 6px 0 0">Команда включена</label></div>
@@ -67,7 +68,7 @@ function render(){
 }
 function openForm(c){
  editingId=c?c.id:null;$('formTitle').textContent=c?'Редактирование команды':'Новая команда';
- $('name').value=c?.name||'';$('actionId').value=c?.actionId||'';$('ssid').value=c?.ssid||'';
+ $('name').value=c?.name||'';$('actionId').value=c?.actionId||'';$('ssid').value=c?.ssid||'';$('deviceName').value=c?.deviceName||'';
  $('phrases').value=(c?.phrases||[]).join('\n');$('params').value=JSON.stringify(c?.params||{},null,2);
  $('enabled').checked=c?.enabled!==false;$('editor').classList.remove('hidden');$('name').focus();
 }
@@ -75,14 +76,16 @@ function closeForm(){$('editor').classList.add('hidden');editingId=null}
 $('add').onclick=()=>openForm(null);$('cancel').onclick=closeForm;
 $('save').onclick=()=>{
  try{
-  const name=$('name').value.trim(),actionId=$('actionId').value.trim(),ssid=$('ssid').value.trim();
+  const name=$('name').value.trim(),actionId=$('actionId').value.trim(),ssid=$('ssid').value.trim(),deviceName=$('deviceName').value.trim();
   if(!name||!actionId)throw Error('Название и Action ID обязательны');
   const phrases=[...new Set($('phrases').value.split(/[\r\n,;]+/).map(x=>x.trim()).filter(Boolean))];
   const params=JSON.parse($('params').value||'{}');if(!params||Array.isArray(params)||typeof params!=='object')throw Error('Параметры должны быть JSON-объектом');
   const own=new Set([name,...phrases].map(norm));
   for(const c of doc.commands){if(c.id===editingId)continue;for(const x of [c.name,...(c.phrases||[])])if(own.has(norm(x)))throw Error('Совпадение фразы с командой «'+c.name+'»')}
-  const item={id:editingId||crypto.randomUUID(),actionId,name,phrases,params,enabled:$('enabled').checked};
-  if(ssid)item.ssid=ssid;
+  const previous=doc.commands.find(x=>x.id===editingId)||{};
+  const item={...previous,id:editingId||crypto.randomUUID(),actionId,name,phrases,params,enabled:$('enabled').checked};
+  if(ssid)item.ssid=ssid;else delete item.ssid;
+  if(deviceName)item.deviceName=deviceName;else delete item.deviceName;
   doc.commands=doc.commands.filter(c=>c.id!==editingId);doc.commands.push(item);
   render();closeForm();setStatus('Изменения пока в памяти браузера. Нажми «Сохранить JSON» для экспорта.');
  }catch(e){setStatus('Не сохранено: '+e.message)}
