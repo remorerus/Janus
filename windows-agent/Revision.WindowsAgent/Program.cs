@@ -1871,7 +1871,7 @@ sealed class AgentConfig
             bool changed = false;
             if (string.IsNullOrWhiteSpace(c.DeviceId)) { c.DeviceId = Guid.NewGuid().ToString("N"); changed = true; }
             if (string.IsNullOrWhiteSpace(c.DeviceName)
-                || string.Equals(c.DeviceName.Trim(), "STUDIO PC", StringComparison.OrdinalIgnoreCase))
+                || string.Equals(c.DeviceName.Trim(), Environment.MachineName, StringComparison.OrdinalIgnoreCase))
             {
                 c.DeviceName = "студия локал";
                 changed = true;
