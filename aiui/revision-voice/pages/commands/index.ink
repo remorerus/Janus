@@ -11,27 +11,27 @@ const BRIDGE = 'http://127.0.0.1:38761';
 const TOKEN_KEY = 'revision_bridge_token';
 const ACTIONS = ["list","status","wake","shutdown","wifi_enable","wifi_disable","wifi","wifi_connect","wifi_status","wifi_list","wifi_names","bridge_settings","show_widget","windows_status","windows_lock","windows_launch","windows_ssh_launch","windows_shutdown","windows_restart","windows_cancel_shutdown","open_app"];
 const DEFAULTS = [
-  {id:'builtin-list',name:'Список устройств',action:'list',phrases:['покажи устройства','список устройств','какие устройства сохранены']},
-  {id:'builtin-status',name:'Проверка устройства',action:'status',phrases:['проверь устройство']},
-  {id:'builtin-wake',name:'Включить устройство',action:'wake',phrases:['включи устройство']},
-  {id:'builtin-shutdown',name:'Выключить устройство',action:'shutdown',phrases:['выключи компьютер','выключи устройство']},
-  {id:'builtin-wifi-on',name:'Включить Wi-Fi',action:'wifi_enable',phrases:['включи вай фай','включи wi fi','подними wi fi']},
-  {id:'builtin-wifi-off',name:'Выключить Wi-Fi',action:'wifi_disable',phrases:['выключи вай фай','отключи wi fi','выруби вайфай']},
-  {id:'builtin-wifi-settings',name:'Настройки Wi-Fi',action:'wifi',phrases:['открой настройки wi fi']},
-  {id:'builtin-wifi-connect',name:'Подключиться к Wi-Fi',action:'wifi_connect',phrases:['подключись к сети']},
-  {id:'builtin-wifi-status',name:'Статус Wi-Fi',action:'wifi_status',phrases:['проверь wi fi','какая сеть подключена']},
-  {id:'builtin-wifi-list',name:'Список Wi-Fi сетей',action:'wifi_list',phrases:['покажи доступные сети']},
-  {id:'builtin-wifi-names',name:'Имена команд Wi-Fi',action:'wifi_names',phrases:['имена команд wi fi']},
-  {id:'builtin-bridge',name:'Настройки Voice Bridge',action:'bridge_settings',phrases:['открой voice bridge','настройки ревижн']},
-  {id:'builtin-widget',name:'Виджет состояния',action:'show_widget',phrases:['покажи виджет ревижн']},
-  {id:'builtin-win-status',name:'Статус Windows Agent',action:'windows_status',phrases:['проверь windows agent']},
-  {id:'builtin-win-lock',name:'Заблокировать Windows',action:'windows_lock',phrases:['заблокируй компьютер']},
-  {id:'builtin-win-launch',name:'Команда Windows Agent',action:'windows_launch',phrases:['выполни команду на компьютере']},
-  {id:'builtin-win-ssh',name:'Команда Win SSH',action:'windows_ssh_launch',phrases:['выполни ssh команду']},
-  {id:'builtin-win-shutdown',name:'Устаревшее выключение Windows',action:'windows_shutdown',phrases:[]},
-  {id:'builtin-win-restart',name:'Перезагрузить Windows',action:'windows_restart',phrases:['перезагрузи windows']},
-  {id:'builtin-win-cancel',name:'Отменить выключение Windows',action:'windows_cancel_shutdown',phrases:['отмени выключение']},
-  {id:'builtin-open-app',name:'Открыть RE:Vision / Janus',action:'open_app',phrases:['открой janus','открой ревижн']}
+  {id:'builtin-list',name:'Список сохранённых устройств',action:'list',phrases:['покажи устройства','список устройств','какие устройства сохранены','перечисли сохранённые устройства','что у меня сохранено']},
+  {id:'builtin-status',name:'Проверить устройство',action:'status',phrases:['проверь устройство','проверить устройство','статус устройства']},
+  {id:'builtin-wake',name:'Включить устройство',action:'wake',phrases:['включи устройство','включить устройство','разбуди устройство','включи компьютер']},
+  {id:'builtin-shutdown',name:'Выключить устройство',action:'shutdown',phrases:['выключи компьютер','выключи устройство','выключить компьютер','выключить устройство']},
+  {id:'builtin-wifi-on',name:'Включить Wi-Fi',action:'wifi_enable',phrases:['включи wi fi','включи вай фай','подними wi fi','включить wi fi','включить вай фай','подключи wi fi']},
+  {id:'builtin-wifi-off',name:'Выключить Wi-Fi',action:'wifi_disable',phrases:['выключи wi fi','выключи вай фай','отключи wi fi','отключи вай фай','выруби вай фай','отключи вайфай']},
+  {id:'builtin-wifi-settings',name:'Открыть настройки Wi-Fi',action:'wifi',phrases:['открой настройки wi fi','открой настройки вай фай','перейди в настройки wi fi']},
+  {id:'builtin-wifi-connect',name:'Подключиться к сохранённой Wi-Fi сети',action:'wifi_connect',phrases:['подключись к сети','подключись к wi fi','подключи к сети wi fi']},
+  {id:'builtin-wifi-status',name:'Проверить состояние Wi-Fi',action:'wifi_status',phrases:['проверь wi fi','проверь вай фай','какая сеть подключена','назови подключенную сеть','статус wi fi']},
+  {id:'builtin-wifi-list',name:'Показать доступные Wi-Fi сети',action:'wifi_list',phrases:['покажи доступные сети','список доступных сетей','найди сети wi fi']},
+  {id:'builtin-wifi-names',name:'Имена команд Wi-Fi',action:'wifi_names',phrases:['имена команд wi fi','настрой имена wi fi','привяжи имя сети']},
+  {id:'builtin-bridge',name:'Настройки и восстановление Voice Bridge',action:'bridge_settings',phrases:['открой voice bridge','открой настройки ревижн','открой меню voice bridge','зайди в voice bridge','перейди напрямую в voice bridge','открой страницу voice bridge','проверь службу ревижн','восстанови voice bridge','открой настройки голосового моста','включи службу ревижн']},
+  {id:'builtin-widget',name:'Виджет состояния RE:Vision',action:'show_widget',phrases:['покажи виджет ревижн','открой виджет состояния','покажи статус ревижн']},
+  {id:'builtin-win-status',name:'Проверить Windows Agent',action:'windows_status',phrases:['проверь windows agent','статус windows agent','проверь связь с компьютером']},
+  {id:'builtin-win-lock',name:'Заблокировать Windows',action:'windows_lock',phrases:['заблокируй компьютер','заблокируй windows','заблокируй сеанс windows']},
+  {id:'builtin-win-launch',name:'Выполнить команду Windows Agent',action:'windows_launch',phrases:['выполни команду на компьютере','выполни команду windows','пауза aimp','следующий трек aimp','предыдущий трек aimp','громкость aimp','открой aimp','запусти aimp']},
+  {id:'builtin-win-ssh',name:'Выполнить сохранённую SSH-команду',action:'windows_ssh_launch',phrases:['выполни ssh команду','запусти ssh команду','выполни сохранённую ssh команду']},
+  {id:'builtin-win-shutdown',name:'Совместимость: старое действие выключения Windows',action:'windows_shutdown',phrases:[]},
+  {id:'builtin-win-restart',name:'Перезагрузить Windows',action:'windows_restart',phrases:['перезагрузи windows','перезагрузи компьютер','перезапусти windows']},
+  {id:'builtin-win-cancel',name:'Отменить запланированное выключение Windows',action:'windows_cancel_shutdown',phrases:['отмени выключение','отмени запланированное выключение','отмени перезагрузку']},
+  {id:'builtin-open-app',name:'Открыть приложение RE:Vision / Janus',action:'open_app',phrases:['открой janus','открой ревижн','открой приложение ревижн','открой приложение re vision']}
 ];
 
 function readStoredValues(key) {
@@ -146,8 +146,9 @@ function parsePhrases(value) {
   return out;
 }
 export default {
-  data: { rows:[], trustedNetworks:[], networkStatusText:'Доверенные сети ещё не загружены.', inputFocusText:'Нажми на поле ввода, чтобы открыть клавиатуру Rokid.', editingId:'', name:'', action:'list', phrasesText:'', deviceName:'', networkName:'', commandPhrase:'', enabled:true, statusText:'Каталог команд загружается…' },
+  data: { rows:[], trustedNetworks:[], networkStatusText:'Доверенные сети ещё не загружены.', hostFocusText:'Ожидаю активацию страницы редактора.', inputFocusText:'Коснись поля ввода. AIUI должен передать фокус самому полю.', editingId:'', name:'', action:'list', phrasesText:'', deviceName:'', networkName:'', commandPhrase:'', enabled:true, statusText:'Каталог команд загружается…' },
   onLoad() {
+    console.log('[RE:Vision] command editor onLoad');
     const rows=readRows();
     this.loadTrustedNetworks();
     // Persist the merged catalogue so missing built-ins and legacy Wi-Fi aliases
@@ -156,6 +157,8 @@ export default {
     catch(e) { console.warn('[RE:Vision] cannot update command registry',e); }
     this.setData({rows,statusText:'Команд в каталоге: '+rows.length+'. Включая встроенные действия агента и сохранённые пользовательские команды.'});
   },
+  onHostFocus() { this.setData({hostFocusText:'Страница редактора активна (Host Focus).'}); console.log('[RE:Vision] command editor host focus'); },
+  onHostBlur() { this.setData({hostFocusText:'Страница редактора потеряла Host Focus.'}); console.log('[RE:Vision] command editor host blur'); },
   async loadTrustedNetworks() {
     const token=readToken();
     if(!token) { this.setData({networkStatusText:'Сначала сохрани PIN Voice Bridge в настройках агента.'}); return; }
@@ -175,8 +178,8 @@ export default {
     const ssid=String(e&&e.currentTarget&&e.currentTarget.dataset?e.currentTarget.dataset.ssid||'':'').trim();
     if(ssid) this.setData({networkName:ssid,networkStatusText:'Выбран SSID из RE:Vision: '+ssid});
   },
-  onInputFocus(){this.setData({inputFocusText:'Поле получило фокус AIUI. Системная клавиатура должна открыться со стороны Rokid.'});},
-  onInputBlur(){this.setData({inputFocusText:'Поле ввода потеряло фокус.'});},
+  onInputFocus(){this.setData({inputFocusText:'Поле получило Element Focus. Проверяем, передаёт ли Rokid ввод клавиатуры.'}); console.log('[RE:Vision] editor input focus');},
+  onInputBlur(){this.setData({inputFocusText:'Поле ввода потеряло Element Focus.'}); console.log('[RE:Vision] editor input blur');},
   onNameInput(e){this.setData({name:e.detail.value||''});},
   onActionInput(e){this.setData({action:String(e.detail.value||'').trim().toLowerCase()});},
   onPhrasesInput(e){this.setData({phrasesText:e.detail.value||''});},
@@ -219,6 +222,19 @@ export default {
   <view class="panel">
     <text class="heading">Универсальный редактор команд</text>
     <text class="detail">Редактируй фразы и параметры. Новые записи связываются с поддерживаемыми действиями RE:Vision; новый тип действия требует отдельной реализации в коде.</text>
+    <text class="section">Каталог команд</text>
+    <view class="record" ink:for="{{rows}}" ink:key="id">
+      <text class="recordTitle">{{item.name}}</text>
+      <text class="detail">{{item.action}} · {{item.enabledLabel}}</text>
+      <text class="detail">Фразы: {{item.phrasesLabel}}</text>
+      <view class="actions">
+        <button data-id="{{item.id}}" bindtap="editRow">Изменить</button>
+        <button data-id="{{item.id}}" bindtap="toggleRow">{{item.toggleLabel}}</button>
+        <button data-id="{{item.id}}" bindtap="deleteRow">Удалить</button>
+      </view>
+    </view>
+
+    <text class="hint">{{hostFocusText}}</text>
     <text class="section">Название команды</text>
     <input value="{{name}}" bindinput="onNameInput" bindfocus="onInputFocus" bindblur="onInputBlur" placeholder="Например: Музыка — пауза" />
     <text class="section">Action ID</text>
@@ -238,17 +254,6 @@ export default {
     <text class="hint">{{inputFocusText}}</text>
     <button bindtap="saveRow">Сохранить команду</button>
     <button bindtap="clearForm">Новая команда / очистить</button>
-    <text class="section">Каталог команд</text>
-    <view class="record" ink:for="{{rows}}" ink:key="id">
-      <text class="recordTitle">{{item.name}}</text>
-      <text class="detail">{{item.action}} · {{item.enabledLabel}}</text>
-      <text class="detail">Фразы: {{item.phrasesLabel}}</text>
-      <view class="actions">
-        <button data-id="{{item.id}}" bindtap="editRow">Изменить</button>
-        <button data-id="{{item.id}}" bindtap="toggleRow">{{item.toggleLabel}}</button>
-        <button data-id="{{item.id}}" bindtap="deleteRow">Удалить</button>
-      </view>
-    </view>
     <text class="status">{{statusText}}</text>
   </view>
 </page>
