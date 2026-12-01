@@ -10,6 +10,8 @@ import android.os.Bundle;
 import android.text.InputType;
 import android.view.View;
 import android.widget.Button;
+import android.widget.ArrayAdapter;
+import android.widget.Spinner;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -44,6 +46,8 @@ public final class CommandManagerActivity extends AppCompatActivity {
     private LinearLayout list;
     private TextView status;
     private JsonObject registry = emptyRegistry();
+    private JsonArray wifiMappings = new JsonArray();
+    private final java.util.ArrayList<String> trustedSsids = new java.util.ArrayList<>();
     private String trustedSsidSummary = "Доверенные SSID: загружаются…";
     private String visibleSsidSummary = "Системные сети: загружаются…";
 
@@ -97,6 +101,12 @@ public final class CommandManagerActivity extends AppCompatActivity {
         add.setText("Добавить команду");
         add.setOnClickListener(v -> editCommand(null));
         root.addView(add);
+
+        Button wifiNames = new Button(this);
+        styleButton(wifiNames);
+        wifiNames.setText("Имена команд для Wi-Fi");
+        wifiNames.setOnClickListener(v -> showWifiMappings());
+        root.addView(wifiNames);
 
         Button export = new Button(this);
         styleButton(export);
@@ -210,15 +220,30 @@ public final class CommandManagerActivity extends AppCompatActivity {
                 if (!doc.has("ok") || !doc.get("ok").getAsBoolean())
                     throw new IllegalStateException(doc.has("error") ? doc.get("error").getAsString()
                             : "Не удалось прочитать локальный каталог");
-                String trustedText = formatNetworks("Доверенные RE:Vision",
-                        RegistryClient.trustedWifiNetworksLocal(this));
+                JsonObject trustedResponse = RegistryClient.trustedWifiNetworksLocal(this);
+                String trustedText = formatNetworks("Доверенные RE:Vision", trustedResponse);
                 String visibleText = formatNetworks("Видимые системные сети",
                         RegistryClient.wifiNetworksLocal(this));
+                JsonObject mappingsResponse = RegistryClient.readWifiCommandNamesLocal(this);
+                if (!mappingsResponse.has("ok") || !mappingsResponse.get("ok").getAsBoolean())
+                    throw new IllegalStateException(mappingsResponse.has("error") ? mappingsResponse.get("error").getAsString()
+                            : "Не удалось прочитать имена команд Wi-Fi");
+                JsonArray loadedMappings = mappingsResponse.has("mappings")
+                        ? mappingsResponse.getAsJsonArray("mappings") : new JsonArray();
+                java.util.ArrayList<String> loadedTrusted = new java.util.ArrayList<>();
+                if (trustedResponse.has("networks") && trustedResponse.get("networks").isJsonArray()) {
+                    for (JsonElement row : trustedResponse.getAsJsonArray("networks"))
+                        if (row.isJsonObject() && row.getAsJsonObject().has("ssid"))
+                            loadedTrusted.add(row.getAsJsonObject().get("ssid").getAsString());
+                }
                 runOnUiThread(() -> {
                     registry = doc;
                     registry.remove("ok");
                     trustedSsidSummary = trustedText;
                     visibleSsidSummary = visibleText;
+                    wifiMappings = loadedMappings;
+                    trustedSsids.clear();
+                    trustedSsids.addAll(loadedTrusted);
                     ssidView.setText(trustedSsidSummary + "\n" + visibleSsidSummary);
                     status.setText("Каталог загружен. Версия схемы: "
                             + registry.get("schemaVersion").getAsInt()
@@ -252,6 +277,151 @@ public final class CommandManagerActivity extends AppCompatActivity {
         if (rows.size() == 0) out.append(response != null && response.has("message")
                 ? response.get("message").getAsString() : "нет данных");
         return out.toString();
+    }
+
+    private void showWifiMappings() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(8), dp(8), dp(8), dp(8));
+        TextView info = new TextView(this);
+        info.setText("Эти привязки используются голосовым подключением RE:Vision. Разрешены только SSID из доверенного списка.");
+        info.setTextColor(Color.WHITE);
+        panel.addView(info);
+        Button add = new Button(this);
+        styleButton(add);
+        add.setText("Добавить привязку");
+        add.setOnClickListener(v -> editWifiMapping(null));
+        panel.addView(add);
+        if (wifiMappings.size() == 0) {
+            TextView empty = new TextView(this);
+            empty.setText("Привязок пока нет.");
+            empty.setTextColor(Color.WHITE);
+            panel.addView(empty);
+        }
+        for (JsonElement element : wifiMappings) {
+            if (!element.isJsonObject()) continue;
+            JsonObject row = element.getAsJsonObject();
+            TextView label = new TextView(this);
+            label.setText(value(row, "commandName") + " → " + value(row, "ssid")
+                    + (row.has("phrases") ? "\\nВарианты: " + row.getAsJsonArray("phrases") : ""));
+            label.setTextColor(Color.WHITE);
+            panel.addView(label);
+            LinearLayout actions = new LinearLayout(this);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            Button edit = new Button(this); styleButton(edit); edit.setText("Изменить");
+            edit.setOnClickListener(v -> editWifiMapping(row.deepCopy()));
+            Button remove = new Button(this); styleButton(remove); remove.setText("Удалить");
+            remove.setOnClickListener(v -> deleteWifiMapping(row));
+            actions.addView(edit, new LinearLayout.LayoutParams(0, -2, 1));
+            actions.addView(remove, new LinearLayout.LayoutParams(0, -2, 1));
+            panel.addView(actions);
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Имена команд Wi-Fi")
+                .setView(panel).setPositiveButton("Закрыть", null).create();
+        dialog.setOnShowListener(v -> styleDialog(dialog));
+        dialog.show();
+    }
+
+    private void editWifiMapping(@Nullable JsonObject existing) {
+        if (trustedSsids.isEmpty()) {
+            status.setText("В RE:Vision нет доступных доверенных SSID. Добавь сети в RE:Vision → Доверенные сети.");
+            return;
+        }
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(8), dp(8), dp(8), dp(8));
+        Spinner ssid = new Spinner(this);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, trustedSsids);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        ssid.setAdapter(adapter);
+        EditText commandName = field("Основное имя команды", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        EditText phrases = field("Варианты произношения — по одному на строку", InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        phrases.setMinLines(3);
+        form.addView(ssid); form.addView(commandName); form.addView(phrases);
+        if (existing != null) {
+            int selected = trustedSsids.indexOf(value(existing, "ssid"));
+            if (selected >= 0) ssid.setSelection(selected);
+            commandName.setText(value(existing, "commandName"));
+            if (existing.has("phrases") && existing.get("phrases").isJsonArray()) {
+                StringBuilder text = new StringBuilder();
+                for (JsonElement item : existing.getAsJsonArray("phrases")) {
+                    if (text.length() > 0) text.append("\\n");
+                    text.append(item.getAsString());
+                }
+                phrases.setText(text.toString());
+            }
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(existing == null ? "Новая привязка Wi-Fi" : "Изменить привязку")
+                .setView(form).setNegativeButton("Отмена", null).setPositiveButton("Сохранить", null).create();
+        dialog.setOnShowListener(v -> {
+            styleDialog(dialog);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+                String alias = commandName.getText().toString().trim();
+                if (alias.isEmpty()) { status.setText("Введи основное имя команды."); return; }
+                JsonArray updated = new JsonArray();
+                String editId = existing == null ? "" : value(existing, "id");
+                for (JsonElement item : wifiMappings) {
+                    if (!item.isJsonObject() || !value(item.getAsJsonObject(), "id").equals(editId)) updated.add(item.deepCopy());
+                }
+                JsonArray variants = new JsonArray();
+                java.util.HashSet<String> own = new java.util.HashSet<>();
+                own.add(normalize(alias));
+                for (String line : phrases.getText().toString().split("[\\\\r\\\\n,;]+")) {
+                    String phrase = line.trim();
+                    if (!phrase.isEmpty() && own.add(normalize(phrase))) variants.add(phrase);
+                }
+                for (JsonElement item : updated) {
+                    JsonObject row = item.getAsJsonObject();
+                    if (own.contains(normalize(value(row, "commandName")))) {
+                        status.setText("Это имя уже привязано к сети «" + value(row, "ssid") + "»."); return;
+                    }
+                    if (row.has("phrases")) for (JsonElement phrase : row.getAsJsonArray("phrases"))
+                        if (own.contains(normalize(phrase.getAsString()))) {
+                            status.setText("Вариант произношения уже используется другой сетью."); return;
+                        }
+                }
+                JsonObject next = new JsonObject();
+                next.addProperty("id", existing == null ? java.util.UUID.randomUUID().toString() : editId);
+                next.addProperty("ssid", String.valueOf(ssid.getSelectedItem()));
+                next.addProperty("commandName", alias);
+                next.add("phrases", variants);
+                updated.add(next);
+                dialog.dismiss();
+                saveWifiMappings(updated);
+            });
+        });
+        dialog.show();
+    }
+
+    private void deleteWifiMapping(JsonObject target) {
+        new AlertDialog.Builder(this).setTitle("Удалить привязку?")
+                .setMessage("Удалится только голосовое имя. Сохранённая Wi-Fi сеть останется без изменений.")
+                .setNegativeButton("Отмена", null).setPositiveButton("Удалить", (d, w) -> {
+                    JsonArray updated = new JsonArray();
+                    for (JsonElement item : wifiMappings)
+                        if (!item.isJsonObject() || !value(item.getAsJsonObject(), "id").equals(value(target, "id")))
+                            updated.add(item.deepCopy());
+                    saveWifiMappings(updated);
+                }).show();
+    }
+
+    private void saveWifiMappings(JsonArray updated) {
+        status.setText("Сохраняю общие имена Wi-Fi…");
+        io.execute(() -> {
+            try {
+                JsonObject payload = new JsonObject(); payload.add("mappings", updated);
+                JsonObject saved = RegistryClient.writeWifiCommandNamesLocal(CommandManagerActivity.this, payload.toString());
+                if (!saved.has("ok") || !saved.get("ok").getAsBoolean())
+                    throw new IllegalArgumentException(saved.has("error") ? saved.get("error").getAsString() : "Не удалось сохранить привязки");
+                runOnUiThread(() -> {
+                    wifiMappings = saved.has("mappings") ? saved.getAsJsonArray("mappings") : updated;
+                    status.setText("Имена Wi-Fi сохранены. Голосовой агент использует этот же список.");
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> status.setText("Ошибка сохранения имён Wi-Fi: " + safeMessage(e)));
+            }
+        });
     }
 
     private void renderCommands() {

@@ -31,6 +31,13 @@ public final class CommandRegistryProvider extends ContentProvider {
             result.putString("json", response.toString());
         } else if ("trusted_wifi".equals(method)) {
             result.putString("json", VoiceBridgeAccessibilityService.trustedWifiNetworksLocal(getContext()).toString());
+        } else if ("read_wifi_command_names".equals(method)) {
+            result.putString("json", VoiceBridgeAccessibilityService.readWifiCommandNamesLocal(getContext()).toString());
+        } else if ("write_wifi_command_names".equals(method)) {
+            String raw = extras == null ? null : extras.getString("json");
+            JsonObject response = raw == null ? error("missing_wifi_command_names") :
+                    VoiceBridgeAccessibilityService.writeWifiCommandNamesLocal(getContext(), raw);
+            result.putString("json", response.toString());
         } else if ("visible_wifi".equals(method)) {
             result.putString("json", VoiceBridgeAccessibilityService.wifiNetworksLocal(getContext()).toString());
         } else {

@@ -25,4 +25,6 @@ final class RegistryClient {
     static JsonObject writeCommandRegistryLocal(Context context, String raw) { return invoke(context, "write_registry", raw); }
     static JsonObject trustedWifiNetworksLocal(Context context) { return invoke(context, "trusted_wifi", null); }
     static JsonObject wifiNetworksLocal(Context context) { return invoke(context, "visible_wifi", null); }
+    static JsonObject readWifiCommandNamesLocal(Context context) { return invoke(context, "read_wifi_command_names", null); }
+    static JsonObject writeWifiCommandNamesLocal(Context context, String raw) { return invoke(context, "write_wifi_command_names", raw); }
 }
