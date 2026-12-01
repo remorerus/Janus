@@ -603,8 +603,8 @@ export default {
         if (!requestedName && query.deviceName) {
           const configuredName = String(query.deviceName).trim();
           requestedName = /^(null|undefined|none)$/i.test(configuredName) ? '' : configuredName
-            .replace(/^(?:компьютер|устройство)\\s+/i, '')
-            .replace(/\\s+(?:устройство|компьютер)$/i, '').trim();
+            .replace(/^(?:компьютер|устройство)\s+/i, '')
+            .replace(/\s+(?:устройство|компьютер)$/i, '').trim();
         }
         if (configuredAction === 'wifi_toggle' && typeof configuredParams.enabled === 'boolean') {
           toggleEnabled = configuredParams.enabled;
