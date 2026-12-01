@@ -83,7 +83,8 @@ $('save').onclick=()=>{
   const own=new Set([name,...phrases].map(norm));
   for(const c of doc.commands){if(c.id===editingId)continue;for(const x of [c.name,...(c.phrases||[])])if(own.has(norm(x)))throw Error('Совпадение фразы с командой «'+c.name+'»')}
   const previous=doc.commands.find(x=>x.id===editingId)||{};
-  const item={...previous,id:editingId||crypto.randomUUID(),actionId,name,phrases,params,enabled:$('enabled').checked};
+  const generatedId=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():(Date.now().toString(36)+'-'+Math.random().toString(36).slice(2));
+  const item={...previous,id:editingId||generatedId,actionId,name,phrases,params,enabled:$('enabled').checked};
   if(ssid)item.ssid=ssid;else delete item.ssid;
   if(deviceName)item.deviceName=deviceName;else delete item.deviceName;
   doc.commands=doc.commands.filter(c=>c.id!==editingId);doc.commands.push(item);
