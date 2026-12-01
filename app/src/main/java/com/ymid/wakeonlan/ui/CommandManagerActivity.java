@@ -196,7 +196,7 @@ public final class CommandManagerActivity extends AppCompatActivity {
                     runOnUiThread(() -> status.setText("Ошибка импорта: " + safeMessage(e)));
                         }
                     });
-                    });
+                    }).create();
             importDialog.setOnShowListener(v -> styleDialog(importDialog));
             importDialog.show();
         }
