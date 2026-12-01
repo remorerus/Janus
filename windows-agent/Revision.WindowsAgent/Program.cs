@@ -1870,13 +1870,18 @@ sealed class AgentConfig
             c = JsonSerializer.Deserialize<AgentConfig>(File.ReadAllText(path)) ?? new AgentConfig();
             bool changed = false;
             if (string.IsNullOrWhiteSpace(c.DeviceId)) { c.DeviceId = Guid.NewGuid().ToString("N"); changed = true; }
-            if (string.IsNullOrWhiteSpace(c.DeviceName)) { c.DeviceName = Environment.MachineName; changed = true; }
+            if (string.IsNullOrWhiteSpace(c.DeviceName)
+                || string.Equals(c.DeviceName.Trim(), "STUDIO PC", StringComparison.OrdinalIgnoreCase))
+            {
+                c.DeviceName = "студия локал";
+                changed = true;
+            }
             if (changed) c.Save(path);
             return c;
         }
         c = new AgentConfig {
             DeviceId = Guid.NewGuid().ToString("N"),
-            DeviceName = Environment.MachineName,
+            DeviceName = "студия локал",
             PairingCode = Convert.ToHexString(RandomNumberGenerator.GetBytes(4)),
             PairingExpiresUtc = DateTimeOffset.UtcNow.AddHours(24)
         };
