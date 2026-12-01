@@ -65,7 +65,7 @@ function resolveWifiCommandNetwork(value) {
   if (exact.length > 1) return { ssid: '', error: 'ambiguous' };
 
   // Built-in names are exact aliases only. Do not let generic words select a network.
-  if (['студио', 'studio'].includes(wanted)) return { ssid: 'Studio', error: '' };
+  if (['студио', 'студия', 'studio'].includes(wanted)) return { ssid: 'STUDIO', error: '' };
   if (['локалнетворк', 'localnetwork', 'локалнетворк5g', 'localnetwork5g'].includes(wanted)) {
     return { ssid: 'Local_Network_5G', error: '' };
   }
@@ -391,15 +391,18 @@ function speakAndReturn(page, text) {
 function resolveDevice(devices, requested) {
   const wanted = normalize(requested);
   if (!wanted) return { error: 'device_name_required' };
-  const aliases = [];
-  aliases.push(wanted);
-  if (wanted.includes('студи') || wanted.includes('studio')) aliases.push('studio');
-  if (wanted.includes('одиссей') || wanted.includes('odyssey') || wanted.includes('арк') || wanted.includes('ark')) {
-    aliases.push('odysseyark', 'odyssey');
+  const aliases = [wanted];
+  // Device names are not Wi-Fi SSIDs. Match the configured Windows computer
+  // by its exact canonical name and a small set of explicit spoken variants.
+  if (['студиялокал', 'студиолокал', 'studiolocal', 'studiolokal'].includes(wanted)) {
+    aliases.push('студиялокал', 'студиолокал', 'studiolocal', 'studiolokal');
+  }
+  if (['одиссейарк', 'odysseyark', 'одиссей', 'odyssey'].includes(wanted)) {
+    aliases.push('одиссейарк', 'odysseyark', 'одиссей', 'odyssey');
   }
   const matches = (devices || []).filter(item => {
     const name = normalize(item.name);
-    return aliases.some(alias => name === alias || name.includes(alias) || alias.includes(name));
+    return aliases.includes(name);
   });
   if (matches.length === 1) return { device: matches[0] };
   if (matches.length > 1) return { error: 'device_ambiguous', matches };
@@ -604,7 +607,7 @@ export default {
                   alternatives: parseCommandAlternatives(query && query.commandAlternatives)
                 }, 24000)
               : windowsAction === 'ssh_launch'
-                ? await request('/windows/ssh/execute', 'POST', token, { phrase: decodeQueryValue(query && query.commandPhrase || '').trim(), deviceName: requestedName || 'STUDIO' })
+                ? await request('/windows/ssh/execute', 'POST', token, { phrase: decodeQueryValue(query && query.commandPhrase || '').trim(), deviceName: requestedName || 'студия локал' })
                 : await request('/windows/command/' + windowsAction.replace(/_/g, '-'), 'POST', token, { deviceName: requestedName });
           if (!result || result.ok !== true) throw new Error(result && result.error ? result.error : 'Windows Agent вернул неожиданный ответ');
           let message;
