@@ -953,7 +953,12 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
 
     /** Read-only registry contract shared by the Android and Windows managers. */
     private JsonObject readCommandRegistry() {
-        String raw = getSharedPreferences(COMMAND_REGISTRY_PREFS, MODE_PRIVATE)
+        return readCommandRegistryLocal(this);
+    }
+
+    /** Shared app-private registry access for the native editor, even while Accessibility is off. */
+    public static JsonObject readCommandRegistryLocal(Context context) {
+        String raw = context.getSharedPreferences(COMMAND_REGISTRY_PREFS, Context.MODE_PRIVATE)
                 .getString(COMMAND_REGISTRY_KEY, null);
         if (raw == null || raw.trim().isEmpty()) {
             JsonObject initial = new JsonObject();
@@ -1026,6 +1031,11 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
 
     /** Validate and atomically persist the complete versioned registry document. */
     private JsonObject writeCommandRegistry(String raw) {
+        return writeCommandRegistryLocal(this, raw);
+    }
+
+    /** Validate and persist the registry from the native app without requiring the voice listener. */
+    public static JsonObject writeCommandRegistryLocal(Context context, String raw) {
         try {
             JsonObject document = JsonParser.parseString(raw).getAsJsonObject();
             if (!document.has("schemaVersion") || document.get("schemaVersion").getAsInt() != 1
@@ -1080,14 +1090,14 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                         return error("command_registry_phrase_conflict");
                 }
             }
-            long currentRevision = getSharedPreferences(COMMAND_REGISTRY_PREFS, MODE_PRIVATE)
+            long currentRevision = context.getSharedPreferences(COMMAND_REGISTRY_PREFS, Context.MODE_PRIVATE)
                     .getLong("revision", 0L);
             document.addProperty("revision", currentRevision + 1L);
             document.addProperty("updatedAt", System.currentTimeMillis());
             String serialized = document.toString();
             if (serialized.getBytes(StandardCharsets.UTF_8).length > 65536)
                 return error("command_registry_too_large");
-            boolean saved = getSharedPreferences(COMMAND_REGISTRY_PREFS, MODE_PRIVATE).edit()
+            boolean saved = context.getSharedPreferences(COMMAND_REGISTRY_PREFS, Context.MODE_PRIVATE).edit()
                     .putString(COMMAND_REGISTRY_KEY, serialized)
                     .putLong("revision", currentRevision + 1L)
                     .commit();
