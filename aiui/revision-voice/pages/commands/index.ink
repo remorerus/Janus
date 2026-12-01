@@ -34,12 +34,31 @@ const DEFAULTS = [
   {id:'builtin-open-app',name:'Открыть RE:Vision / Janus',action:'open_app',phrases:['открой janus','открой ревижн']}
 ];
 
-function readStoredValue(key) {
-  let raw='';
-  try { if(typeof localStorage!=='undefined') raw=localStorage.getItem(key)||''; } catch(e) {}
-  if(!raw) { try { if(typeof wx!=='undefined' && typeof wx.getStorageSync==='function') raw=wx.getStorageSync(key)||''; } catch(e) {} }
-  try { return typeof raw==='string'?JSON.parse(raw||'null'):raw; } catch(e) { return null; }
+function readStoredValues(key) {
+  const values = [];
+  // Read both AIUI stores independently. The legacy page wrote to both,
+  // and an empty value in one store must not hide populated data in the other.
+  try {
+    if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') {
+      const raw = wx.getStorageSync(key);
+      if (raw !== undefined && raw !== null && raw !== '') {
+        const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (parsed !== null && parsed !== undefined) values.push(parsed);
+      }
+    }
+  } catch (e) { console.warn('[RE:Vision] wx storage read failed for '+key,e); }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(key);
+      if (raw !== null && raw !== '') {
+        const parsed = JSON.parse(raw);
+        if (parsed !== null && parsed !== undefined) values.push(parsed);
+      }
+    }
+  } catch (e) { console.warn('[RE:Vision] localStorage read failed for '+key,e); }
+  return values;
 }
+
 function decorateRows(rows) {
   return rows.map(row=>Object.assign({},row,{
     phrases:Array.isArray(row.phrases)?row.phrases:[],
@@ -50,26 +69,37 @@ function decorateRows(rows) {
   }));
 }
 function readRows() {
-  const stored=readStoredValue(KEY);
-  const rows=Array.isArray(stored)?stored.filter(row=>row&&typeof row==='object'):[];
+  const rows=[];
+  // Merge both stores. Prefer the first (wx) copy when the same ID exists;
+  // never let an empty localStorage snapshot mask the wx registry.
+  readStoredValues(KEY).forEach(stored=>{
+    if(!Array.isArray(stored)) return;
+    stored.filter(row=>row&&typeof row==='object').forEach(row=>{
+      const id=String(row.id||'');
+      const existing=rows.find(item=>id && String(item.id||'')===id);
+      if(!existing) rows.push(row);
+    });
+  });
   // Always backfill every built-in action. Existing user edits to a built-in row win.
   DEFAULTS.forEach(def=>{
     const existing=rows.find(row=>row.id===def.id);
     if(!existing) rows.push(Object.assign({enabled:true,deviceName:'',networkName:'',commandPhrase:''},def));
   });
-  // Migrate legacy Wi-Fi aliases even when the universal registry already exists.
-  const legacy=readStoredValue('revision_wifi_command_names');
-  if(Array.isArray(legacy)) legacy.forEach((old,index)=>{
-    if(!old||!old.ssid||!old.commandName) return;
-    const id='legacy-wifi-'+index+'-'+String(old.ssid);
-    const already=rows.some(row=>row.id===id || (row.action==='wifi_connect'
-      && String(row.networkName||'')===String(old.ssid)
-      && String(row.name||'')===String(old.commandName)));
-    if(!already) rows.push({
-      id,name:String(old.commandName),action:'wifi_connect',
-      phrases:Array.isArray(old.phrases)?old.phrases:[],
-      deviceName:'',networkName:String(old.ssid),commandPhrase:'',
-      enabled:true,custom:true
+  // Migrate legacy Wi-Fi aliases from BOTH stores, even when a universal registry exists.
+  readStoredValues('revision_wifi_command_names').forEach(legacy=>{
+    if(!Array.isArray(legacy)) return;
+    legacy.forEach((old,index)=>{
+      if(!old||!old.ssid||!old.commandName) return;
+      const id='legacy-wifi-'+index+'-'+String(old.ssid);
+      const already=rows.some(row=>row.id===id || (row.action==='wifi_connect'
+        && String(row.networkName||'')===String(old.ssid)
+        && String(row.name||'')===String(old.commandName)));
+      if(!already) rows.push({
+        id,name:String(old.commandName),action:'wifi_connect',
+        phrases:Array.isArray(old.phrases)?old.phrases:[],
+        deviceName:'',networkName:String(old.ssid),commandPhrase:'',
+        enabled:true,custom:true
+      });
     });
   });
   return decorateRows(rows);
