@@ -587,7 +587,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 ("GET".equals(method) && ("/devices".equals(path) || "/status".equals(path) || "/commands/registry".equals(path))) ||
                 ("PUT".equals(method) && "/commands/registry".equals(path)) ||
                 ("POST".equals(method) && ("/command".equals(path) || "/wifi".equals(path) || "/wifi/toggle".equals(path))) ||
-                ("GET".equals(method) && ("/wifi/status".equals(path) || "/wifi/networks".equals(path) || "/wifi/trusted".equals(path) || "/windows/status".equals(path))) ||
+                ("GET".equals(method) && ("/wifi/status".equals(path) || "/wifi/networks".equals(path) || "/wifi/trusted".equals(path) || "/wifi/command-names".equals(path) || "/windows/status".equals(path))) ||
+                ("PUT".equals(method) && "/wifi/command-names".equals(path)) ||
                 ("POST".equals(method) && ("/app/open".equals(path) || "/wifi".equals(path) || "/wifi/connect".equals(path) || "/wifi/toggle".equals(path))) ||
                 ("POST".equals(method) && (path.startsWith("/windows/command/") || "/windows/execute".equals(path) || "/windows/ssh/execute".equals(path)));
         if (protectedEndpoint && !isAuthorized(suppliedToken)) {
@@ -630,6 +631,10 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             writeResponse(socket.getOutputStream(), 200, wifiNetworks());
         } else if ("GET".equals(method) && "/wifi/trusted".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, trustedWifiNetworks());
+        } else if ("GET".equals(method) && "/wifi/command-names".equals(path)) {
+            writeResponse(socket.getOutputStream(), 200, readWifiCommandNamesLocal(this));
+        } else if ("PUT".equals(method) && "/wifi/command-names".equals(path)) {
+            writeResponse(socket.getOutputStream(), 200, writeWifiCommandNamesLocal(this, new String(body, StandardCharsets.UTF_8)));
         } else if ("POST".equals(method) && "/wifi/connect".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, connectWifi(new String(body, StandardCharsets.UTF_8)));
         } else if ("GET".equals(method) && "/windows/status".equals(path)) {
@@ -1111,6 +1116,91 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         } catch (Exception e) {
             Log.w(TAG, "Rejected command registry update", e);
             return error("command_registry_json_invalid");
+        }
+    }
+
+    private static final String WIFI_COMMAND_NAMES_PREFS = "revision_wifi_command_names";
+    private static final String WIFI_COMMAND_NAMES_KEY = "mappings";
+
+    /** Shared voice aliases for trusted Wi-Fi SSIDs. Used by AIUI and Command Manager. */
+    public static JsonObject readWifiCommandNamesLocal(Context context) {
+        String raw = PreferenceManager.getDefaultSharedPreferences(context.getApplicationContext())
+                .getString(WIFI_COMMAND_NAMES_KEY, "[]");
+        try {
+            JsonArray mappings = JsonParser.parseString(raw).getAsJsonArray();
+            JsonObject response = new JsonObject();
+            response.addProperty("ok", true);
+            response.add("mappings", mappings);
+            response.addProperty("count", mappings.size());
+            return response;
+        } catch (Exception e) {
+            JsonObject response = error("wifi_command_names_corrupt");
+            response.addProperty("message", "Список имён Wi-Fi повреждён; исходные записи не перезаписаны.");
+            return response;
+        }
+    }
+
+    /** Validate aliases against the exact trusted SSID list before committing the full mapping set. */
+    public static JsonObject writeWifiCommandNamesLocal(Context context, String raw) {
+        try {
+            JsonArray mappings;
+            JsonElement parsed = JsonParser.parseString(raw);
+            if (parsed.isJsonArray()) mappings = parsed.getAsJsonArray();
+            else if (parsed.isJsonObject() && parsed.getAsJsonObject().has("mappings")
+                    && parsed.getAsJsonObject().get("mappings").isJsonArray())
+                mappings = parsed.getAsJsonObject().getAsJsonArray("mappings");
+            else return error("wifi_command_names_schema_invalid");
+            if (mappings.size() > 200) return error("wifi_command_names_too_many");
+
+            java.util.Set<String> trusted = PreferenceManager.getDefaultSharedPreferences(context.getApplicationContext())
+                    .getStringSet("pref_trusted_ssids", java.util.Collections.emptySet());
+            java.util.HashSet<String> aliases = new java.util.HashSet<>();
+            JsonArray clean = new JsonArray();
+            for (JsonElement element : mappings) {
+                if (!element.isJsonObject()) return error("wifi_command_mapping_invalid");
+                JsonObject row = element.getAsJsonObject();
+                String ssid = row.has("ssid") ? row.get("ssid").getAsString().trim() : "";
+                String commandName = row.has("commandName") ? row.get("commandName").getAsString().trim() : "";
+                if (ssid.isEmpty() || ssid.length() > 128 || trusted == null || !trusted.contains(ssid)
+                        || commandName.isEmpty() || commandName.length() > 160)
+                    return error("wifi_command_mapping_not_trusted");
+                JsonArray phrases = row.has("phrases") && row.get("phrases").isJsonArray()
+                        ? row.getAsJsonArray("phrases") : new JsonArray();
+                if (phrases.size() > 100) return error("wifi_command_phrases_invalid");
+                JsonObject cleanRow = new JsonObject();
+                cleanRow.addProperty("id", row.has("id") ? row.get("id").getAsString() : java.util.UUID.randomUUID().toString());
+                cleanRow.addProperty("ssid", ssid);
+                cleanRow.addProperty("commandName", commandName);
+                JsonArray cleanPhrases = new JsonArray();
+                java.util.ArrayList<String> rowAliases = new java.util.ArrayList<>();
+                rowAliases.add(commandName);
+                for (JsonElement phrase : phrases) {
+                    if (!phrase.isJsonPrimitive()) return error("wifi_command_phrase_invalid");
+                    String value = phrase.getAsString().trim();
+                    if (value.isEmpty() || value.length() > 160) return error("wifi_command_phrase_invalid");
+                    rowAliases.add(value);
+                    cleanPhrases.add(value);
+                }
+                for (String alias : rowAliases) {
+                    String normalized = normalizeCommandAlias(alias);
+                    if (normalized.isEmpty() || !aliases.add(normalized))
+                        return error("wifi_command_phrase_conflict");
+                }
+                cleanRow.add("phrases", cleanPhrases);
+                clean.add(cleanRow);
+            }
+            String serialized = clean.toString();
+            boolean saved = PreferenceManager.getDefaultSharedPreferences(context.getApplicationContext()).edit()
+                    .putString(WIFI_COMMAND_NAMES_KEY, serialized).commit();
+            if (!saved) return error("wifi_command_names_write_failed");
+            JsonObject response = new JsonObject();
+            response.addProperty("ok", true);
+            response.add("mappings", clean);
+            response.addProperty("count", clean.size());
+            return response;
+        } catch (Exception e) {
+            Log.w(TAG, "Rejected Wi-Fi command-name update", e);
+            return error("wifi_command_names_json_invalid");
         }
     }
 

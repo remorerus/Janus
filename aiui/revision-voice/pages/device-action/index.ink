@@ -40,22 +40,10 @@ const BRIDGE = 'http://127.0.0.1:38761';
 
 const WIFI_COMMANDS_KEY = 'revision_wifi_command_names';
 
-function readWifiCommandMappings() {
-  let raw = '';
-  try { if (typeof localStorage !== 'undefined') raw = localStorage.getItem(WIFI_COMMANDS_KEY) || ''; } catch (e) {}
-  if (!raw) {
-    try { if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') raw = wx.getStorageSync(WIFI_COMMANDS_KEY) || ''; } catch (e) {}
-  }
-  try {
-    const parsed = typeof raw === 'string' ? JSON.parse(raw || '[]') : raw;
-    return Array.isArray(parsed) ? parsed.filter(item => item && typeof item.ssid === 'string') : [];
-  } catch (e) { return []; }
-}
-
-function resolveWifiCommandNetwork(value) {
+function resolveWifiCommandNetwork(value, configuredMappings) {
   const wanted = normalize(value);
   if (!wanted) return { ssid: '', error: '' };
-  const rows = readWifiCommandMappings().map(row => ({
+  const rows = (Array.isArray(configuredMappings) ? configuredMappings : []).map(row => ({
     ssid: String(row.ssid || '').trim(),
     aliases: [row.commandName].concat(Array.isArray(row.phrases) ? row.phrases : [])
       .map(item => normalize(item)).filter(Boolean)
@@ -830,7 +818,10 @@ export default {
         let openedPickerForChoice = false;
 
         if (action === 'wifi_connect' && rawNetworkName) {
-          const mapping = resolveWifiCommandNetwork(rawNetworkName);
+          const mappingResponse = await request('/wifi/command-names', 'GET', token);
+          if (!mappingResponse || mappingResponse.ok !== true || !Array.isArray(mappingResponse.mappings))
+            throw new Error('Не удалось получить общие имена Wi-Fi из RE:Vision');
+          const mapping = resolveWifiCommandNetwork(rawNetworkName, mappingResponse.mappings);
           if (mapping.error === 'ambiguous') {
             const message = 'Голосовая фраза привязана к нескольким сетям. Исправь привязки в разделе «Имена команд».';
             this.setData({ statusText: message, detailText: 'Подключение не выполнялось.', resultText: message, busy: false });

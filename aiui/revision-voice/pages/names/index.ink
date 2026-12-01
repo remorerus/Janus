@@ -32,56 +32,45 @@ function readToken() {
 
 function readMappings() {
   let raw = '';
-  try {
-    if (typeof localStorage !== 'undefined') raw = localStorage.getItem(COMMANDS_KEY) || '';
-  } catch (e) {}
+  try { if (typeof localStorage !== 'undefined') raw = localStorage.getItem(COMMANDS_KEY) || ''; } catch (e) {}
   if (!raw) {
-    try {
-      if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') {
-        raw = wx.getStorageSync(COMMANDS_KEY) || '';
-      }
-    } catch (e) {}
+    try { if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') raw = wx.getStorageSync(COMMANDS_KEY) || ''; } catch (e) {}
   }
   try {
     const parsed = typeof raw === 'string' ? JSON.parse(raw || '[]') : raw;
     if (!Array.isArray(parsed)) return [];
     return parsed.filter(row => row && typeof row.ssid === 'string' && typeof row.commandName === 'string')
-      .map(row => ({
-        id: String(row.id || (row.ssid + ':' + row.commandName)),
-        ssid: row.ssid,
-        commandName: row.commandName,
-        phrases: Array.isArray(row.phrases) ? row.phrases : [],
-        phrasesLabel: Array.isArray(row.phrases) && row.phrases.length ? row.phrases.join(', ') : 'нет'
-      }));
-  } catch (e) {
-    console.warn('[RE:Vision] cannot parse Wi-Fi command mappings', e);
-    return [];
-  }
+      .map(row => ({ id: String(row.id || (row.ssid + ':' + row.commandName)), ssid: row.ssid,
+        commandName: row.commandName, phrases: Array.isArray(row.phrases) ? row.phrases : [],
+        phrasesLabel: Array.isArray(row.phrases) && row.phrases.length ? row.phrases.join(', ') : 'нет' }));
+  } catch (e) { console.warn('[RE:Vision] cannot parse legacy Wi-Fi mappings', e); return []; }
 }
 
-function saveMappings(rows) {
-  const serialized = JSON.stringify(rows);
-  let wxSaved = false;
-  let localSaved = false;
-  try {
-    if (typeof wx !== 'undefined' && typeof wx.setStorageSync === 'function') {
-      wx.setStorageSync(COMMANDS_KEY, serialized);
-      wxSaved = JSON.stringify(JSON.parse(wx.getStorageSync(COMMANDS_KEY) || '[]')) === serialized;
-    }
-  } catch (e) {
-    console.warn('[RE:Vision] wx mapping write failed', e);
-  }
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(COMMANDS_KEY, serialized);
-      localSaved = localStorage.getItem(COMMANDS_KEY) === serialized;
-    }
-  } catch (e) {
-    console.warn('[RE:Vision] localStorage mapping write failed', e);
-  }
-  if (!wxSaved && !localSaved) {
-    throw new Error('AIUI не подтвердил сохранение ни в одном локальном хранилище.');
-  }
+function requestMappings(token, method, rows) {
+  return new Promise((resolve, reject) => {
+    wx.request({ url: BRIDGE + '/wifi/command-names', method,
+      header: { 'content-type': 'application/json', 'X-Revision-Token': token },
+      data: method === 'PUT' ? { mappings: rows } : undefined, dataType: 'json', timeout: 12000,
+      success(result) {
+        let body = result && result.data;
+        if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) {} }
+        const status = Number(result && result.statusCode || 0);
+        if (status >= 200 && status < 300 && body && body.ok === true) resolve(body);
+        else reject(new Error(body && (body.message || body.error) || 'HTTP ' + status));
+      },
+      fail(error) { reject(new Error(error && error.errMsg ? error.errMsg : 'Не удалось обратиться к RE:Vision')); }
+    });
+  });
+}
+
+async function saveMappings(rows) {
+  const token = readToken();
+  if (!token) throw new Error('Не найден PIN Voice Bridge.');
+  const result = await requestMappings(token, 'PUT', rows);
+  const serialized = JSON.stringify(result.mappings || rows);
+  try { if (typeof wx !== 'undefined' && typeof wx.setStorageSync === 'function') wx.setStorageSync(COMMANDS_KEY, serialized); } catch (e) {}
+  try { if (typeof localStorage !== 'undefined') localStorage.setItem(COMMANDS_KEY, serialized); } catch (e) {}
+  return result.mappings || rows;
 }
 
 function normalize(value) {
@@ -145,6 +134,17 @@ export default {
     this.setData({ loading: true, statusText: 'Читаю RE:Vision → Доверенные сети…' });
     try {
       const result = await requestTrustedNetworks(token);
+      let storedMappings = await requestMappings(token, 'GET');
+      let rows = Array.isArray(storedMappings.mappings) ? storedMappings.mappings : [];
+      // One-time migration of mappings created by older AIUI builds into RE:Vision's shared store.
+      if (rows.length === 0) {
+        const legacy = readMappings();
+        if (legacy.length) {
+          storedMappings = await requestMappings(token, 'PUT', legacy);
+          rows = Array.isArray(storedMappings.mappings) ? storedMappings.mappings : legacy;
+        }
+      }
+      this.setData({ records: rows.map(row => ({ ...row, phrasesLabel: row.phrases && row.phrases.length ? row.phrases.join(', ') : 'нет' })) });
       const networks = (Array.isArray(result.networks) ? result.networks : [])
         .map(item => ({ ssid: String(item && item.ssid || '').trim() }))
         .filter(item => item.ssid);
@@ -196,13 +196,13 @@ export default {
     });
   },
 
-  removeRecord(event) {
+  async removeRecord(event) {
     const id = String(event && event.currentTarget && event.currentTarget.dataset
       ? event.currentTarget.dataset.recordId || '' : '');
     const rows = this.data.records.filter(item => item.id !== id);
     try {
-      saveMappings(rows);
-      this.setData({ records: readMappings(), statusText: 'Привязка удалена. Сама Wi-Fi сеть не затронута.' });
+      const saved = await saveMappings(rows);
+      this.setData({ records: saved.map(row => ({ ...row, phrasesLabel: row.phrases && row.phrases.length ? row.phrases.join(', ') : 'нет' })), statusText: 'Привязка удалена. Сама Wi-Fi сеть не затронута.' });
       if (this.data.editingId === id) this.clearForm();
     } catch (error) {
       this.setData({ statusText: 'Не удалось удалить привязку: ' + String(error.message || error) });
@@ -219,7 +219,7 @@ export default {
     });
   },
 
-  saveRecord() {
+  async saveRecord() {
     const ssid = String(this.data.selectedSsid || '').trim();
     const commandName = String(this.data.commandName || '').trim();
     const trusted = this.data.trustedNetworks.some(item => item.ssid === ssid);
@@ -257,9 +257,9 @@ export default {
     const id = editingId || String(Date.now()) + '-' + normalize(ssid);
     rows.push({ id, ssid, commandName, phrases, phrasesLabel: phrases.length ? phrases.join(', ') : 'нет' });
     try {
-      saveMappings(rows);
+      const saved = await saveMappings(rows);
       this.setData({
-        records: readMappings(),
+        records: saved.map(row => ({ ...row, phrasesLabel: row.phrases && row.phrases.length ? row.phrases.join(', ') : 'нет' })),
         editingId: '',
         selectedSsid: '',
         commandName: '',
