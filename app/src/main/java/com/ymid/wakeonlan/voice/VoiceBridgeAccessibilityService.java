@@ -912,12 +912,16 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
 
     /** Returns the latest Wi-Fi scan results when Android permissions allow it. */
     private JsonObject wifiNetworks() {
-        WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+        return wifiNetworksLocal(this);
+    }
+
+    /** System Wi-Fi scan shared with the native command manager. */
+    public static JsonObject wifiNetworksLocal(Context context) {
+        WifiManager wifi = (WifiManager) context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
         if (wifi == null) return error("wifi_unavailable");
         try {
-            if (Build.VERSION.SDK_INT >= 23 &&
-                    checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
-                            != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            if (context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 JsonObject denied = error("wifi_scan_permission_required");
                 denied.addProperty("permission", "ACCESS_FINE_LOCATION");
                 denied.addProperty("message", "Разреши RE:Vision доступ к местоположению для сканирования Wi-Fi.");
@@ -1112,8 +1116,13 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
 
     /** Returns only SSIDs explicitly saved in RE:Vision → Доверенные сети. */
     private JsonObject trustedWifiNetworks() {
+        return trustedWifiNetworksLocal(this);
+    }
+
+    /** Read trusted SSIDs directly from the app's saved settings. */
+    public static JsonObject trustedWifiNetworksLocal(Context context) {
         java.util.Set<String> configured = PreferenceManager
-                .getDefaultSharedPreferences(getApplicationContext())
+                .getDefaultSharedPreferences(context.getApplicationContext())
                 .getStringSet("pref_trusted_ssids", java.util.Collections.emptySet());
         java.util.ArrayList<String> sorted = new java.util.ArrayList<>();
         if (configured != null) {
