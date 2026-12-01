@@ -23,6 +23,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonElement;
 import com.ymid.wakeonlan.monitoring.HostReachability;
 import com.ymid.wakeonlan.persistence.models.Device;
 import com.ymid.wakeonlan.persistence.repository.DeviceRepository;
