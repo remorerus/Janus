@@ -1173,7 +1173,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
 
             java.util.Set<String> trusted = PreferenceManager.getDefaultSharedPreferences(context.getApplicationContext())
                     .getStringSet("pref_trusted_ssids", java.util.Collections.emptySet());
-            java.util.HashSet<String> aliases = new java.util.HashSet<>();
+            java.util.Map<String, JsonObject> aliases = new java.util.HashMap<>();
             JsonArray clean = new JsonArray();
             for (JsonElement element : mappings) {
                 if (!element.isJsonObject()) return error("wifi_command_mapping_invalid");
@@ -1202,8 +1202,39 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 }
                 for (String alias : rowAliases) {
                     String normalized = normalizeCommandAlias(alias);
-                    if (normalized.isEmpty() || !aliases.add(normalized))
-                        return error("wifi_command_phrase_conflict");
+                    if (normalized.isEmpty()) {
+                        JsonObject invalid = error("wifi_command_phrase_invalid");
+                        invalid.addProperty("message", "Фраза «" + alias
+                                + "» не содержит распознаваемых букв или цифр.");
+                        invalid.addProperty("currentSsid", ssid);
+                        return invalid;
+                    }
+                    JsonObject previous = aliases.get(normalized);
+                    if (previous != null) {
+                        String previousSsid = previous.get("ssid").getAsString();
+                        String previousPhrase = previous.get("phrase").getAsString();
+                        String previousCommand = previous.get("commandName").getAsString();
+                        JsonObject conflict = error("wifi_command_phrase_conflict");
+                        conflict.addProperty("conflictingPhrase", alias);
+                        conflict.addProperty("existingPhrase", previousPhrase);
+                        conflict.addProperty("existingSsid", previousSsid);
+                        conflict.addProperty("existingCommandName", previousCommand);
+                        conflict.addProperty("currentSsid", ssid);
+                        conflict.addProperty("currentCommandName", commandName);
+                        String message = previousSsid.equals(ssid)
+                                ? "Повтор фразы «" + alias + "» внутри команды для сети «" + ssid
+                                    + "». Основная фраза или один из вариантов повторяется."
+                                : "Фраза «" + alias + "» для сети «" + ssid
+                                    + "» уже используется в команде сети «" + previousSsid
+                                    + "» (совпавший вариант: «" + previousPhrase + "»).";
+                        conflict.addProperty("message", message);
+                        return conflict;
+                    }
+                    JsonObject aliasInfo = new JsonObject();
+                    aliasInfo.addProperty("ssid", ssid);
+                    aliasInfo.addProperty("phrase", alias);
+                    aliasInfo.addProperty("commandName", commandName);
+                    aliases.put(normalized, aliasInfo);
                 }
                 cleanRow.add("phrases", cleanPhrases);
                 clean.add(cleanRow);
