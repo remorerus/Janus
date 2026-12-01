@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries>
+        <provider android:authorities="com.ymid.wakeonlan.commandregistry" />
+    </queries>
+    <uses-permission android:name="com.ymid.wakeonlan.permission.MANAGE_COMMAND_REGISTRY" />
+    <application
+        android:allowBackup="false"
+        android:label="Command Manager"
+        android:icon="@android:drawable/ic_menu_edit"
+        android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">
+        <activity
+            android:name=".CommandManagerActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

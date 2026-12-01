@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <permission
+        android:name="com.ymid.wakeonlan.permission.MANAGE_COMMAND_REGISTRY"
+        android:protectionLevel="signature" />
+
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -97,6 +101,7 @@
             android:name=".ui.onboarding.OnboardingActivity"
             android:exported="false"
             android:theme="@style/Theme.WakeOnLan.NoDrawerActivity" />
+
 
         <activity
             android:name=".ui.SettingsActivity"
@@ -232,6 +237,13 @@
                 <data android:scheme="wakeonlan" android:host="action" />
             </intent-filter>
         </activity>
+
+    <provider
+            android:name=".CommandRegistryProvider"
+            android:authorities="com.ymid.wakeonlan.commandregistry"
+            android:exported="true"
+            android:readPermission="com.ymid.wakeonlan.permission.MANAGE_COMMAND_REGISTRY"
+            android:writePermission="com.ymid.wakeonlan.permission.MANAGE_COMMAND_REGISTRY" />
 
     </application>
 

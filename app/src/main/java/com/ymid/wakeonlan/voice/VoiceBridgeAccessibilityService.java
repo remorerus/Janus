@@ -23,6 +23,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonElement;
 import com.ymid.wakeonlan.monitoring.HostReachability;
 import com.ymid.wakeonlan.persistence.models.Device;
 import com.ymid.wakeonlan.persistence.repository.DeviceRepository;
@@ -563,7 +564,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 suppliedToken = headerValue;
             }
         }
-        if (contentLength < 0 || contentLength > 8192) {
+        if (contentLength < 0 || contentLength > 65536) {
             writeResponse(socket.getOutputStream(), 413, error("body_too_large"));
             return;
         }
@@ -584,9 +585,11 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         String path = target.split("\\?", 2)[0];
         Log.i(TAG, "HTTP " + method + " " + path);
         boolean protectedEndpoint =
-                ("GET".equals(method) && ("/devices".equals(path) || "/status".equals(path))) ||
+                ("GET".equals(method) && ("/devices".equals(path) || "/status".equals(path) || "/commands/registry".equals(path))) ||
+                ("PUT".equals(method) && "/commands/registry".equals(path)) ||
                 ("POST".equals(method) && ("/command".equals(path) || "/wifi".equals(path) || "/wifi/toggle".equals(path))) ||
-                ("GET".equals(method) && ("/wifi/status".equals(path) || "/wifi/networks".equals(path) || "/wifi/trusted".equals(path) || "/windows/status".equals(path))) ||
+                ("GET".equals(method) && ("/wifi/status".equals(path) || "/wifi/networks".equals(path) || "/wifi/trusted".equals(path) || "/wifi/command-names".equals(path) || "/windows/status".equals(path))) ||
+                ("PUT".equals(method) && "/wifi/command-names".equals(path)) ||
                 ("POST".equals(method) && ("/app/open".equals(path) || "/wifi".equals(path) || "/wifi/connect".equals(path) || "/wifi/toggle".equals(path))) ||
                 ("POST".equals(method) && (path.startsWith("/windows/command/") || "/windows/execute".equals(path) || "/windows/ssh/execute".equals(path)));
         if (protectedEndpoint && !isAuthorized(suppliedToken)) {
@@ -609,6 +612,10 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             writeResponse(socket.getOutputStream(), 200, openAccessibilitySettings());
         } else if ("POST".equals(method) && "/app/open".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, openCompanionApplication());
+        } else if ("GET".equals(method) && "/commands/registry".equals(path)) {
+            writeResponse(socket.getOutputStream(), 200, readCommandRegistry());
+        } else if ("PUT".equals(method) && "/commands/registry".equals(path)) {
+            writeResponse(socket.getOutputStream(), 200, writeCommandRegistry(new String(body, StandardCharsets.UTF_8)));
         } else if ("GET".equals(method) && "/devices".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, listDevices());
         } else if ("GET".equals(method) && "/status".equals(path)) {
@@ -625,6 +632,10 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             writeResponse(socket.getOutputStream(), 200, wifiNetworks());
         } else if ("GET".equals(method) && "/wifi/trusted".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, trustedWifiNetworks());
+        } else if ("GET".equals(method) && "/wifi/command-names".equals(path)) {
+            writeResponse(socket.getOutputStream(), 200, readWifiCommandNamesLocal(this));
+        } else if ("PUT".equals(method) && "/wifi/command-names".equals(path)) {
+            writeResponse(socket.getOutputStream(), 200, writeWifiCommandNamesLocal(this, new String(body, StandardCharsets.UTF_8)));
         } else if ("POST".equals(method) && "/wifi/connect".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, connectWifi(new String(body, StandardCharsets.UTF_8)));
         } else if ("GET".equals(method) && "/windows/status".equals(path)) {
@@ -837,6 +848,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         boolean connected = false;
         String ssid = null;
         boolean permissionError = false;
+        boolean ssidResolvedFromSavedNetworkId = false;
 
         try {
             enabled = wifi != null && wifi.isWifiEnabled();
@@ -868,8 +880,24 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             try {
                 WifiInfo info = wifi.getConnectionInfo();
                 if (info != null) {
-                    if (info.getNetworkId() >= 0) connected = true;
+                    int connectedNetworkId = info.getNetworkId();
+                    if (connectedNetworkId >= 0) connected = true;
                     if (ssid == null || ssid.trim().isEmpty()) ssid = info.getSSID();
+                    // Some Rokid firmware returns <unknown ssid> even though the active
+                    // WifiInfo still exposes the saved networkId. Resolve that ID only
+                    // against Android's own saved configuration list.
+                    if ((ssid == null || ssid.trim().isEmpty()
+                            || "<unknown ssid>".equalsIgnoreCase(ssid.trim()))
+                            && connectedNetworkId >= 0 && hasLocationPermission()) {
+                        List<android.net.wifi.WifiConfiguration> saved = wifi.getConfiguredNetworks();
+                        if (saved != null) for (android.net.wifi.WifiConfiguration config : saved) {
+                            if (config != null && config.networkId == connectedNetworkId && config.SSID != null) {
+                                ssid = config.SSID;
+                                ssidResolvedFromSavedNetworkId = true;
+                                break;
+                            }
+                        }
+                    }
                 }
             } catch (SecurityException e) {
                 permissionError = true;
@@ -893,6 +921,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         response.addProperty("locationEnabled", locationOn);
         response.addProperty("permissionRequired", permissionError || !permissionOk);
         response.addProperty("ssidUnreadable", connected && (ssid == null || ssid.isEmpty()));
+        response.addProperty("ssidResolvedFromSavedNetworkId", ssidResolvedFromSavedNetworkId);
         response.addProperty("ok", true);
         response.addProperty("enabled", enabled);
         response.addProperty("connected", connected);
@@ -907,12 +936,16 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
 
     /** Returns the latest Wi-Fi scan results when Android permissions allow it. */
     private JsonObject wifiNetworks() {
-        WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+        return wifiNetworksLocal(this);
+    }
+
+    /** System Wi-Fi scan shared with the native command manager. */
+    public static JsonObject wifiNetworksLocal(Context context) {
+        WifiManager wifi = (WifiManager) context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
         if (wifi == null) return error("wifi_unavailable");
         try {
-            if (Build.VERSION.SDK_INT >= 23 &&
-                    checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
-                            != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            if (context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 JsonObject denied = error("wifi_scan_permission_required");
                 denied.addProperty("permission", "ACCESS_FINE_LOCATION");
                 denied.addProperty("message", "Разреши RE:Vision доступ к местоположению для сканирования Wi-Fi.");
@@ -943,10 +976,262 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         }
     }
 
+    private static final String COMMAND_REGISTRY_PREFS = "revision_command_registry";
+    private static final String COMMAND_REGISTRY_KEY = "document";
+
+    /** Read-only registry contract shared by the Android and Windows managers. */
+    private JsonObject readCommandRegistry() {
+        return readCommandRegistryLocal(this);
+    }
+
+    /** Shared app-private registry access for the native editor, even while Accessibility is off. */
+    public static JsonObject readCommandRegistryLocal(Context context) {
+        String raw = context.getSharedPreferences(COMMAND_REGISTRY_PREFS, Context.MODE_PRIVATE)
+                .getString(COMMAND_REGISTRY_KEY, null);
+        if (raw == null || raw.trim().isEmpty()) {
+            JsonObject initial = new JsonObject();
+            initial.addProperty("schemaVersion", 1);
+            initial.addProperty("revision", 0);
+            initial.addProperty("updatedAt", 0);
+            JsonArray builtIns = new JsonArray();
+            String[][] actions = {
+                {"list", "Список устройств"}, {"status", "Статус устройства"},
+                {"wake", "Включение устройства"}, {"shutdown", "Выключение устройства"},
+                {"wifi_enable", "Включение Wi-Fi"}, {"wifi_disable", "Выключение Wi-Fi"},
+                {"wifi", "Настройки Wi-Fi"}, {"wifi_connect", "Подключение к Wi-Fi"},
+                {"wifi_status", "Статус Wi-Fi"}, {"wifi_list", "Список сетей Wi-Fi"},
+                {"wifi_names", "Имена команд Wi-Fi"}, {"bridge_settings", "Настройки Voice Bridge"},
+                {"show_widget", "Виджет состояния"}, {"windows_status", "Статус Windows Agent"},
+                {"windows_lock", "Блокировка Windows"}, {"windows_launch", "Команда Windows Agent"},
+                {"windows_ssh_launch", "Команда Windows по SSH"}, {"windows_shutdown", "Старое выключение Windows"},
+                {"windows_restart", "Перезагрузка Windows"}, {"windows_cancel_shutdown", "Отмена выключения Windows"},
+                {"open_app", "Открытие RE:Vision"}
+            };
+            for (String[] action : actions) {
+                JsonObject item = new JsonObject();
+                item.addProperty("id", "builtin-" + action[0]);
+                item.addProperty("actionId", action[0]);
+                item.addProperty("name", action[1]);
+                item.add("phrases", new JsonArray());
+                item.add("params", new JsonObject());
+                item.addProperty("enabled", true);
+                item.addProperty("source", "builtin_action");
+                builtIns.add(item);
+            }
+            initial.add("commands", builtIns);
+            initial.addProperty("ok", true);
+            return initial;
+        }
+        try {
+            JsonObject document = JsonParser.parseString(raw).getAsJsonObject();
+            document.addProperty("ok", true);
+            return document;
+        } catch (Exception e) {
+            Log.e(TAG, "Stored command registry is invalid; refusing to overwrite it", e);
+            JsonObject response = error("command_registry_corrupt");
+            response.addProperty("message", "Сохранённый каталог повреждён. Экспортируй резервную копию до восстановления.");
+            return response;
+        }
+    }
+
+    private static boolean isSupportedRegistryAction(String actionId) {
+        if (actionId == null) return false;
+        switch (actionId.trim().toLowerCase(java.util.Locale.ROOT)) {
+            case "list": case "status": case "wake": case "shutdown":
+            case "wifi_enable": case "wifi_disable": case "wifi_toggle":
+            case "wifi": case "wifi_connect": case "wifi_status": case "wifi_list":
+            case "wifi_names": case "bridge_settings": case "show_widget":
+            case "windows_status": case "windows_lock": case "windows_launch":
+            case "windows_ssh_launch": case "windows_shutdown": case "windows_restart":
+            case "windows_cancel_shutdown": case "open_app":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static String normalizeCommandAlias(String value) {
+        if (value == null) return "";
+        return java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFKC)
+                .toLowerCase(java.util.Locale.ROOT).replace('ё', 'е')
+                .replaceAll("[^\\\\p{L}\\\\p{N}]", "");
+    }
+
+    /** Validate and atomically persist the complete versioned registry document. */
+    private JsonObject writeCommandRegistry(String raw) {
+        return writeCommandRegistryLocal(this, raw);
+    }
+
+    /** Validate and persist the registry from the native app without requiring the voice listener. */
+    public static JsonObject writeCommandRegistryLocal(Context context, String raw) {
+        try {
+            JsonObject document = JsonParser.parseString(raw).getAsJsonObject();
+            if (!document.has("schemaVersion") || document.get("schemaVersion").getAsInt() != 1
+                    || !document.has("commands") || !document.get("commands").isJsonArray()) {
+                return error("command_registry_schema_invalid");
+            }
+            JsonArray commands = document.getAsJsonArray("commands");
+            if (commands.size() > 500) return error("command_registry_too_many_commands");
+            java.util.HashSet<String> ids = new java.util.HashSet<>();
+            java.util.HashSet<String> aliases = new java.util.HashSet<>();
+            for (com.google.gson.JsonElement element : commands) {
+                if (!element.isJsonObject()) return error("command_registry_item_invalid");
+                JsonObject item = element.getAsJsonObject();
+                String id = item.has("id") ? item.get("id").getAsString().trim() : "";
+                String actionId = item.has("actionId") ? item.get("actionId").getAsString().trim() : "";
+                String name = item.has("name") ? item.get("name").getAsString().trim() : "";
+                if (id.isEmpty() || id.length() > 80 || !ids.add(id)
+                        || actionId.isEmpty() || actionId.length() > 100
+                        || !isSupportedRegistryAction(actionId)
+                        || name.isEmpty() || name.length() > 160) {
+                    return error("command_registry_item_invalid");
+                }
+                if (item.has("params") && !item.get("params").isJsonObject())
+                    return error("command_registry_params_invalid");
+                if (item.has("ssid") && (!item.get("ssid").isJsonPrimitive()
+                        || item.get("ssid").getAsString().length() > 128))
+                    return error("command_registry_ssid_invalid");
+                if (item.has("deviceName") && (!item.get("deviceName").isJsonPrimitive()
+                        || item.get("deviceName").getAsString().length() > 160))
+                    return error("command_registry_device_invalid");
+                if (item.has("phrases")) {
+                    if (!item.get("phrases").isJsonArray() || item.getAsJsonArray("phrases").size() > 100)
+                        return error("command_registry_phrases_invalid");
+                    for (com.google.gson.JsonElement phrase : item.getAsJsonArray("phrases")) {
+                        if (!phrase.isJsonPrimitive() || phrase.getAsString().trim().isEmpty()
+                                || phrase.getAsString().length() > 160)
+                            return error("command_registry_phrase_invalid");
+                    }
+                }
+                if (item.has("enabled") && (!item.get("enabled").isJsonPrimitive()
+                        || !item.getAsJsonPrimitive("enabled").isBoolean()))
+                    return error("command_registry_enabled_invalid");
+                java.util.ArrayList<String> itemAliases = new java.util.ArrayList<>();
+                itemAliases.add(name);
+                if (item.has("phrases") && item.get("phrases").isJsonArray()) {
+                    for (com.google.gson.JsonElement phrase : item.getAsJsonArray("phrases"))
+                        itemAliases.add(phrase.getAsString());
+                }
+                for (String alias : itemAliases) {
+                    String normalizedAlias = normalizeCommandAlias(alias);
+                    if (normalizedAlias.isEmpty() || !aliases.add(normalizedAlias))
+                        return error("command_registry_phrase_conflict");
+                }
+            }
+            long currentRevision = context.getSharedPreferences(COMMAND_REGISTRY_PREFS, Context.MODE_PRIVATE)
+                    .getLong("revision", 0L);
+            document.addProperty("revision", currentRevision + 1L);
+            document.addProperty("updatedAt", System.currentTimeMillis());
+            String serialized = document.toString();
+            if (serialized.getBytes(StandardCharsets.UTF_8).length > 65536)
+                return error("command_registry_too_large");
+            boolean saved = context.getSharedPreferences(COMMAND_REGISTRY_PREFS, Context.MODE_PRIVATE).edit()
+                    .putString(COMMAND_REGISTRY_KEY, serialized)
+                    .putLong("revision", currentRevision + 1L)
+                    .commit();
+            if (!saved) return error("command_registry_write_failed");
+            document.addProperty("ok", true);
+            return document;
+        } catch (Exception e) {
+            Log.w(TAG, "Rejected command registry update", e);
+            return error("command_registry_json_invalid");
+        }
+    }
+
+    private static final String WIFI_COMMAND_NAMES_PREFS = "revision_wifi_command_names";
+    private static final String WIFI_COMMAND_NAMES_KEY = "mappings";
+
+    /** Shared voice aliases for trusted Wi-Fi SSIDs. Used by AIUI and Command Manager. */
+    public static JsonObject readWifiCommandNamesLocal(Context context) {
+        String raw = PreferenceManager.getDefaultSharedPreferences(context.getApplicationContext())
+                .getString(WIFI_COMMAND_NAMES_KEY, "[]");
+        try {
+            JsonArray mappings = JsonParser.parseString(raw).getAsJsonArray();
+            JsonObject response = new JsonObject();
+            response.addProperty("ok", true);
+            response.add("mappings", mappings);
+            response.addProperty("count", mappings.size());
+            return response;
+        } catch (Exception e) {
+            JsonObject response = error("wifi_command_names_corrupt");
+            response.addProperty("message", "Список имён Wi-Fi повреждён; исходные записи не перезаписаны.");
+            return response;
+        }
+    }
+
+    /** Validate aliases against the exact trusted SSID list before committing the full mapping set. */
+    public static JsonObject writeWifiCommandNamesLocal(Context context, String raw) {
+        try {
+            JsonArray mappings;
+            JsonElement parsed = JsonParser.parseString(raw);
+            if (parsed.isJsonArray()) mappings = parsed.getAsJsonArray();
+            else if (parsed.isJsonObject() && parsed.getAsJsonObject().has("mappings")
+                    && parsed.getAsJsonObject().get("mappings").isJsonArray())
+                mappings = parsed.getAsJsonObject().getAsJsonArray("mappings");
+            else return error("wifi_command_names_schema_invalid");
+            if (mappings.size() > 200) return error("wifi_command_names_too_many");
+
+            java.util.Set<String> trusted = PreferenceManager.getDefaultSharedPreferences(context.getApplicationContext())
+                    .getStringSet("pref_trusted_ssids", java.util.Collections.emptySet());
+            java.util.HashSet<String> aliases = new java.util.HashSet<>();
+            JsonArray clean = new JsonArray();
+            for (JsonElement element : mappings) {
+                if (!element.isJsonObject()) return error("wifi_command_mapping_invalid");
+                JsonObject row = element.getAsJsonObject();
+                String ssid = row.has("ssid") ? row.get("ssid").getAsString().trim() : "";
+                String commandName = row.has("commandName") ? row.get("commandName").getAsString().trim() : "";
+                if (ssid.isEmpty() || ssid.length() > 128 || trusted == null || !trusted.contains(ssid)
+                        || commandName.isEmpty() || commandName.length() > 160)
+                    return error("wifi_command_mapping_not_trusted");
+                JsonArray phrases = row.has("phrases") && row.get("phrases").isJsonArray()
+                        ? row.getAsJsonArray("phrases") : new JsonArray();
+                if (phrases.size() > 100) return error("wifi_command_phrases_invalid");
+                JsonObject cleanRow = new JsonObject();
+                cleanRow.addProperty("id", row.has("id") ? row.get("id").getAsString() : java.util.UUID.randomUUID().toString());
+                cleanRow.addProperty("ssid", ssid);
+                cleanRow.addProperty("commandName", commandName);
+                JsonArray cleanPhrases = new JsonArray();
+                java.util.ArrayList<String> rowAliases = new java.util.ArrayList<>();
+                rowAliases.add(commandName);
+                for (JsonElement phrase : phrases) {
+                    if (!phrase.isJsonPrimitive()) return error("wifi_command_phrase_invalid");
+                    String value = phrase.getAsString().trim();
+                    if (value.isEmpty() || value.length() > 160) return error("wifi_command_phrase_invalid");
+                    rowAliases.add(value);
+                    cleanPhrases.add(value);
+                }
+                for (String alias : rowAliases) {
+                    String normalized = normalizeCommandAlias(alias);
+                    if (normalized.isEmpty() || !aliases.add(normalized))
+                        return error("wifi_command_phrase_conflict");
+                }
+                cleanRow.add("phrases", cleanPhrases);
+                clean.add(cleanRow);
+            }
+            String serialized = clean.toString();
+            boolean saved = PreferenceManager.getDefaultSharedPreferences(context.getApplicationContext()).edit()
+                    .putString(WIFI_COMMAND_NAMES_KEY, serialized).commit();
+            if (!saved) return error("wifi_command_names_write_failed");
+            JsonObject response = new JsonObject();
+            response.addProperty("ok", true);
+            response.add("mappings", clean);
+            response.addProperty("count", clean.size());
+            return response;
+        } catch (Exception e) {
+            Log.w(TAG, "Rejected Wi-Fi command-name update", e);
+            return error("wifi_command_names_json_invalid");
+        }
+    }
+
     /** Returns only SSIDs explicitly saved in RE:Vision → Доверенные сети. */
     private JsonObject trustedWifiNetworks() {
+        return trustedWifiNetworksLocal(this);
+    }
+
+    /** Read trusted SSIDs directly from the app's saved settings. */
+    public static JsonObject trustedWifiNetworksLocal(Context context) {
         java.util.Set<String> configured = PreferenceManager
-                .getDefaultSharedPreferences(getApplicationContext())
+                .getDefaultSharedPreferences(context.getApplicationContext())
                 .getStringSet("pref_trusted_ssids", java.util.Collections.emptySet());
         java.util.ArrayList<String> sorted = new java.util.ArrayList<>();
         if (configured != null) {
@@ -998,8 +1283,13 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             long deadline = System.currentTimeMillis() + 20_000L;
             while (System.currentTimeMillis() < deadline) {
                 JsonObject status = wifiStatus();
+                WifiInfo activeInfo = wifi.getConnectionInfo();
+                boolean networkIdMatches = activeInfo != null && activeInfo.getNetworkId() == match.networkId;
+                boolean ssidMatches = status.has("ssid") && target.equals(status.get("ssid").getAsString());
                 if (status.has("connected") && status.get("connected").getAsBoolean()
-                        && status.has("ssid") && target.equals(status.get("ssid").getAsString())) {
+                        && (ssidMatches || networkIdMatches)) {
+                    if (!status.has("ssid")) status.addProperty("ssid", target);
+                    status.addProperty("ssidResolvedFromSavedNetworkId", networkIdMatches && !ssidMatches);
                     status.addProperty("targetSsid", target);
                     status.addProperty("opened", false);
                     status.addProperty("alreadyConnected", false);
