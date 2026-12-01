@@ -114,6 +114,7 @@ jobs:
           script: |
             chmod +x ./gradlew
             ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.ymid.wakeonlan.ui.MainActivityTest#launches_showsDeviceList
+            ./gradlew --no-daemon :command-manager:assembleDebug
             adb install -r command-manager/build/outputs/apk/debug/command-manager-debug.apk
             adb shell monkey -p com.ymid.revision.commandmanager 1
 
