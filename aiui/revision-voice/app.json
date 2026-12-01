@@ -6,7 +6,8 @@
     "pages/device-action/index",
     "pages/settings/index",
     "pages/bridge-settings/index",
-    "pages/names/index"
+    "pages/names/index",
+    "pages/commands/index"
   ],
   "permissions": [
     "INTERNET"
