@@ -853,7 +853,17 @@ export default {
             const message = exactTrusted.length > 1
               ? 'Найдено несколько одинаковых имён Wi-Fi. Проверь список доверенных сетей RE:Vision.'
               : 'Сеть или голосовое имя не найдены среди доверенных сетей RE:Vision. Проверь раздел «Имена команд» или добавь сеть в доверенные.';
-            this.setData({ statusText: message, detailText: 'Подключение не выполнялось; случайная сеть не выбиралась.', resultText: message, busy: false });
+            const trustedNames = trusted.networks
+              .map(item => String(item && item.ssid || '').trim())
+              .filter(Boolean);
+            const diagnostic = [
+              'Подключение не выполнялось; случайная сеть не выбиралась.',
+              'Распознано: ' + (rawNetworkName || '[пусто]'),
+              'Искомый SSID: ' + (candidate || '[пусто]'),
+              'Привязка найдена: ' + (mapping.ssid ? 'да' : 'нет'),
+              'Доверенных SSID: ' + (trustedNames.length ? trustedNames.join(' | ') : '[список пуст]')
+            ].join('\\n');
+            this.setData({ statusText: message, detailText: diagnostic, resultText: message, busy: false });
             speakAndReturn(this, message);
             return;
           }
