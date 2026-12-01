@@ -367,10 +367,6 @@ public final class CommandManagerActivity extends AppCompatActivity {
                 JsonArray variants = new JsonArray();
                 java.util.HashSet<String> own = new java.util.HashSet<>();
                 own.add(normalize(alias));
-                for (String line : phrases.getText().toString().split("[\\r\\n,;]+")) {
-                    String phrase = line.trim();
-                    if (!phrase.isEmpty() && own.add(normalize(phrase))) variants.add(phrase);
-                }
                 java.util.ArrayList<String> aliasesToCheck = new java.util.ArrayList<>();
                 aliasesToCheck.add(alias);
                 for (String line : phrases.getText().toString().split("[\\r\\n,;]+")) {
