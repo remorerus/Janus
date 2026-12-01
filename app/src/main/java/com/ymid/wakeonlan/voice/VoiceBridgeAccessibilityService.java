@@ -1001,6 +1001,22 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         }
     }
 
+    private static boolean isSupportedRegistryAction(String actionId) {
+        if (actionId == null) return false;
+        switch (actionId.trim().toLowerCase(java.util.Locale.ROOT)) {
+            case "list": case "status": case "wake": case "shutdown":
+            case "wifi_enable": case "wifi_disable": case "wifi_toggle":
+            case "wifi": case "wifi_connect": case "wifi_status": case "wifi_list":
+            case "wifi_names": case "bridge_settings": case "show_widget":
+            case "windows_status": case "windows_lock": case "windows_launch":
+            case "windows_ssh_launch": case "windows_shutdown": case "windows_restart":
+            case "windows_cancel_shutdown": case "open_app":
+                return true;
+            default:
+                return false;
+        }
+    }
+
     private static String normalizeCommandAlias(String value) {
         if (value == null) return "";
         return java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFKC)
@@ -1028,6 +1044,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 String name = item.has("name") ? item.get("name").getAsString().trim() : "";
                 if (id.isEmpty() || id.length() > 80 || !ids.add(id)
                         || actionId.isEmpty() || actionId.length() > 100
+                        || !isSupportedRegistryAction(actionId)
                         || name.isEmpty() || name.length() > 160) {
                     return error("command_registry_item_invalid");
                 }
