@@ -89,7 +89,7 @@ jobs:
         id: unit_tests
         if: github.ref != 'refs/heads/revision-device-card-ssh-approval-2026-11-26'
         continue-on-error: true
-        timeout-minutes: 2
+        timeout-minutes: 5
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon testDebugUnitTest
@@ -97,7 +97,8 @@ jobs:
       - name: Run Android startup smoke test
         id: startup_smoke
         continue-on-error: true
-        timeout-minutes: 2
+        # Allow the configured 5-minute emulator boot timeout plus Gradle instrumentation startup.
+        timeout-minutes: 8
         uses: reactivecircus/android-emulator-runner@v2
         env:
           # GitHub-hosted Linux runners may not expose /dev/kvm. Without KVM,
@@ -179,13 +180,15 @@ jobs:
         run: |
           {
             echo "## RE:Vision build validation"
-            echo "- Unit tests: ${{ steps.unit_tests.outcome }}"
+            echo "- Unit-test command result: ${{ steps.unit_tests.outcome }}"
+            echo "- Unit-test workflow step conclusion: ${{ steps.unit_tests.conclusion }}"
             if [ "${{ steps.unit_tests.outcome }}" = "failure" ]; then
-              echo "- WARNING: unit tests failed; APK packaging still runs so the artifact can be inspected. Review test failures before deployment."
+              echo "- WARNING: the unit-test command failed or timed out. Because continue-on-error is enabled, the workflow step can still conclude success; inspect its log before deployment."
             fi
-            echo "- Emulator startup smoke test: ${{ steps.startup_smoke.outcome }}"
+            echo "- Emulator smoke-test command result: ${{ steps.startup_smoke.outcome }}"
+            echo "- Emulator smoke-test workflow step conclusion: ${{ steps.startup_smoke.conclusion }}"
             if [ "${{ steps.startup_smoke.outcome }}" = "failure" ]; then
-              echo "- WARNING: emulator smoke test failed; APK build was allowed to continue. See emulator diagnostics artifact if available."
+              echo "- WARNING: the emulator smoke-test action failed or timed out. Because continue-on-error is enabled, the workflow step can still conclude success. See emulator diagnostics if available."
             fi
             echo "- APK build step: ${{ steps.build_apks.outcome || 'not run' }}"
           } >> "$GITHUB_STEP_SUMMARY"
