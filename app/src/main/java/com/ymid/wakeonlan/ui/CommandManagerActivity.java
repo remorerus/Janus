@@ -212,8 +212,8 @@ public final class CommandManagerActivity extends AppCompatActivity {
                     renderCommands();
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> status.setText("Не удалось загрузить данные: " + safeMessage(e)
-                        + ". Проверь, что Voice Bridge включён и RE:Vision имеет доступность."));
+                runOnUiThread(() -> status.setText("Не удалось загрузить локальный каталог: " + safeMessage(e)
+                        + ". Данные не изменены."));
             }
         });
     }
