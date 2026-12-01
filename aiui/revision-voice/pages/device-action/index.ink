@@ -86,7 +86,8 @@ function readCommandRegistry() {
         if (!row || typeof row.id !== 'string' || typeof row.action !== 'string') return;
         const index = merged.findIndex(item => item.id === row.id);
         if (index < 0) merged.push(row);
-        else merged[index] = Object.assign({}, merged[index], row);
+        // wx storage is read first and is authoritative when both stores contain
+        // the same command ID; do not let a stale localStorage copy overwrite it.
       });
     } catch (e) { console.warn('[RE:Vision] invalid command registry copy', e); }
   });
@@ -101,6 +102,7 @@ function resolveCustomCommand(value) {
       .some(alias => normalize(alias) === wanted));
   if (matches.length > 1) return { error: 'ambiguous' };
   if (!matches.length) return { error: 'not_found' };
+  if (matches[0].enabled === false) return { error: 'disabled', row: matches[0] };
   return { row: matches[0] };
 }
 
@@ -117,7 +119,7 @@ function resolveWifiCommandNetwork(value) {
   if (exact.length > 1) return { ssid: '', error: 'ambiguous' };
 
   // Built-in names are exact aliases only. Do not let generic words select a network.
-  if (['студио', 'studio'].includes(wanted)) return { ssid: 'Studio', error: '' };
+  if (['студио', 'студия', 'studio'].includes(wanted)) return { ssid: 'STUDIO', error: '' };
   if (['локалнетворк', 'localnetwork', 'локалнетворк5g', 'localnetwork5g'].includes(wanted)) {
     return { ssid: 'Local_Network_5G', error: '' };
   }
@@ -443,16 +445,16 @@ function speakAndReturn(page, text) {
 function resolveDevice(devices, requested) {
   const wanted = normalize(requested);
   if (!wanted) return { error: 'device_name_required' };
-  const aliases = [];
-  aliases.push(wanted);
-  if (wanted.includes('студи') || wanted.includes('studio')) aliases.push('studio');
-  if (wanted.includes('одиссей') || wanted.includes('odyssey') || wanted.includes('арк') || wanted.includes('ark')) {
-    aliases.push('odysseyark', 'odyssey');
+  const aliases = [wanted];
+  // Device names are distinct from Wi-Fi SSIDs. Match only the canonical
+  // Windows computer name and explicitly supported spoken variants.
+  if (['студиялокал', 'студиолокал', 'studiolocal', 'studiolokal'].includes(wanted)) {
+    aliases.push('студиялокал', 'студиолокал', 'studiolocal', 'studiolokal');
   }
-  const matches = (devices || []).filter(item => {
-    const name = normalize(item.name);
-    return aliases.some(alias => name === alias || name.includes(alias) || alias.includes(name));
-  });
+  if (['одиссейарк', 'odysseyark', 'одиссей', 'odyssey'].includes(wanted)) {
+    aliases.push('одиссейарк', 'odysseyark', 'одиссей', 'odyssey');
+  }
+  const matches = (devices || []).filter(item => aliases.includes(normalize(item.name)));
   if (matches.length === 1) return { device: matches[0] };
   if (matches.length > 1) return { error: 'device_ambiguous', matches };
   return { error: 'device_not_found' };
@@ -547,6 +549,12 @@ export default {
       if (resolvedCommand.error === 'ambiguous') {
         const message = 'Эта фраза назначена нескольким командам. Исправь совпадения в редакторе команд.';
         this.setData({ statusText: message, detailText: 'Ничего не выполнено. Устрани повторяющиеся фразы в каталоге.', busy: false });
+        speakAndReturn(this, message);
+        return;
+      }
+      if (resolvedCommand.error === 'disabled') {
+        const message = 'Эта голосовая команда отключена в редакторе RE:Vision.';
+        this.setData({ statusText: message, detailText: 'Ничего не выполнено. Включи команду в редакторе, если хочешь её использовать.', busy: false });
         speakAndReturn(this, message);
         return;
       }
@@ -690,7 +698,7 @@ export default {
                   alternatives: parseCommandAlternatives(effectiveQuery && effectiveQuery.commandAlternatives)
                 }, 24000)
               : windowsAction === 'ssh_launch'
-                ? await request('/windows/ssh/execute', 'POST', token, { phrase: decodeQueryValue(effectiveQuery && effectiveQuery.commandPhrase || '').trim(), deviceName: requestedName || 'STUDIO' })
+                ? await request('/windows/ssh/execute', 'POST', token, { phrase: decodeQueryValue(effectiveQuery && effectiveQuery.commandPhrase || '').trim(), deviceName: requestedName || 'студия локал' })
                 : await request('/windows/command/' + windowsAction.replace(/_/g, '-'), 'POST', token, { deviceName: requestedName });
           if (!result || result.ok !== true) throw new Error(result && result.error ? result.error : 'Windows Agent вернул неожиданный ответ');
           let message;
