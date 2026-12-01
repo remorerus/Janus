@@ -24,13 +24,6 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.ymid.wakeonlan.voice.VoiceBridgeAccessibilityService;
 
-import java.io.BufferedReader;
-import java.io.InputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.InputStreamReader;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -41,7 +34,6 @@ import java.util.concurrent.Executors;
  * The same versioned JSON document is used by the Windows editor.
  */
 public final class CommandManagerActivity extends AppCompatActivity {
-    private static final String BRIDGE = "http://127.0.0.1:38761";
     private static final int REQUEST_EXPORT = 4101;
     private static final int REQUEST_IMPORT = 4102;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
@@ -200,20 +192,13 @@ public final class CommandManagerActivity extends AppCompatActivity {
         io.execute(() -> {
             try {
                 JsonObject doc = VoiceBridgeAccessibilityService.readCommandRegistryLocal(this);
-                String trustedText;
-                String visibleText;
-                try {
-                    trustedText = formatNetworks("Доверенные RE:Vision",
-                            request("GET", "/wifi/trusted", null));
-                } catch (Exception e) {
-                    trustedText = "Доверенные RE:Vision: список недоступен (" + safeMessage(e) + ")";
-                }
-                try {
-                    visibleText = formatNetworks("Видимые системные сети",
-                            request("GET", "/wifi/networks", null));
-                } catch (Exception e) {
-                    visibleText = "Видимые системные сети: сканирование недоступно (" + safeMessage(e) + ")";
-                }
+                if (!doc.has("ok") || !doc.get("ok").getAsBoolean())
+                    throw new IllegalStateException(doc.has("error") ? doc.get("error").getAsString()
+                            : "Не удалось прочитать локальный каталог");
+                String trustedText = formatNetworks("Доверенные RE:Vision",
+                        VoiceBridgeAccessibilityService.trustedWifiNetworksLocal(this));
+                String visibleText = formatNetworks("Видимые системные сети",
+                        VoiceBridgeAccessibilityService.wifiNetworksLocal(this));
                 runOnUiThread(() -> {
                     registry = doc;
                     registry.remove("ok");
@@ -234,6 +219,11 @@ public final class CommandManagerActivity extends AppCompatActivity {
     }
 
     private String formatNetworks(String label, JsonObject response) {
+        if (response != null && response.has("error")) {
+            String detail = response.has("message") ? response.get("message").getAsString()
+                    : response.get("error").getAsString();
+            return label + ": " + detail;
+        }
         JsonArray rows = response != null && response.has("networks")
                 && response.get("networks").isJsonArray() ? response.getAsJsonArray("networks") : new JsonArray();
         StringBuilder out = new StringBuilder(label).append(" (").append(rows.size()).append("): ");
@@ -244,7 +234,8 @@ public final class CommandManagerActivity extends AppCompatActivity {
                 out.append(item.getAsJsonObject().get("ssid").getAsString());
             }
         }
-        if (rows.size() == 0) out.append("нет данных");
+        if (rows.size() == 0) out.append(response != null && response.has("message")
+                ? response.get("message").getAsString() : "нет данных");
         return out.toString();
     }
 
@@ -461,38 +452,6 @@ public final class CommandManagerActivity extends AppCompatActivity {
                         + ". Изменения оставлены на экране; повтори сохранение после восстановления связи."));
             }
         });
-    }
-
-    private JsonObject request(String method, String path, @Nullable JsonObject body) throws Exception {
-        String token = VoiceBridgeAccessibilityService.getOrCreateAccessToken(this);
-        HttpURLConnection connection = (HttpURLConnection) new URL(BRIDGE + path).openConnection();
-        connection.setRequestMethod(method);
-        connection.setConnectTimeout(5000);
-        connection.setReadTimeout(8000);
-        connection.setRequestProperty("X-Revision-Token", token);
-        connection.setRequestProperty("Accept", "application/json");
-        if (body != null) {
-            connection.setDoOutput(true);
-            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-            byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
-            connection.setFixedLengthStreamingMode(bytes.length);
-            try (OutputStream out = connection.getOutputStream()) { out.write(bytes); }
-        }
-        int code = connection.getResponseCode();
-        InputStream stream = code >= 200 && code < 300 ? connection.getInputStream() : connection.getErrorStream();
-        StringBuilder response = new StringBuilder();
-        if (stream != null) {
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) response.append(line);
-            }
-        }
-        connection.disconnect();
-        JsonObject parsed = JsonParser.parseString(response.toString()).getAsJsonObject();
-        if (code < 200 || code >= 300 || (parsed.has("ok") && !parsed.get("ok").getAsBoolean())) {
-            throw new IllegalStateException(parsed.has("error") ? parsed.get("error").getAsString() : "HTTP " + code);
-        }
-        return parsed;
     }
 
     private EditText field(String hint, int inputType) {
