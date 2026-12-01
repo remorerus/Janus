@@ -38,9 +38,26 @@ function readRows() {
   if (!raw) { try { if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') raw = wx.getStorageSync(KEY) || ''; } catch (e) {} }
   try {
     const parsed = typeof raw === 'string' ? JSON.parse(raw || 'null') : raw;
-    if (Array.isArray(parsed)) return parsed;
+    if (Array.isArray(parsed)) return parsed.map(row => Object.assign({},row,{
+      phrasesLabel:(row.phrases||[]).join(', '),
+      enabledLabel:row.enabled===false?'отключена':'включена',
+      toggleLabel:row.enabled===false?'Включить':'Отключить'
+    }));
   } catch (e) {}
-  return DEFAULTS.map(row => Object.assign({enabled:true,deviceName:'',networkName:'',commandPhrase:''},row));
+  const rows=DEFAULTS.map(row => Object.assign({enabled:true,deviceName:'',networkName:'',commandPhrase:''},row));
+  let legacy='';
+  try { if (typeof localStorage !== 'undefined') legacy=localStorage.getItem('revision_wifi_command_names')||''; } catch(e) {}
+  if (!legacy) { try { if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') legacy=wx.getStorageSync('revision_wifi_command_names')||''; } catch(e) {} }
+  try {
+    const oldRows=typeof legacy==='string'?JSON.parse(legacy||'[]'):legacy;
+    if(Array.isArray(oldRows)) oldRows.forEach((old,index)=>{
+      if(!old||!old.ssid||!old.commandName)return;
+      rows.push({id:'legacy-wifi-'+index+'-'+String(old.ssid),name:String(old.commandName),action:'wifi_connect',
+        phrases:Array.isArray(old.phrases)?old.phrases:[],deviceName:'',networkName:String(old.ssid),commandPhrase:'',
+        enabled:true,custom:true});
+    });
+  } catch(e) {}
+  return rows.map(row=>Object.assign({},row,{phrasesLabel:(row.phrases||[]).join(', '),enabledLabel:'включена',toggleLabel:'Отключить'}));
 }
 function writeRows(rows) {
   const raw = JSON.stringify(rows);
@@ -60,7 +77,7 @@ export default {
   onLoad() {
     const rows=readRows();
     try { if (!localStorage.getItem(KEY) && typeof wx !== 'undefined') writeRows(rows); } catch(e) { try { writeRows(rows); } catch(ignored) {} }
-    this.setData({rows,statusText:'Команд в каталоге: '+rows.length+'.'});
+    this.setData({rows:rows.map(row=>Object.assign({},row,{phrasesLabel:(row.phrases||[]).join(', '),enabledLabel:row.enabled===false?'отключена':'включена',toggleLabel:row.enabled===false?'Включить':'Отключить'})),statusText:'Команд в каталоге: '+rows.length+'.'});
   },
   onNameInput(e){this.setData({name:e.detail.value||''});},
   onActionInput(e){this.setData({action:String(e.detail.value||'').trim().toLowerCase()});},
@@ -75,11 +92,11 @@ export default {
   toggleRow(e) {
     const id=String(e.currentTarget.dataset.id||'');
     const rows=this.data.rows.map(row=>row.id===id?Object.assign({},row,{enabled:row.enabled===false}):row);
-    try {writeRows(rows);this.setData({rows,statusText:'Состояние команды изменено.'});} catch(err){this.setData({statusText:String(err.message||err)});}
+    try {writeRows(rows);this.setData({rows:rows.map(row=>Object.assign({},row,{phrasesLabel:(row.phrases||[]).join(', '),enabledLabel:row.enabled===false?'отключена':'включена',toggleLabel:row.enabled===false?'Включить':'Отключить'})),statusText:'Состояние команды изменено.'});} catch(err){this.setData({statusText:String(err.message||err)});}
   },
   deleteRow(e) {
     const id=String(e.currentTarget.dataset.id||''); const rows=this.data.rows.filter(row=>row.id!==id);
-    try {writeRows(rows);this.setData({rows,statusText:'Команда удалена из локального каталога.'});if(this.data.editingId===id)this.clearForm();}catch(err){this.setData({statusText:String(err.message||err)});}
+    try {writeRows(rows);this.setData({rows:rows.map(row=>Object.assign({},row,{phrasesLabel:(row.phrases||[]).join(', '),enabledLabel:row.enabled===false?'отключена':'включена',toggleLabel:row.enabled===false?'Включить':'Отключить'})),statusText:'Команда удалена из локального каталога.'});if(this.data.editingId===id)this.clearForm();}catch(err){this.setData({statusText:String(err.message||err)});}
   },
   clearForm(){this.setData({editingId:'',name:'',action:'list',phrasesText:'',deviceName:'',networkName:'',commandPhrase:'',enabled:true,statusText:'Форма очищена.'});},
   saveRow() {
@@ -95,7 +112,7 @@ export default {
     if(conflict){this.setData({statusText:'Фраза уже используется командой «'+conflict.name+'». Устрани совпадение.'});return;}
     const row={id,name,action,phrases,deviceName:String(this.data.deviceName||'').trim(),networkName:String(this.data.networkName||'').trim(),commandPhrase:String(this.data.commandPhrase||'').trim(),enabled:this.data.enabled!==false,custom:!id.startsWith('builtin-')};
     rows.push(row);
-    try {writeRows(rows);this.setData({rows,editingId:'',name:'',action:'list',phrasesText:'',deviceName:'',networkName:'',commandPhrase:'',enabled:true,statusText:'Команда сохранена. Для новой фразы AIUI использует custom_command только если не распознал встроенное действие.'});} catch(err){this.setData({statusText:String(err.message||err)});}
+    try {writeRows(rows);this.setData({rows:rows.map(row=>Object.assign({},row,{phrasesLabel:(row.phrases||[]).join(', '),enabledLabel:row.enabled===false?'отключена':'включена',toggleLabel:row.enabled===false?'Включить':'Отключить'})),editingId:'',name:'',action:'list',phrasesText:'',deviceName:'',networkName:'',commandPhrase:'',enabled:true,statusText:'Команда сохранена. Общий маршрутизатор применяет точные пользовательские фразы прежде базового действия.'});} catch(err){this.setData({statusText:String(err.message||err)});}
   }
 };
 </script>
@@ -120,11 +137,11 @@ export default {
     <text class="section">Каталог команд</text>
     <view class="record" ink:for="{{rows}}" ink:key="id">
       <text class="recordTitle">{{item.name}}</text>
-      <text class="detail">{{item.action}} · {{item.enabled ? 'включена' : 'отключена'}}</text>
-      <text class="detail">Фразы: {{item.phrases.join(', ')}}</text>
+      <text class="detail">{{item.action}} · {{item.enabledLabel}}</text>
+      <text class="detail">Фразы: {{item.phrasesLabel}}</text>
       <view class="actions">
         <button data-id="{{item.id}}" bindtap="editRow">Изменить</button>
-        <button data-id="{{item.id}}" bindtap="toggleRow">{{item.enabled ? 'Отключить' : 'Включить'}}</button>
+        <button data-id="{{item.id}}" bindtap="toggleRow">{{item.toggleLabel}}</button>
         <button data-id="{{item.id}}" bindtap="deleteRow">Удалить</button>
       </view>
     </view>
