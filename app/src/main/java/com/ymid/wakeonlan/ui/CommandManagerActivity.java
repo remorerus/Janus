@@ -176,7 +176,10 @@ public final class CommandManagerActivity extends AppCompatActivity {
                             || !imported.has("commands") || !imported.get("commands").isJsonArray()) {
                         throw new IllegalArgumentException("Неподдерживаемая схема каталога");
                     }
-                    JsonObject saved = request("PUT", "/commands/registry", imported);
+                    JsonObject saved = VoiceBridgeAccessibilityService.writeCommandRegistryLocal(
+                            CommandManagerActivity.this, imported.toString());
+                    if (!saved.has("ok") || !saved.get("ok").getAsBoolean())
+                        throw new IllegalArgumentException(saved.has("error") ? saved.get("error").getAsString() : "Не удалось сохранить каталог");
                     runOnUiThread(() -> {
                         registry = saved;
                         registry.remove("ok");
@@ -196,7 +199,7 @@ public final class CommandManagerActivity extends AppCompatActivity {
         status.setText("Читаю каталог и SSID из RE:Vision…");
         io.execute(() -> {
             try {
-                JsonObject doc = request("GET", "/commands/registry", null);
+                JsonObject doc = VoiceBridgeAccessibilityService.readCommandRegistryLocal(this);
                 String trustedText;
                 String visibleText;
                 try {
@@ -442,7 +445,10 @@ public final class CommandManagerActivity extends AppCompatActivity {
         outgoing.remove("ok");
         io.execute(() -> {
             try {
-                JsonObject saved = request("PUT", "/commands/registry", outgoing);
+                JsonObject saved = VoiceBridgeAccessibilityService.writeCommandRegistryLocal(
+                        CommandManagerActivity.this, outgoing.toString());
+                if (!saved.has("ok") || !saved.get("ok").getAsBoolean())
+                    throw new IllegalArgumentException(saved.has("error") ? saved.get("error").getAsString() : "Не удалось сохранить каталог");
                 runOnUiThread(() -> {
                     registry = saved;
                     registry.remove("ok");
