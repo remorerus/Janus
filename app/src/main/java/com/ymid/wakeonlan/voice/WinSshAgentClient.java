@@ -30,7 +30,7 @@ public final class WinSshAgentClient {
     private WinSshAgentClient() {}
 
     public static JSONObject executePhrase(Context context, Device device, String phrase) throws Exception {
-        if (device == null) throw new IllegalArgumentException("STUDIO device is not configured.");
+        if (device == null) throw new IllegalArgumentException("Windows device is not configured.");
         if (phrase == null || phrase.trim().isEmpty()) throw new IllegalArgumentException("Voice phrase is empty.");
         String host = device.sshAddress == null || device.sshAddress.trim().isEmpty()
                 ? device.statusIp : device.sshAddress;
@@ -48,8 +48,7 @@ public final class WinSshAgentClient {
                         registry.get(agentId);
                 if (paired == null || !paired.enabled) continue;
                 String agentName = normalizeName(discovered.optString("name", ""));
-                boolean sameNamedPc = wanted.equals(agentName)
-                        || (wanted.contains("studio") && agentName.contains("studio"));
+                boolean sameNamedPc = !wanted.isEmpty() && wanted.equals(agentName);
                 if (sameNamedPc) {
                     String address = discovered.optString("address", "").trim();
                     if (!address.isEmpty()) hosts.add(address);
