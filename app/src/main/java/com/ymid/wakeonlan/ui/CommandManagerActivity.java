@@ -6,6 +6,7 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -209,15 +210,27 @@ public final class CommandManagerActivity extends AppCompatActivity {
         EditText name = field("Название команды", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         EditText action = field("Action ID (например, wifi_connect)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         EditText ssid = field("SSID (необязательно)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        EditText deviceName = field("Имя компьютера/устройства (необязательно)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         EditText phrases = field("Фразы и варианты произношения — каждая с новой строки",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         phrases.setMinLines(3);
-        form.addView(name); form.addView(action); form.addView(ssid); form.addView(phrases);
+        EditText params = field("Параметры действия в JSON (необязательно)", InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        params.setMinLines(2);
+        CheckBox enabled = new CheckBox(this);
+        enabled.setText("Команда включена");
+        enabled.setChecked(true);
+        form.addView(name); form.addView(action); form.addView(ssid); form.addView(deviceName);
+        form.addView(phrases); form.addView(params); form.addView(enabled);
 
         if (existing != null) {
             name.setText(value(existing, "name"));
             action.setText(value(existing, "actionId"));
             ssid.setText(value(existing, "ssid"));
+            deviceName.setText(value(existing, "deviceName"));
+            if (existing.has("params") && existing.get("params").isJsonObject())
+                params.setText(existing.getAsJsonObject("params").toString());
+            if (existing.has("enabled")) enabled.setChecked(existing.get("enabled").getAsBoolean());
             if (existing.has("phrases") && existing.get("phrases").isJsonArray()) {
                 StringBuilder p = new StringBuilder();
                 for (JsonElement phrase : existing.getAsJsonArray("phrases")) {
@@ -238,6 +251,17 @@ public final class CommandManagerActivity extends AppCompatActivity {
             String commandName = name.getText().toString().trim();
             String actionId = action.getText().toString().trim();
             String network = ssid.getText().toString().trim();
+            String targetDevice = deviceName.getText().toString().trim();
+            JsonObject actionParams;
+            try {
+                JsonElement parsedParams = JsonParser.parseString(params.getText().toString().trim().isEmpty()
+                        ? "{}" : params.getText().toString().trim());
+                if (!parsedParams.isJsonObject()) throw new IllegalArgumentException("Параметры должны быть JSON-объектом.");
+                actionParams = parsedParams.getAsJsonObject();
+            } catch (Exception invalidParams) {
+                status.setText("Проверь JSON параметров: " + safeMessage(invalidParams));
+                return;
+            }
             if (commandName.isEmpty() || actionId.isEmpty()) {
                 status.setText("Название и Action ID обязательны.");
                 return;
@@ -257,7 +281,9 @@ public final class CommandManagerActivity extends AppCompatActivity {
             item.addProperty("actionId", actionId);
             item.add("phrases", aliases);
             if (network.isEmpty()) item.remove("ssid"); else item.addProperty("ssid", network);
-            if (!item.has("enabled")) item.addProperty("enabled", true);
+            if (targetDevice.isEmpty()) item.remove("deviceName"); else item.addProperty("deviceName", targetDevice);
+            item.add("params", actionParams);
+            item.addProperty("enabled", enabled.isChecked());
             JsonArray rows = registry.has("commands") ? registry.getAsJsonArray("commands") : new JsonArray();
             JsonArray updated = new JsonArray();
             String editingId = item.get("id").getAsString();
