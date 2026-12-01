@@ -346,7 +346,7 @@ public final class CommandManagerActivity extends AppCompatActivity {
             if (existing.has("phrases") && existing.get("phrases").isJsonArray()) {
                 StringBuilder text = new StringBuilder();
                 for (JsonElement item : existing.getAsJsonArray("phrases")) {
-                    if (text.length() > 0) text.append("\\n");
+                    if (text.length() > 0) text.append("\n");
                     text.append(item.getAsString());
                 }
                 phrases.setText(text.toString());
@@ -367,7 +367,7 @@ public final class CommandManagerActivity extends AppCompatActivity {
                 JsonArray variants = new JsonArray();
                 java.util.HashSet<String> own = new java.util.HashSet<>();
                 own.add(normalize(alias));
-                for (String line : phrases.getText().toString().split("[\\\\r\\\\n,;]+")) {
+                for (String line : phrases.getText().toString().split("[\\r\\n,;]+")) {
                     String phrase = line.trim();
                     if (!phrase.isEmpty() && own.add(normalize(phrase))) variants.add(phrase);
                 }
