@@ -409,7 +409,8 @@ public final class CommandManagerActivity extends AppCompatActivity {
             registry.add("commands", updated);
             dialog.dismiss();
             saveRegistry();
-        }));
+            });
+        });
         dialog.show();
     }
 
