@@ -95,52 +95,7 @@ jobs:
           chmod +x ./gradlew
           ./gradlew --no-daemon testDebugUnitTest
 
-      - name: Run Android startup smoke test
-        id: startup_smoke
-        continue-on-error: true
-        # Allow the configured 5-minute emulator boot timeout plus Gradle instrumentation startup.
-        timeout-minutes: 8
-        uses: reactivecircus/android-emulator-runner@v2
-        env:
-          # GitHub-hosted Linux runners may not expose /dev/kvm. Without KVM,
-          # the emulator exits unless software CPU emulation is explicitly enabled.
-          ANDROID_I_WANT_MY_TCG: "yes"
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          emulator-boot-timeout: 300
-          script: |
-            chmod +x ./gradlew
-            ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.ymid.wakeonlan.ui.MainActivityTest#launches_showsDeviceList
-            ./gradlew --no-daemon :command-manager:assembleDebug
-            adb install -r command-manager/build/outputs/apk/debug/command-manager-debug.apk
-            adb shell monkey -p com.ymid.revision.commandmanager 1
-
-      # Diagnostics must never hold up APK production if the emulator is unhealthy.
-      - name: Capture emulator diagnostics on smoke-test failure
-        if: steps.startup_smoke.outcome == 'failure'
-        continue-on-error: true
-        timeout-minutes: 2
-        run: |
-          timeout 20s adb logcat -d -v time -t 5000 > emulator-logcat.txt 2>&1 || true
-          timeout 20s adb shell dumpsys activity activities > emulator-activities.txt 2>&1 || true
-          timeout 20s adb shell dumpsys activity services > emulator-services.txt 2>&1 || true
-
-      - name: Upload emulator diagnostics
-        if: steps.startup_smoke.outcome == 'failure'
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: RE-Vision-Emulator-Diagnostics
-          path: |
-            emulator-logcat.txt
-            emulator-activities.txt
-            emulator-services.txt
-          if-no-files-found: ignore
-          retention-days: 7
-
+      # Publish signed APKs before emulator smoke tests so emulator stalls cannot block delivery.
       - name: Build APKs
         id: build_apks
         if: always() && steps.unit_tests.outcome != 'cancelled'
@@ -187,6 +142,52 @@ jobs:
           path: command-manager/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Run Android startup smoke test
+        id: startup_smoke
+        continue-on-error: true
+        # Allow the configured 5-minute emulator boot timeout plus Gradle instrumentation startup.
+        timeout-minutes: 8
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # GitHub-hosted Linux runners may not expose /dev/kvm. Without KVM,
+          # the emulator exits unless software CPU emulation is explicitly enabled.
+          ANDROID_I_WANT_MY_TCG: "yes"
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 300
+          script: |
+            chmod +x ./gradlew
+            ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.ymid.wakeonlan.ui.MainActivityTest#launches_showsDeviceList
+            ./gradlew --no-daemon :command-manager:assembleDebug
+            adb install -r command-manager/build/outputs/apk/debug/command-manager-debug.apk
+            adb shell monkey -p com.ymid.revision.commandmanager 1
+
+      # Diagnostics must never hold up APK production if the emulator is unhealthy.
+      - name: Capture emulator diagnostics on smoke-test failure
+        if: steps.startup_smoke.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          timeout 20s adb logcat -d -v time -t 5000 > emulator-logcat.txt 2>&1 || true
+          timeout 20s adb shell dumpsys activity activities > emulator-activities.txt 2>&1 || true
+          timeout 20s adb shell dumpsys activity services > emulator-services.txt 2>&1 || true
+
+      - name: Upload emulator diagnostics
+        if: steps.startup_smoke.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: RE-Vision-Emulator-Diagnostics
+          path: |
+            emulator-logcat.txt
+            emulator-activities.txt
+            emulator-services.txt
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Report validation status
         if: always()
