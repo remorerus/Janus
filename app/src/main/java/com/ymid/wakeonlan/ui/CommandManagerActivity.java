@@ -1,0 +1,398 @@
+package com.ymid.wakeonlan.ui;
+
+import android.app.AlertDialog;
+import android.os.Bundle;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import androidx.annotation.Nullable;
+import androidx.appcompat.app.AppCompatActivity;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.ymid.wakeonlan.voice.VoiceBridgeAccessibilityService;
+
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Native command catalogue editor. It edits metadata only; it never executes commands.
+ * The same versioned JSON document is used by the Windows editor.
+ */
+public final class CommandManagerActivity extends AppCompatActivity {
+    private static final String BRIDGE = "http://127.0.0.1:38761";
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private LinearLayout list;
+    private TextView status;
+    private JsonObject registry = emptyRegistry();
+    private String trustedSsidSummary = "Доверенные SSID: загружаются…";
+    private String visibleSsidSummary = "Системные сети: загружаются…";
+
+    private static JsonObject emptyRegistry() {
+        JsonObject root = new JsonObject();
+        root.addProperty("schemaVersion", 1);
+        root.addProperty("revision", 0);
+        root.addProperty("updatedAt", 0);
+        root.add("commands", new JsonArray());
+        return root;
+    }
+
+    @Override protected void onCreate(@Nullable Bundle state) {
+        super.onCreate(state);
+        setTitle("Менеджер команд");
+        buildScreen();
+        refresh();
+    }
+
+    private void buildScreen() {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(16);
+        root.setPadding(pad, pad, pad, pad);
+        scroll.addView(root);
+
+        TextView heading = new TextView(this);
+        heading.setText("Команды RE:Vision");
+        heading.setTextSize(23);
+        heading.setTypeface(null, android.graphics.Typeface.BOLD);
+        root.addView(heading);
+
+        status = new TextView(this);
+        status.setText("Подключение к Voice Bridge…");
+        status.setTextSize(14);
+        status.setPadding(0, dp(8), 0, dp(8));
+        root.addView(status);
+
+        Button reload = new Button(this);
+        reload.setText("Обновить каталог и списки SSID");
+        reload.setOnClickListener(v -> refresh());
+        root.addView(reload);
+
+        Button add = new Button(this);
+        add.setText("Добавить команду");
+        add.setOnClickListener(v -> editCommand(null));
+        root.addView(add);
+
+        TextView ssids = new TextView(this);
+        ssids.setTextSize(12);
+        ssids.setPadding(0, dp(8), 0, dp(12));
+        ssids.setText(trustedSsidSummary + "\n" + visibleSsidSummary);
+        root.addView(ssids);
+        ssidView = ssids;
+
+        list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        root.addView(list);
+
+        setContentView(scroll);
+    }
+
+    private TextView ssidView;
+
+    private void refresh() {
+        status.setText("Читаю каталог и SSID из RE:Vision…");
+        io.execute(() -> {
+            try {
+                JsonObject doc = request("GET", "/commands/registry", null);
+                JsonObject trusted = request("GET", "/wifi/trusted", null);
+                JsonObject visible = request("GET", "/wifi/networks", null);
+                String trustedText = formatNetworks("Доверенные RE:Vision", trusted);
+                String visibleText = formatNetworks("Видимые системные сети", visible);
+                runOnUiThread(() -> {
+                    registry = doc;
+                    registry.remove("ok");
+                    trustedSsidSummary = trustedText;
+                    visibleSsidSummary = visibleText;
+                    ssidView.setText(trustedSsidSummary + "\n" + visibleSsidSummary);
+                    status.setText("Каталог загружен. Версия схемы: "
+                            + registry.get("schemaVersion").getAsInt()
+                            + ", записей: " + registry.getAsJsonArray("commands").size()
+                            + ", ревизия: " + registry.get("revision").getAsLong());
+                    renderCommands();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> status.setText("Не удалось загрузить данные: " + safeMessage(e)
+                        + ". Проверь, что Voice Bridge включён и RE:Vision имеет доступность."));
+            }
+        });
+    }
+
+    private String formatNetworks(String label, JsonObject response) {
+        JsonArray rows = response != null && response.has("networks")
+                && response.get("networks").isJsonArray() ? response.getAsJsonArray("networks") : new JsonArray();
+        StringBuilder out = new StringBuilder(label).append(" (").append(rows.size()).append("): ");
+        for (int i = 0; i < rows.size(); i++) {
+            JsonElement item = rows.get(i);
+            if (item.isJsonObject() && item.getAsJsonObject().has("ssid")) {
+                if (i > 0) out.append(", ");
+                out.append(item.getAsJsonObject().get("ssid").getAsString());
+            }
+        }
+        if (rows.size() == 0) out.append("нет данных");
+        return out.toString();
+    }
+
+    private void renderCommands() {
+        list.removeAllViews();
+        JsonArray commands = registry.has("commands") ? registry.getAsJsonArray("commands") : new JsonArray();
+        if (commands.size() == 0) {
+            TextView empty = new TextView(this);
+            empty.setText("Каталог пока пуст. Добавь первую запись или импортируй общий JSON-каталог.");
+            empty.setPadding(0, dp(18), 0, dp(18));
+            list.addView(empty);
+            return;
+        }
+        for (int i = 0; i < commands.size(); i++) {
+            JsonObject item = commands.get(i).getAsJsonObject();
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(12), dp(10), dp(12), dp(10));
+            card.setBackgroundResource(android.R.drawable.dialog_holo_light_frame);
+
+            TextView title = new TextView(this);
+            title.setText(item.has("name") ? item.get("name").getAsString() : "(без названия)");
+            title.setTextSize(18);
+            title.setTypeface(null, android.graphics.Typeface.BOLD);
+            card.addView(title);
+
+            TextView details = new TextView(this);
+            String action = item.has("actionId") ? item.get("actionId").getAsString() : "";
+            String phrases = item.has("phrases") ? item.getAsJsonArray("phrases").toString() : "[]";
+            String ssid = item.has("ssid") ? item.get("ssid").getAsString() : "";
+            details.setText("Действие: " + action + (ssid.isEmpty() ? "" : "\nSSID: " + ssid)
+                    + "\nФразы: " + phrases
+                    + "\nСостояние: " + (item.has("enabled") && !item.get("enabled").getAsBoolean()
+                    ? "выключена" : "включена"));
+            details.setTextSize(13);
+            card.addView(details);
+
+            LinearLayout buttons = new LinearLayout(this);
+            buttons.setOrientation(LinearLayout.HORIZONTAL);
+            Button edit = new Button(this);
+            edit.setText("Изменить");
+            edit.setOnClickListener(v -> editCommand(item.deepCopy()));
+            Button delete = new Button(this);
+            delete.setText("Удалить");
+            delete.setOnClickListener(v -> confirmDelete(item));
+            buttons.addView(edit, new LinearLayout.LayoutParams(0, -2, 1));
+            buttons.addView(delete, new LinearLayout.LayoutParams(0, -2, 1));
+            card.addView(buttons);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.bottomMargin = dp(10);
+            list.addView(card, lp);
+        }
+    }
+
+    private void editCommand(@Nullable JsonObject existing) {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(8);
+        form.setPadding(pad, pad, pad, pad);
+
+        EditText name = field("Название команды", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        EditText action = field("Action ID (например, wifi_connect)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        EditText ssid = field("SSID (необязательно)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        EditText phrases = field("Фразы и варианты произношения — каждая с новой строки",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        phrases.setMinLines(3);
+        form.addView(name); form.addView(action); form.addView(ssid); form.addView(phrases);
+
+        if (existing != null) {
+            name.setText(value(existing, "name"));
+            action.setText(value(existing, "actionId"));
+            ssid.setText(value(existing, "ssid"));
+            if (existing.has("phrases") && existing.get("phrases").isJsonArray()) {
+                StringBuilder p = new StringBuilder();
+                for (JsonElement phrase : existing.getAsJsonArray("phrases")) {
+                    if (p.length() > 0) p.append("\n");
+                    p.append(phrase.getAsString());
+                }
+                phrases.setText(p.toString());
+            }
+        }
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(existing == null ? "Новая команда" : "Редактирование команды")
+                .setView(form)
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Сохранить", null)
+                .create();
+        dialog.setOnShowListener(v -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+            String commandName = name.getText().toString().trim();
+            String actionId = action.getText().toString().trim();
+            String network = ssid.getText().toString().trim();
+            if (commandName.isEmpty() || actionId.isEmpty()) {
+                status.setText("Название и Action ID обязательны.");
+                return;
+            }
+            JsonArray aliases = new JsonArray();
+            java.util.HashSet<String> unique = new java.util.HashSet<>();
+            for (String phrase : phrases.getText().toString().split("[\\r\\n,;]+")) {
+                String trimmed = phrase.trim();
+                String key = normalize(trimmed);
+                if (!trimmed.isEmpty() && unique.add(key)) aliases.add(trimmed);
+            }
+            if (!validateNoConflicts(existing, commandName, aliases)) return;
+
+            JsonObject item = existing == null ? new JsonObject() : existing.deepCopy();
+            if (!item.has("id")) item.addProperty("id", java.util.UUID.randomUUID().toString());
+            item.addProperty("name", commandName);
+            item.addProperty("actionId", actionId);
+            item.add("phrases", aliases);
+            if (network.isEmpty()) item.remove("ssid"); else item.addProperty("ssid", network);
+            if (!item.has("enabled")) item.addProperty("enabled", true);
+            JsonArray rows = registry.has("commands") ? registry.getAsJsonArray("commands") : new JsonArray();
+            JsonArray updated = new JsonArray();
+            String editingId = item.get("id").getAsString();
+            for (JsonElement row : rows) {
+                if (!row.isJsonObject() || !editingId.equals(value(row.getAsJsonObject(), "id"))) updated.add(row.deepCopy());
+            }
+            updated.add(item);
+            registry.add("commands", updated);
+            dialog.dismiss();
+            saveRegistry();
+        }));
+        dialog.show();
+    }
+
+    private boolean validateNoConflicts(@Nullable JsonObject existing, String name, JsonArray phrases) {
+        java.util.HashSet<String> own = new java.util.HashSet<>();
+        own.add(normalize(name));
+        for (JsonElement phrase : phrases) own.add(normalize(phrase.getAsString()));
+        String currentId = existing == null ? "" : value(existing, "id");
+        JsonArray rows = registry.getAsJsonArray("commands");
+        for (JsonElement element : rows) {
+            if (!element.isJsonObject()) continue;
+            JsonObject row = element.getAsJsonObject();
+            if (currentId.equals(value(row, "id"))) continue;
+            java.util.ArrayList<String> candidates = new java.util.ArrayList<>();
+            candidates.add(value(row, "name"));
+            if (row.has("phrases") && row.get("phrases").isJsonArray()) {
+                for (JsonElement phrase : row.getAsJsonArray("phrases")) candidates.add(phrase.getAsString());
+            }
+            for (String candidate : candidates) if (own.contains(normalize(candidate))) {
+                status.setText("Конфликт фраз с командой «" + value(row, "name") + "». Измени фразу, чтобы избежать неоднозначности.");
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void confirmDelete(JsonObject item) {
+        new AlertDialog.Builder(this)
+                .setTitle("Удалить команду?")
+                .setMessage("Будет удалена только запись «" + value(item, "name") + "». Устройство и Wi-Fi сеть не затрагиваются.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Удалить", (d, w) -> {
+                    JsonArray updated = new JsonArray();
+                    for (JsonElement row : registry.getAsJsonArray("commands")) {
+                        if (!row.isJsonObject() || !value(row.getAsJsonObject(), "id").equals(value(item, "id")))
+                            updated.add(row.deepCopy());
+                    }
+                    registry.add("commands", updated);
+                    saveRegistry();
+                }).show();
+    }
+
+    private void saveRegistry() {
+        status.setText("Сохраняю каталог…");
+        JsonObject outgoing = registry.deepCopy();
+        outgoing.remove("ok");
+        io.execute(() -> {
+            try {
+                JsonObject saved = request("PUT", "/commands/registry", outgoing);
+                runOnUiThread(() -> {
+                    registry = saved;
+                    registry.remove("ok");
+                    status.setText("Сохранено. Записей: " + registry.getAsJsonArray("commands").size()
+                            + ", ревизия: " + registry.get("revision").getAsLong());
+                    renderCommands();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> status.setText("Ошибка сохранения: " + safeMessage(e)
+                        + ". Изменения оставлены на экране; повтори сохранение после восстановления связи."));
+            }
+        });
+    }
+
+    private JsonObject request(String method, String path, @Nullable JsonObject body) throws Exception {
+        String token = VoiceBridgeAccessibilityService.getOrCreateAccessToken(this);
+        HttpURLConnection connection = (HttpURLConnection) new URL(BRIDGE + path).openConnection();
+        connection.setRequestMethod(method);
+        connection.setConnectTimeout(5000);
+        connection.setReadTimeout(8000);
+        connection.setRequestProperty("X-Revision-Token", token);
+        connection.setRequestProperty("Accept", "application/json");
+        if (body != null) {
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
+            connection.setFixedLengthStreamingMode(bytes.length);
+            try (OutputStream out = connection.getOutputStream()) { out.write(bytes); }
+        }
+        int code = connection.getResponseCode();
+        InputStream stream = code >= 200 && code < 300 ? connection.getInputStream() : connection.getErrorStream();
+        StringBuilder response = new StringBuilder();
+        if (stream != null) {
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) response.append(line);
+            }
+        }
+        connection.disconnect();
+        JsonObject parsed = JsonParser.parseString(response.toString()).getAsJsonObject();
+        if (code < 200 || code >= 300 || (parsed.has("ok") && !parsed.get("ok").getAsBoolean())) {
+            throw new IllegalStateException(parsed.has("error") ? parsed.get("error").getAsString() : "HTTP " + code);
+        }
+        return parsed;
+    }
+
+    private EditText field(String hint, int inputType) {
+        EditText edit = new EditText(this);
+        edit.setHint(hint);
+        edit.setInputType(inputType);
+        edit.setSingleLine(false);
+        edit.setTextSize(16);
+        return edit;
+    }
+
+    private static String normalize(String value) {
+        return value == null ? "" : value.trim().replace('ё', 'е').toLowerCase(Locale.ROOT)
+                .replaceAll("[^\\p{L}\\p{N}]", "");
+    }
+
+    private static String value(JsonObject object, String key) {
+        return object != null && object.has(key) && !object.get(key).isJsonNull()
+                ? object.get(key).getAsString() : "";
+    }
+
+    private static String safeMessage(Exception e) {
+        return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+    }
+
+    private int dp(int value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    @Override protected void onDestroy() {
+        io.shutdownNow();
+        super.onDestroy();
+    }
+}
