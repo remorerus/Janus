@@ -371,15 +371,37 @@ public final class CommandManagerActivity extends AppCompatActivity {
                     String phrase = line.trim();
                     if (!phrase.isEmpty() && own.add(normalize(phrase))) variants.add(phrase);
                 }
+                java.util.ArrayList<String> aliasesToCheck = new java.util.ArrayList<>();
+                aliasesToCheck.add(alias);
+                for (String line : phrases.getText().toString().split("[\\r\\n,;]+")) {
+                    String phrase = line.trim();
+                    if (phrase.isEmpty()) continue;
+                    if (!own.add(normalize(phrase))) {
+                        status.setText("Фраза «" + phrase + "» повторяется внутри привязки для сети «"
+                                + String.valueOf(ssid.getSelectedItem()) + "». Удали повтор.");
+                        return;
+                    }
+                    variants.add(phrase);
+                    aliasesToCheck.add(phrase);
+                }
                 for (JsonElement item : updated) {
                     JsonObject row = item.getAsJsonObject();
-                    if (own.contains(normalize(value(row, "commandName")))) {
-                        status.setText("Это имя уже привязано к сети «" + value(row, "ssid") + "»."); return;
-                    }
-                    if (row.has("phrases")) for (JsonElement phrase : row.getAsJsonArray("phrases"))
-                        if (own.contains(normalize(phrase.getAsString()))) {
-                            status.setText("Вариант произношения уже используется другой сетью."); return;
+                    java.util.ArrayList<String> existingAliases = new java.util.ArrayList<>();
+                    existingAliases.add(value(row, "commandName"));
+                    if (row.has("phrases") && row.get("phrases").isJsonArray())
+                        for (JsonElement phrase : row.getAsJsonArray("phrases"))
+                            existingAliases.add(phrase.getAsString());
+                    for (String candidate : existingAliases) {
+                        for (String proposed : aliasesToCheck) {
+                            if (!normalize(proposed).isEmpty()
+                                    && normalize(proposed).equals(normalize(candidate))) {
+                                status.setText("Фраза «" + proposed + "» для сети «"
+                                        + String.valueOf(ssid.getSelectedItem()) + "» уже используется для сети «"
+                                        + value(row, "ssid") + "» (совпадающий вариант: «" + candidate + "»).");
+                                return;
+                            }
                         }
+                    }
                 }
                 JsonObject next = new JsonObject();
                 next.addProperty("id", existing == null ? java.util.UUID.randomUUID().toString() : editId);
@@ -413,7 +435,7 @@ public final class CommandManagerActivity extends AppCompatActivity {
                 JsonObject payload = new JsonObject(); payload.add("mappings", updated);
                 JsonObject saved = RegistryClient.writeWifiCommandNamesLocal(CommandManagerActivity.this, payload.toString());
                 if (!saved.has("ok") || !saved.get("ok").getAsBoolean())
-                    throw new IllegalArgumentException(saved.has("error") ? saved.get("error").getAsString() : "Не удалось сохранить привязки");
+                    throw new IllegalArgumentException(formatWifiNamesError(saved));
                 runOnUiThread(() -> {
                     wifiMappings = saved.has("mappings") ? saved.getAsJsonArray("mappings") : updated;
                     status.setText("Имена Wi-Fi сохранены. Голосовой агент использует этот же список.");
@@ -439,7 +461,7 @@ public final class CommandManagerActivity extends AppCompatActivity {
             JsonObject item = commands.get(i).getAsJsonObject();
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
-            card.setPadding(dp(12), dp(10), dp(12), dp(10));
+            card.setPadding(dp(8), dp(6), dp(8), dp(6));
             GradientDrawable cardBackground = new GradientDrawable();
             cardBackground.setColor(0xFF111111);
             cardBackground.setCornerRadius(dp(10));
@@ -449,7 +471,7 @@ public final class CommandManagerActivity extends AppCompatActivity {
             TextView title = new TextView(this);
             title.setText(item.has("name") ? item.get("name").getAsString() : "(без названия)");
             title.setTextColor(Color.WHITE);
-            title.setTextSize(18);
+            title.setTextSize(16);
             title.setTypeface(null, android.graphics.Typeface.BOLD);
             card.addView(title);
 
@@ -462,24 +484,24 @@ public final class CommandManagerActivity extends AppCompatActivity {
                     + "\nСостояние: " + (item.has("enabled") && !item.get("enabled").getAsBoolean()
                     ? "выключена" : "включена"));
             details.setTextColor(0xFFE0E0E0);
-            details.setTextSize(13);
+            details.setTextSize(12);
             card.addView(details);
 
             LinearLayout buttons = new LinearLayout(this);
             buttons.setOrientation(LinearLayout.HORIZONTAL);
             Button edit = new Button(this);
-            styleButton(edit);
+            styleCompactCommandButton(edit);
             edit.setText("Изменить");
             edit.setOnClickListener(v -> editCommand(item.deepCopy()));
             Button delete = new Button(this);
-            styleButton(delete);
+            styleCompactCommandButton(delete);
             delete.setText("Удалить");
             delete.setOnClickListener(v -> confirmDelete(item));
-            buttons.addView(edit, new LinearLayout.LayoutParams(0, -2, 1));
-            buttons.addView(delete, new LinearLayout.LayoutParams(0, -2, 1));
+            buttons.addView(edit, new LinearLayout.LayoutParams(0, dp(34), 1));
+            buttons.addView(delete, new LinearLayout.LayoutParams(0, dp(34), 1));
             card.addView(buttons);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.bottomMargin = dp(10);
+            lp.bottomMargin = dp(6);
             list.addView(card, lp);
         }
     }
@@ -666,6 +688,40 @@ public final class CommandManagerActivity extends AppCompatActivity {
     private void styleButton(Button button) {
         button.setTextColor(Color.WHITE);
         button.setBackgroundTintList(ColorStateList.valueOf(0xFF242424));
+    }
+
+    private void styleCompactCommandButton(Button button) {
+        styleButton(button);
+        button.setTextSize(12);
+        button.setAllCaps(false);
+        button.setMinHeight(dp(34));
+        button.setMinimumHeight(dp(34));
+        button.setPadding(dp(4), 0, dp(4), 0);
+    }
+
+    private String formatWifiNamesError(JsonObject response) {
+        if (response == null) return "RE:Vision не вернул подробности ошибки.";
+        String message = value(response, "message");
+        if (!message.isEmpty()) return message;
+
+        String code = value(response, "error");
+        if ("wifi_command_phrase_conflict".equals(code)) {
+            String phrase = value(response, "conflictingPhrase");
+            String currentSsid = value(response, "currentSsid");
+            String existingSsid = value(response, "existingSsid");
+            String existingPhrase = value(response, "existingPhrase");
+            if (!phrase.isEmpty() && !existingSsid.isEmpty()) {
+                return "Фраза «" + phrase + "» для сети «" + currentSsid
+                        + "» уже используется для сети «" + existingSsid + "»"
+                        + (existingPhrase.isEmpty() ? "." : " (совпавший вариант: «" + existingPhrase + "»).");
+            }
+            return "Одна из фраз уже используется в другой Wi-Fi привязке. Проверь основные имена и варианты произношения.";
+        }
+        if ("wifi_command_phrase_invalid".equals(code))
+            return "Одна из фраз не содержит букв или цифр. Укажи произносимое имя или вариант.";
+        if ("wifi_command_names_write_failed".equals(code))
+            return "RE:Vision не смог записать список имён Wi-Fi. Повтори попытку.";
+        return code.isEmpty() ? "Не удалось сохранить привязки." : "Код ошибки: " + code;
     }
 
     private void styleDialog(AlertDialog dialog) {
