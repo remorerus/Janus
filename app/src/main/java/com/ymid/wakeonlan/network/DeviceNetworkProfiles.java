@@ -3,8 +3,9 @@ package com.ymid.wakeonlan.network;
 import com.ymid.wakeonlan.persistence.models.Device;
 import android.net.LinkProperties;
 import android.net.RouteInfo;
-import org.json.JSONArray;
-import org.json.JSONObject;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 
 import java.net.InetAddress;
 import java.util.ArrayList;
@@ -31,12 +32,14 @@ public final class DeviceNetworkProfiles {
         add(values, hasText(device.statusIp) ? device.statusIp : device.broadcastAddress);
         if (device.networkProfilesJson != null) {
             try {
-                JSONArray profiles = new JSONArray(device.networkProfilesJson);
-                for (int i = 0; i < profiles.length(); i++) {
-                    JSONObject profile = profiles.optJSONObject(i);
-                    if (profile == null) continue;
-                    String status = profile.optString("statusIp", "");
-                    String broadcast = profile.optString("broadcastAddress", "");
+                JsonArray profiles = com.google.gson.JsonParser.parseString(device.networkProfilesJson).getAsJsonArray();
+                for (JsonElement element : profiles) {
+                    if (!element.isJsonObject()) continue;
+                    JsonObject profile = element.getAsJsonObject();
+                    String status = profile.has("statusIp") && !profile.get("statusIp").isJsonNull()
+                            ? profile.get("statusIp").getAsString() : "";
+                    String broadcast = profile.has("broadcastAddress") && !profile.get("broadcastAddress").isJsonNull()
+                            ? profile.get("broadcastAddress").getAsString() : "";
                     add(values, hasText(status) ? status : broadcast);
                 }
             } catch (Exception ignored) {

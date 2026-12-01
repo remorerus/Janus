@@ -41,12 +41,12 @@ const BRIDGE = 'http://127.0.0.1:38761';
 const WIFI_COMMANDS_KEY = 'revision_wifi_command_names';
 
 function resolveWifiCommandNetwork(value, configuredMappings) {
-  const wanted = normalize(value);
+  const wanted = normalizeWifiAlias(value);
   if (!wanted) return { ssid: '', error: '' };
   const rows = (Array.isArray(configuredMappings) ? configuredMappings : []).map(row => ({
     ssid: String(row.ssid || '').trim(),
     aliases: [row.commandName].concat(Array.isArray(row.phrases) ? row.phrases : [])
-      .map(item => normalize(item)).filter(Boolean)
+      .map(item => normalizeWifiAlias(item)).filter(Boolean)
   })).filter(row => row.ssid && row.aliases.length);
 
   // Prefer an explicitly configured full phrase. Only if it is absent, remove
@@ -55,7 +55,7 @@ function resolveWifiCommandNetwork(value, configuredMappings) {
   if (exact.length === 1) return { ssid: exact[0].ssid, error: '' };
   if (exact.length > 1) return { ssid: '', error: 'ambiguous' };
 
-  const target = normalizeWifiCommandTarget(value);
+  const target = normalizeWifiAlias(normalizeWifiCommandTarget(value));
   if (target && target !== wanted) {
     const shortened = rows.filter(row => row.aliases.includes(target));
     if (shortened.length === 1) return { ssid: shortened[0].ssid, error: '' };
@@ -74,6 +74,14 @@ function resolveWifiCommandNetwork(value, configuredMappings) {
     return { ssid: 'Local_Network_5G', error: '' };
   }
   return { ssid: '', error: '' };
+}
+
+function normalizeWifiAlias(value) {
+  let normalized = normalize(value);
+  // Handle common Russian case endings in spoken requests without fuzzy matching.
+  if (normalized.endsWith('ии')) normalized = normalized.slice(0, -1) + 'я';
+  else if (normalized.endsWith('ию')) normalized = normalized.slice(0, -1) + 'я';
+  return normalized;
 }
 
 function normalizeWifiCommandTarget(value) {
