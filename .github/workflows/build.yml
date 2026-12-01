@@ -23,6 +23,7 @@ on:
       - revision-fix-active-ip-agent-status-2026-11-27
       - revision-active-ip-agent-status-apk-2026-11-27
       - revision-ssh-preserved-named-focus-2026-11-28
+      - fix-studio-local-device-ssid-STUDIO-2026-12-01
     paths:
       - "app/**"
       - "*.gradle"
