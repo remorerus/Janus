@@ -36,7 +36,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: revision-apk-${{ github.ref }}
+  group: revision-apk-${{ github.ref == 'refs/heads/revision-command-manager-android-2026-12-01' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
