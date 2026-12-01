@@ -32,6 +32,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.text.Normalizer;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -737,7 +738,8 @@ public final class CommandManagerActivity extends AppCompatActivity {
     }
 
     private static String normalize(String value) {
-        return value == null ? "" : value.trim().replace('ё', 'е').toLowerCase(Locale.ROOT)
+        return value == null ? "" : Normalizer.normalize(value.trim(), Normalizer.Form.NFKC)
+                .toLowerCase(Locale.ROOT).replace('ё', 'е')
                 .replaceAll("[^\\p{L}\\p{N}]", "");
     }
 
