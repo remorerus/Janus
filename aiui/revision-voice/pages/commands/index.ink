@@ -7,6 +7,8 @@
 
 <script setup>
 const KEY = 'revision_command_registry';
+const BRIDGE = 'http://127.0.0.1:38761';
+const TOKEN_KEY = 'revision_bridge_token';
 const ACTIONS = ["list","status","wake","shutdown","wifi_enable","wifi_disable","wifi","wifi_connect","wifi_status","wifi_list","wifi_names","bridge_settings","show_widget","windows_status","windows_lock","windows_launch","windows_ssh_launch","windows_shutdown","windows_restart","windows_cancel_shutdown","open_app"];
 const DEFAULTS = [
   {id:'builtin-list',name:'Список устройств',action:'list',phrases:['покажи устройства','список устройств','какие устройства сохранены']},
@@ -66,6 +68,34 @@ function writeRows(rows) {
   try { if (typeof localStorage !== 'undefined') { localStorage.setItem(KEY,raw); saved = saved || localStorage.getItem(KEY) === raw; } } catch (e) {}
   if (!saved) throw new Error('AIUI не подтвердил сохранение каталога.');
 }
+function validToken(value) {
+  const token=String(value==null?'':value).trim();
+  return /^\\d{4}$/.test(token)?token:'';
+}
+function readToken() {
+  let token='';
+  try { if(typeof localStorage!=='undefined') token=validToken(localStorage.getItem(TOKEN_KEY)); } catch(e) {}
+  if(!token) { try { if(typeof wx!=='undefined' && typeof wx.getStorageSync==='function') token=validToken(wx.getStorageSync(TOKEN_KEY)); } catch(e) {} }
+  return token;
+}
+function requestTrustedNetworks(token) {
+  return new Promise((resolve,reject)=>{
+    if(typeof wx==='undefined' || typeof wx.request!=='function') { reject(new Error('wx.request недоступен')); return; }
+    wx.request({
+      url:BRIDGE+'/wifi/trusted', method:'GET',
+      header:{'content-type':'application/json','X-Revision-Token':token},
+      dataType:'json', timeout:12000,
+      success(result) {
+        let body=result&&result.data;
+        if(typeof body==='string') { try { body=JSON.parse(body); } catch(e) {} }
+        const status=Number(result&&result.statusCode||0);
+        if(status>=200 && status<300 && body && body.ok===true) resolve(body);
+        else reject(new Error(body&&(body.message||body.error)||'HTTP '+status));
+      },
+      fail(error) { reject(new Error(error&&error.errMsg?error.errMsg:'Не удалось обратиться к RE:Vision')); }
+    });
+  });
+}
 function norm(value) { return String(value || '').toLowerCase().replace(/ё/g,'е').replace(/[^a-zа-я0-9]/g,''); }
 function parsePhrases(value) {
   const seen = new Set(); const out = [];
@@ -73,15 +103,37 @@ function parsePhrases(value) {
   return out;
 }
 export default {
-  data: { rows:[], editingId:'', name:'', action:'list', phrasesText:'', deviceName:'', networkName:'', commandPhrase:'', enabled:true, statusText:'Каталог команд загружается…' },
+  data: { rows:[], trustedNetworks:[], networkStatusText:'Доверенные сети ещё не загружены.', inputFocusText:'Нажми на поле ввода, чтобы открыть клавиатуру Rokid.', editingId:'', name:'', action:'list', phrasesText:'', deviceName:'', networkName:'', commandPhrase:'', enabled:true, statusText:'Каталог команд загружается…' },
   onLoad() {
     const rows=readRows();
+    this.loadTrustedNetworks();
     let hasRegistry=false;
     try { if (typeof localStorage !== 'undefined') hasRegistry=!!localStorage.getItem(KEY); } catch(e) {}
     if (!hasRegistry) { try { if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') hasRegistry=!!wx.getStorageSync(KEY); } catch(e) {} }
     if (!hasRegistry) { try { writeRows(rows); } catch(e) { console.warn('[RE:Vision] cannot initialize command registry',e); } }
     this.setData({rows:rows.map(row=>Object.assign({},row,{phrasesLabel:(row.phrases||[]).join(', '),enabledLabel:row.enabled===false?'отключена':'включена',toggleLabel:row.enabled===false?'Включить':'Отключить'})),statusText:'Команд в каталоге: '+rows.length+'.'});
   },
+  async loadTrustedNetworks() {
+    const token=readToken();
+    if(!token) { this.setData({networkStatusText:'Сначала сохрани PIN Voice Bridge в настройках агента.'}); return; }
+    this.setData({networkStatusText:'Читаю RE:Vision → Доверенные сети…'});
+    try {
+      const result=await requestTrustedNetworks(token);
+      const networks=(Array.isArray(result.networks)?result.networks:[])
+        .map(item=>({ssid:String(item&&item.ssid||'').trim()})).filter(item=>item.ssid);
+      this.setData({trustedNetworks:networks,networkStatusText:networks.length
+        ?'Получено доверенных SSID: '+networks.length+'. Выбери сеть или введи имя вручную.'
+        :'В RE:Vision нет сохранённых доверенных сетей.'});
+    } catch(error) {
+      this.setData({networkStatusText:'Не удалось получить SSID из RE:Vision: '+String(error.message||error)});
+    }
+  },
+  selectNetwork(e) {
+    const ssid=String(e&&e.currentTarget&&e.currentTarget.dataset?e.currentTarget.dataset.ssid||'':'').trim();
+    if(ssid) this.setData({networkName:ssid,networkStatusText:'Выбран SSID из RE:Vision: '+ssid});
+  },
+  onInputFocus(){this.setData({inputFocusText:'Поле получило фокус AIUI. Системная клавиатура должна открыться со стороны Rokid.'});},
+  onInputBlur(){this.setData({inputFocusText:'Поле ввода потеряло фокус.'});},
   onNameInput(e){this.setData({name:e.detail.value||''});},
   onActionInput(e){this.setData({action:String(e.detail.value||'').trim().toLowerCase()});},
   onPhrasesInput(e){this.setData({phrasesText:e.detail.value||''});},
@@ -125,16 +177,22 @@ export default {
     <text class="heading">Универсальный редактор команд</text>
     <text class="detail">Редактируй фразы и параметры. Новые записи связываются с поддерживаемыми действиями RE:Vision; новый тип действия требует отдельной реализации в коде.</text>
     <text class="section">Название команды</text>
-    <input value="{{name}}" bindinput="onNameInput" placeholder="Например: Музыка — пауза" />
+    <input value="{{name}}" bindinput="onNameInput" bindfocus="onInputFocus" bindblur="onInputBlur" placeholder="Например: Музыка — пауза" />
     <text class="section">Action ID</text>
-    <input value="{{action}}" bindinput="onActionInput" placeholder="Например: windows_launch" />
+    <input value="{{action}}" bindinput="onActionInput" bindfocus="onInputFocus" bindblur="onInputBlur" placeholder="Например: windows_launch" />
     <text class="hint">Поддерживаемые действия: list, status, wake, shutdown, wifi_enable, wifi_disable, wifi, wifi_connect, wifi_status, wifi_list, wifi_names, bridge_settings, show_widget, windows_status, windows_lock, windows_launch, windows_ssh_launch, windows_shutdown, windows_restart, windows_cancel_shutdown, open_app</text>
+    <text class="hint">{{inputFocusText}}</text>
     <text class="section">Голосовые фразы (каждая с новой строки)</text>
-    <textarea value="{{phrasesText}}" bindinput="onPhrasesInput" placeholder="Пауза музыки&#10;Останови AIMP" />
+    <textarea value="{{phrasesText}}" bindinput="onPhrasesInput" bindfocus="onInputFocus" bindblur="onInputBlur" placeholder="Пауза музыки&#10;Останови AIMP" />
     <text class="section">Параметры (если нужны)</text>
-    <input value="{{deviceName}}" bindinput="onDeviceInput" placeholder="Точное имя устройства, например Студио локал" />
-    <input value="{{networkName}}" bindinput="onNetworkInput" placeholder="SSID / имя Wi-Fi" />
-    <input value="{{commandPhrase}}" bindinput="onCommandInput" placeholder="Команда для Windows Agent" />
+    <input value="{{deviceName}}" bindinput="onDeviceInput" bindfocus="onInputFocus" bindblur="onInputBlur" placeholder="Точное имя устройства, например Студио локал" />
+    <text class="hint">SSID из RE:Vision → Доверенные сети</text>
+    <button bindtap="loadTrustedNetworks">Обновить список SSID</button>
+    <text class="hint">{{networkStatusText}}</text>
+    <button ink:for="{{trustedNetworks}}" ink:key="ssid" data-ssid="{{item.ssid}}" bindtap="selectNetwork">{{item.ssid}}</button>
+    <input value="{{networkName}}" bindinput="onNetworkInput" bindfocus="onInputFocus" bindblur="onInputBlur" placeholder="SSID / имя Wi-Fi" />
+    <input value="{{commandPhrase}}" bindinput="onCommandInput" bindfocus="onInputFocus" bindblur="onInputBlur" placeholder="Команда для Windows Agent" />
+    <text class="hint">{{inputFocusText}}</text>
     <button bindtap="saveRow">Сохранить команду</button>
     <button bindtap="clearForm">Новая команда / очистить</button>
     <text class="section">Каталог команд</text>
