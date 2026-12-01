@@ -40,6 +40,18 @@ const BRIDGE = 'http://127.0.0.1:38761';
 
 const WIFI_COMMANDS_KEY = 'revision_wifi_command_names';
 
+function readLegacyWifiCommandMappings() {
+  let raw = '';
+  try { if (typeof localStorage !== 'undefined') raw = localStorage.getItem(WIFI_COMMANDS_KEY) || ''; } catch (e) {}
+  if (!raw) {
+    try { if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') raw = wx.getStorageSync(WIFI_COMMANDS_KEY) || ''; } catch (e) {}
+  }
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw || '[]') : raw;
+    return Array.isArray(parsed) ? parsed.filter(item => item && typeof item.ssid === 'string') : [];
+  } catch (e) { return []; }
+}
+
 function resolveWifiCommandNetwork(value, configuredMappings) {
   const wanted = normalizeWifiAlias(value);
   if (!wanted) return { ssid: '', error: '' };
@@ -826,9 +838,17 @@ export default {
         let openedPickerForChoice = false;
 
         if (action === 'wifi_connect' && rawNetworkName) {
-          const mappingResponse = await request('/wifi/command-names', 'GET', token);
+          let mappingResponse = await request('/wifi/command-names', 'GET', token);
           if (!mappingResponse || mappingResponse.ok !== true || !Array.isArray(mappingResponse.mappings))
             throw new Error('Не удалось получить общие имена Wi-Fi из RE:Vision');
+          // Migrate mappings from the previous AIUI-only local store on first voice use.
+          if (mappingResponse.mappings.length === 0) {
+            const legacyMappings = readLegacyWifiCommandMappings();
+            if (legacyMappings.length) {
+              const migrated = await request('/wifi/command-names', 'PUT', token, { mappings: legacyMappings });
+              if (migrated && migrated.ok === true && Array.isArray(migrated.mappings)) mappingResponse = migrated;
+            }
+          }
           const mapping = resolveWifiCommandNetwork(rawNetworkName, mappingResponse.mappings);
           if (mapping.error === 'ambiguous') {
             const message = 'Голосовая фраза привязана к нескольким сетям. Исправь привязки в разделе «Имена команд».';
