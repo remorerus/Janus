@@ -1037,7 +1037,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 .replace('ё', 'е').replaceAll("[^a-zа-я0-9]", "");
         String target = null;
         if ("студио".equals(normalized) || "studio".equals(normalized)) {
-            target = "Studio";
+            target = "STUDIO";
         } else if ("локалнетворк".equals(normalized) || "localnetwork".equals(normalized)
                 || "локалнетворк5g".equals(normalized) || "localnetwork5g".equals(normalized)) {
             target = "Local_Network_5G";
