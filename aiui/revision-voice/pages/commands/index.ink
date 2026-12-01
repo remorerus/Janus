@@ -70,7 +70,7 @@ function writeRows(rows) {
 }
 function validToken(value) {
   const token=String(value==null?'':value).trim();
-  return /^\\d{4}$/.test(token)?token:'';
+  return /^\d{4}$/.test(token)?token:'';
 }
 function readToken() {
   let token='';
