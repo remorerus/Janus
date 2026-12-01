@@ -619,6 +619,28 @@ export default {
         console.log('[RE:Vision] custom command resolved', {
           commandId: selected.id, action, phrase: spokenPhrase
         });
+        if (action === 'wifi_names') {
+          wx.navigateTo({ url: '/pages/names/index' });
+          return;
+        }
+        if (action === 'bridge_settings') {
+          wx.navigateTo({ url: '/pages/bridge-settings/index' });
+          return;
+        }
+        if (action === 'show_widget') {
+          try {
+            if (typeof window !== 'undefined' && typeof window.open === 'function') {
+              window.open('widgets/bridge-status/index', '_widget');
+              speak('Открываю виджет состояния Ревижн.');
+            } else {
+              speak('В этой версии AIUI недоступно открытие виджета.');
+            }
+          } catch (error) {
+            console.warn('[RE:Vision] custom command widget open failed', error);
+            speak('Не удалось открыть виджет состояния.');
+          }
+          return;
+        }
         const supported = ['list', 'status', 'wake', 'shutdown', 'wifi_toggle', 'wifi', 'wifi_connect',
           'wifi_status', 'wifi_list', 'windows_status', 'windows_lock', 'windows_launch',
           'windows_ssh_launch', 'windows_restart', 'windows_cancel_shutdown', 'open_app'];
@@ -628,8 +650,9 @@ export default {
           speakAndReturn(this, message);
           return;
         }
-        if (action.startsWith('windows_') && action !== 'windows_status' && !requestedName) {
-          const message = 'Для этой пользовательской команды не задан компьютер. Добавь имя устройства в параметрах команды.';
+        if ((action.startsWith('windows_') && action !== 'windows_status'
+              || ['wake', 'shutdown', 'status'].includes(action)) && !requestedName) {
+          const message = 'Для этой пользовательской команды не задано целевое устройство. Добавь имя устройства в параметрах команды.';
           this.setData({ statusText: message, detailText: 'Команда не отправлена.', busy: false });
           speakAndReturn(this, message);
           return;
