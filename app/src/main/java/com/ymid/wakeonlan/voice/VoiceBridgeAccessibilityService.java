@@ -956,13 +956,38 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         String raw = getSharedPreferences(COMMAND_REGISTRY_PREFS, MODE_PRIVATE)
                 .getString(COMMAND_REGISTRY_KEY, null);
         if (raw == null || raw.trim().isEmpty()) {
-            JsonObject empty = new JsonObject();
-            empty.addProperty("schemaVersion", 1);
-            empty.addProperty("revision", 0);
-            empty.addProperty("updatedAt", 0);
-            empty.add("commands", new JsonArray());
-            empty.addProperty("ok", true);
-            return empty;
+            JsonObject initial = new JsonObject();
+            initial.addProperty("schemaVersion", 1);
+            initial.addProperty("revision", 0);
+            initial.addProperty("updatedAt", 0);
+            JsonArray builtIns = new JsonArray();
+            String[][] actions = {
+                {"list", "Список устройств"}, {"status", "Статус устройства"},
+                {"wake", "Включение устройства"}, {"shutdown", "Выключение устройства"},
+                {"wifi_enable", "Включение Wi-Fi"}, {"wifi_disable", "Выключение Wi-Fi"},
+                {"wifi", "Настройки Wi-Fi"}, {"wifi_connect", "Подключение к Wi-Fi"},
+                {"wifi_status", "Статус Wi-Fi"}, {"wifi_list", "Список сетей Wi-Fi"},
+                {"wifi_names", "Имена команд Wi-Fi"}, {"bridge_settings", "Настройки Voice Bridge"},
+                {"show_widget", "Виджет состояния"}, {"windows_status", "Статус Windows Agent"},
+                {"windows_lock", "Блокировка Windows"}, {"windows_launch", "Команда Windows Agent"},
+                {"windows_ssh_launch", "Команда Windows по SSH"}, {"windows_shutdown", "Старое выключение Windows"},
+                {"windows_restart", "Перезагрузка Windows"}, {"windows_cancel_shutdown", "Отмена выключения Windows"},
+                {"open_app", "Открытие RE:Vision"}
+            };
+            for (String[] action : actions) {
+                JsonObject item = new JsonObject();
+                item.addProperty("id", "builtin-" + action[0]);
+                item.addProperty("actionId", action[0]);
+                item.addProperty("name", action[1]);
+                item.add("phrases", new JsonArray());
+                item.add("params", new JsonObject());
+                item.addProperty("enabled", true);
+                item.addProperty("source", "builtin_action");
+                builtIns.add(item);
+            }
+            initial.add("commands", builtIns);
+            initial.addProperty("ok", true);
+            return initial;
         }
         try {
             JsonObject document = JsonParser.parseString(raw).getAsJsonObject();
