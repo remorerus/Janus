@@ -125,6 +125,7 @@ export default {
     phrasesText: '',
     editingId: '',
     loading: false,
+    inputFocusText: 'Нажми на поле ввода, чтобы открыть клавиатуру Rokid.',
     statusText: 'Загружаю список доверенных сетей RE:Vision…'
   },
 
@@ -180,6 +181,14 @@ export default {
 
   onPhrasesInput(event) {
     this.setData({ phrasesText: event && event.detail ? event.detail.value || '' : '' });
+  },
+
+  onInputFocus() {
+    this.setData({ inputFocusText: 'Поле получило фокус AIUI. Системная клавиатура должна открыться со стороны Rokid.' });
+  },
+
+  onInputBlur() {
+    this.setData({ inputFocusText: 'Поле ввода потеряло фокус.' });
   },
 
   editRecord(event) {
@@ -290,9 +299,10 @@ export default {
     <text class="selected" ink:if="{{selectedSsid}}">Выбрана: {{selectedSsid}}</text>
 
     <text class="section">2. Назови голосовую команду</text>
-    <input value="{{commandName}}" bindinput="onCommandInput" placeholder="Например: подключись к домашней сети" />
+    <input value="{{commandName}}" bindinput="onCommandInput" bindfocus="onInputFocus" bindblur="onInputBlur" placeholder="Например: подключись к домашней сети" />
     <text class="hint">Варианты произношения — по одному на строку или через запятую</text>
-    <textarea value="{{phrasesText}}" bindinput="onPhrasesInput" placeholder="домашний Wi-Fi&#10;подключи домашнюю" />
+    <textarea value="{{phrasesText}}" bindinput="onPhrasesInput" bindfocus="onInputFocus" bindblur="onInputBlur" placeholder="домашний Wi-Fi&#10;подключи домашнюю" />
+    <text class="hint">{{inputFocusText}}</text>
 
     <button bindtap="saveRecord" disabled="{{loading}}">Сохранить имя команды</button>
     <button bindtap="clearForm">Очистить форму</button>
