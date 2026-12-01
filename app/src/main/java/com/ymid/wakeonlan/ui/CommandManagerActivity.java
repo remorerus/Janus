@@ -2,6 +2,7 @@ package com.ymid.wakeonlan.ui;
 
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.net.Uri;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
@@ -66,42 +67,50 @@ public final class CommandManagerActivity extends AppCompatActivity {
         ScrollView scroll = new ScrollView(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.BLACK);
         int pad = dp(16);
         root.setPadding(pad, pad, pad, pad);
         scroll.addView(root);
 
         TextView heading = new TextView(this);
         heading.setText("Команды RE:Vision");
+        heading.setTextColor(Color.WHITE);
         heading.setTextSize(23);
         heading.setTypeface(null, android.graphics.Typeface.BOLD);
         root.addView(heading);
 
         status = new TextView(this);
         status.setText("Подключение к Voice Bridge…");
+        status.setTextColor(Color.WHITE);
         status.setTextSize(14);
         status.setPadding(0, dp(8), 0, dp(8));
         root.addView(status);
 
         Button reload = new Button(this);
+        styleButton(reload);
         reload.setText("Обновить каталог и списки SSID");
         reload.setOnClickListener(v -> refresh());
         root.addView(reload);
 
         Button add = new Button(this);
+        styleButton(add);
         add.setText("Добавить команду");
         add.setOnClickListener(v -> editCommand(null));
         root.addView(add);
 
         Button export = new Button(this);
+        styleButton(export);
         export.setText("Экспорт каталога для Windows");
         export.setOnClickListener(v -> chooseExport());
         root.addView(export);
         Button importFile = new Button(this);
+        styleButton(importFile);
         importFile.setText("Импорт каталога с ПК");
         importFile.setOnClickListener(v -> chooseImport());
         root.addView(importFile);
 
         TextView ssids = new TextView(this);
+        ssids.setTextColor(Color.WHITE);
         ssids.setTextSize(12);
         ssids.setPadding(0, dp(8), 0, dp(12));
         ssids.setText(trustedSsidSummary + "\n" + visibleSsidSummary);
@@ -110,6 +119,7 @@ public final class CommandManagerActivity extends AppCompatActivity {
 
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
+        list.setBackgroundColor(Color.BLACK);
         root.addView(list);
 
         setContentView(scroll);
@@ -248,6 +258,7 @@ public final class CommandManagerActivity extends AppCompatActivity {
         if (commands.size() == 0) {
             TextView empty = new TextView(this);
             empty.setText("Каталог пока пуст. Добавь первую запись или импортируй общий JSON-каталог.");
+            empty.setTextColor(Color.WHITE);
             empty.setPadding(0, dp(18), 0, dp(18));
             list.addView(empty);
             return;
@@ -258,13 +269,14 @@ public final class CommandManagerActivity extends AppCompatActivity {
             card.setOrientation(LinearLayout.VERTICAL);
             card.setPadding(dp(12), dp(10), dp(12), dp(10));
             GradientDrawable cardBackground = new GradientDrawable();
-            cardBackground.setColor(Color.WHITE);
+            cardBackground.setColor(0xFF111111);
             cardBackground.setCornerRadius(dp(10));
-            cardBackground.setStroke(dp(1), 0xFFDCE1E8);
+            cardBackground.setStroke(dp(1), 0xFF555555);
             card.setBackground(cardBackground);
 
             TextView title = new TextView(this);
             title.setText(item.has("name") ? item.get("name").getAsString() : "(без названия)");
+            title.setTextColor(Color.WHITE);
             title.setTextSize(18);
             title.setTypeface(null, android.graphics.Typeface.BOLD);
             card.addView(title);
@@ -277,15 +289,18 @@ public final class CommandManagerActivity extends AppCompatActivity {
                     + "\nФразы: " + phrases
                     + "\nСостояние: " + (item.has("enabled") && !item.get("enabled").getAsBoolean()
                     ? "выключена" : "включена"));
+            details.setTextColor(0xFFE0E0E0);
             details.setTextSize(13);
             card.addView(details);
 
             LinearLayout buttons = new LinearLayout(this);
             buttons.setOrientation(LinearLayout.HORIZONTAL);
             Button edit = new Button(this);
+            styleButton(edit);
             edit.setText("Изменить");
             edit.setOnClickListener(v -> editCommand(item.deepCopy()));
             Button delete = new Button(this);
+            styleButton(delete);
             delete.setText("Удалить");
             delete.setOnClickListener(v -> confirmDelete(item));
             buttons.addView(edit, new LinearLayout.LayoutParams(0, -2, 1));
@@ -315,6 +330,8 @@ public final class CommandManagerActivity extends AppCompatActivity {
         params.setMinLines(2);
         CheckBox enabled = new CheckBox(this);
         enabled.setText("Команда включена");
+        enabled.setTextColor(Color.WHITE);
+        enabled.setButtonTintList(ColorStateList.valueOf(Color.WHITE));
         enabled.setChecked(true);
         form.addView(name); form.addView(action); form.addView(ssid); form.addView(deviceName);
         form.addView(phrases); form.addView(params); form.addView(enabled);
@@ -343,7 +360,9 @@ public final class CommandManagerActivity extends AppCompatActivity {
                 .setNegativeButton("Отмена", null)
                 .setPositiveButton("Сохранить", null)
                 .create();
-        dialog.setOnShowListener(v -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+        dialog.setOnShowListener(v -> {
+            styleDialog(dialog);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
             String commandName = name.getText().toString().trim();
             String actionId = action.getText().toString().trim();
             String network = ssid.getText().toString().trim();
@@ -460,10 +479,31 @@ public final class CommandManagerActivity extends AppCompatActivity {
     private EditText field(String hint, int inputType) {
         EditText edit = new EditText(this);
         edit.setHint(hint);
+        edit.setTextColor(Color.WHITE);
+        edit.setHintTextColor(0xFFAAAAAA);
+        edit.setBackgroundTintList(ColorStateList.valueOf(0xFFAAAAAA));
         edit.setInputType(inputType);
         edit.setSingleLine(false);
         edit.setTextSize(16);
         return edit;
+    }
+
+    private void styleButton(Button button) {
+        button.setTextColor(Color.WHITE);
+        button.setBackgroundTintList(ColorStateList.valueOf(0xFF242424));
+    }
+
+    private void styleDialog(AlertDialog dialog) {
+        if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawable(
+                new android.graphics.drawable.ColorDrawable(Color.BLACK));
+        TextView title = dialog.findViewById(android.R.id.alertTitle);
+        if (title != null) title.setTextColor(Color.WHITE);
+        Button positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        Button negative = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+        if (positive != null) styleButton(positive);
+        if (negative != null) styleButton(negative);
+        android.widget.TextView message = dialog.findViewById(android.R.id.message);
+        if (message != null) message.setTextColor(Color.WHITE);
     }
 
     private static String normalize(String value) {
