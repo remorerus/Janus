@@ -961,7 +961,7 @@ public final class WindowsAgentClient {
         return status(context, device.baseUrl);
     }
 
-    /** Executes on the configured default paired device; legacy STUDIO pairing remains supported. */
+    /** Executes on the configured default paired device; the saved legacy pairing remains supported. */
     public static JSONObject executePhraseOnDefault(Context context, String phrase) throws Exception {
         return executePhraseOnDefault(context, phrase, java.util.Collections.emptyList());
     }
