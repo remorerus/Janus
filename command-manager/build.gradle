@@ -1,0 +1,45 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace 'com.ymid.revision.commandmanager'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.ymid.revision.commandmanager'
+        minSdk 24
+        targetSdk 28
+        versionCode 1
+        versionName '1.0'
+    }
+
+    signingConfigs {
+        release {
+            storeFile file(project.findProperty('UPLOAD_KEYSTORE_PATH') ?: " ")
+            storePassword project.findProperty('KEYSTORE_PASSWORD') ?: ""
+            keyAlias project.findProperty('KEY_ALIAS') ?: ""
+            keyPassword project.findProperty('KEY_PASSWORD') ?: ""
+            v1SigningEnabled true
+            v2SigningEnabled true
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled false
+        }
+        debug {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.1'
+    implementation 'com.google.code.gson:gson:2.14.0'
+}
