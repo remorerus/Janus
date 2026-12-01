@@ -76,7 +76,10 @@ export default {
   data: { rows:[], editingId:'', name:'', action:'list', phrasesText:'', deviceName:'', networkName:'', commandPhrase:'', enabled:true, statusText:'Каталог команд загружается…' },
   onLoad() {
     const rows=readRows();
-    try { if (!localStorage.getItem(KEY) && typeof wx !== 'undefined') writeRows(rows); } catch(e) { try { writeRows(rows); } catch(ignored) {} }
+    let hasRegistry=false;
+    try { if (typeof localStorage !== 'undefined') hasRegistry=!!localStorage.getItem(KEY); } catch(e) {}
+    if (!hasRegistry) { try { if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') hasRegistry=!!wx.getStorageSync(KEY); } catch(e) {} }
+    if (!hasRegistry) { try { writeRows(rows); } catch(e) { console.warn('[RE:Vision] cannot initialize command registry',e); } }
     this.setData({rows:rows.map(row=>Object.assign({},row,{phrasesLabel:(row.phrases||[]).join(', '),enabledLabel:row.enabled===false?'отключена':'включена',toggleLabel:row.enabled===false?'Включить':'Отключить'})),statusText:'Команд в каталоге: '+rows.length+'.'});
   },
   onNameInput(e){this.setData({name:e.detail.value||''});},
