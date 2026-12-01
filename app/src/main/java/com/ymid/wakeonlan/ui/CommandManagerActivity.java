@@ -3,9 +3,10 @@ package com.ymid.wakeonlan.ui;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.InputType;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -249,7 +250,11 @@ public final class CommandManagerActivity extends AppCompatActivity {
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setPadding(dp(12), dp(10), dp(12), dp(10));
-            card.setBackgroundResource(android.R.drawable.dialog_holo_light_frame);
+            GradientDrawable cardBackground = new GradientDrawable();
+            cardBackground.setColor(Color.WHITE);
+            cardBackground.setCornerRadius(dp(10));
+            cardBackground.setStroke(dp(1), 0xFFDCE1E8);
+            card.setBackground(cardBackground);
 
             TextView title = new TextView(this);
             title.setText(item.has("name") ? item.get("name").getAsString() : "(без названия)");
