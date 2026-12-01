@@ -197,10 +197,20 @@ public final class CommandManagerActivity extends AppCompatActivity {
         io.execute(() -> {
             try {
                 JsonObject doc = request("GET", "/commands/registry", null);
-                JsonObject trusted = request("GET", "/wifi/trusted", null);
-                JsonObject visible = request("GET", "/wifi/networks", null);
-                String trustedText = formatNetworks("Доверенные RE:Vision", trusted);
-                String visibleText = formatNetworks("Видимые системные сети", visible);
+                String trustedText;
+                String visibleText;
+                try {
+                    trustedText = formatNetworks("Доверенные RE:Vision",
+                            request("GET", "/wifi/trusted", null));
+                } catch (Exception e) {
+                    trustedText = "Доверенные RE:Vision: список недоступен (" + safeMessage(e) + ")";
+                }
+                try {
+                    visibleText = formatNetworks("Видимые системные сети",
+                            request("GET", "/wifi/networks", null));
+                } catch (Exception e) {
+                    visibleText = "Видимые системные сети: сканирование недоступно (" + safeMessage(e) + ")";
+                }
                 runOnUiThread(() -> {
                     registry = doc;
                     registry.remove("ok");
