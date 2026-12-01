@@ -60,17 +60,61 @@ function resolveWifiCommandNetwork(value) {
     aliases: [row.commandName].concat(Array.isArray(row.phrases) ? row.phrases : [])
       .map(item => normalize(item)).filter(Boolean)
   })).filter(row => row.ssid && row.aliases.length);
-  const exact = rows.filter(row => row.aliases.some(alias => alias === wanted));
+
+  // Prefer an explicitly configured full phrase. Only if it is absent, remove
+  // a known connect verb and Wi-Fi suffix, then compare the remaining name exactly.
+  const exact = rows.filter(row => row.aliases.includes(wanted));
   if (exact.length === 1) return { ssid: exact[0].ssid, error: '' };
   if (exact.length > 1) return { ssid: '', error: 'ambiguous' };
 
-  // Built-in names are exact aliases only. Do not let generic words select a network.
-  if (['студио', 'studio'].includes(wanted)) return { ssid: 'Studio', error: '' };
-  if (['локалнетворк', 'localnetwork', 'локалнетворк5g', 'localnetwork5g'].includes(wanted)) {
+  const target = normalizeWifiCommandTarget(value);
+  if (target && target !== wanted) {
+    const shortened = rows.filter(row => row.aliases.includes(target));
+    if (shortened.length === 1) return { ssid: shortened[0].ssid, error: '' };
+    if (shortened.length > 1) return { ssid: '', error: 'ambiguous' };
+  }
+
+  // Built-in network names accept common spoken forms, but never fuzzy matches.
+  const studioNames = ['студио', 'студия', 'студии', 'studio'];
+  const localNetworkNames = [
+    'локалнетворк', 'localnetwork', 'локалнетворк5g', 'localnetwork5g'
+  ];
+  if (studioNames.includes(wanted) || studioNames.includes(target)) {
+    return { ssid: 'Studio', error: '' };
+  }
+  if (localNetworkNames.includes(wanted) || localNetworkNames.includes(target)) {
     return { ssid: 'Local_Network_5G', error: '' };
   }
   return { ssid: '', error: '' };
 }
+
+function normalizeWifiCommandTarget(value) {
+  let target = normalize(value);
+  const prefixes = [
+    'переключисьнак', 'переключименяк', 'подключиськ',
+    'подключименяк', 'подключик', 'соединисьс', 'connectmeto', 'connectto'
+  ];
+  for (const prefix of prefixes) {
+    if (target.startsWith(prefix) && target.length > prefix.length) {
+      target = target.slice(prefix.length);
+      break;
+    }
+  }
+  const suffixes = ['вайфай', 'вайфи', 'wifi', 'wlan'];
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const suffix of suffixes) {
+      if (target.endsWith(suffix) && target.length > suffix.length) {
+        target = target.slice(0, -suffix.length);
+        changed = true;
+        break;
+      }
+    }
+  }
+  return target;
+}
+
 function normalize(value) {
   return String(value || '')
     .toLowerCase()
