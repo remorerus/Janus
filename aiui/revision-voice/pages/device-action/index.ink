@@ -526,7 +526,7 @@ export default {
     }
     const rawRequestedName = decodeQueryValue(query && (query.deviceName ?? query.device) || '');
     const requestedText = String(rawRequestedName).trim();
-    const requestedName = /^(null|undefined|none)$/i.test(requestedText) ? '' : requestedText
+    let requestedName = /^(null|undefined|none)$/i.test(requestedText) ? '' : requestedText
       .replace(/^(?:компьютер|устройство)\s+/i, '')
       .replace(/\s+(?:устройство|компьютер)$/i, '').trim();
 
@@ -600,6 +600,15 @@ export default {
         query = Object.assign({}, query || {}, configuredParams);
         if (selected.ssid) query.networkName = String(selected.ssid);
         if (selected.deviceName && !query.deviceName) query.deviceName = String(selected.deviceName);
+        if (!requestedName && query.deviceName) {
+          const configuredName = String(query.deviceName).trim();
+          requestedName = /^(null|undefined|none)$/i.test(configuredName) ? '' : configuredName
+            .replace(/^(?:компьютер|устройство)\\s+/i, '')
+            .replace(/\\s+(?:устройство|компьютер)$/i, '').trim();
+        }
+        if (configuredAction === 'wifi_toggle' && typeof configuredParams.enabled === 'boolean') {
+          toggleEnabled = configuredParams.enabled;
+        }
         if (configuredAction === 'wifi_enable') { action = 'wifi_toggle'; toggleEnabled = true; }
         else if (configuredAction === 'wifi_disable') { action = 'wifi_toggle'; toggleEnabled = false; }
         else if (configuredAction === 'windows_shutdown') action = 'shutdown';
