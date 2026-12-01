@@ -101,7 +101,7 @@ public final class WindowsAgentClient {
             try {
                 oldIdentity = request(existingBase, "GET", "/v1/discovery", "", null);
                 if (existingId == null) existingId = oldIdentity.optString("deviceId", null);
-                // Migrate the existing STUDIO pairing into the registry without asking for its code again.
+                // Migrate the existing saved pairing into the registry without asking for its code again.
                 if (!oldIdentity.optString("deviceId", "").isEmpty()) {
                     com.ymid.wakeonlan.persistence.WindowsAgentDeviceRegistry registry =
                             new com.ymid.wakeonlan.persistence.WindowsAgentDeviceRegistry(context);
@@ -164,7 +164,7 @@ public final class WindowsAgentClient {
             throw new IllegalStateException("Windows Agent вернул ключ неверной длины.");
         }
         saveRegistryPair(context, targetIdentity, base, secret);
-        // Keep backward compatibility with the original STUDIO PC profile. Never replace it
+        // Keep backward compatibility with the original saved profile. Never replace it
         // when pairing an additional computer.
         if (existingBase == null || existingBase.isEmpty()) {
             SharedPreferences.Editor editor = prefs(context).edit();
@@ -356,7 +356,7 @@ public final class WindowsAgentClient {
         }
     }
 
-    /** True when either the multi-device registry or the legacy STUDIO profile has a pairing. */
+    /** True when either the multi-device registry or the legacy saved profile has a pairing. */
     public static boolean isAnyConfigured(Context context) {
         try {
             com.ymid.wakeonlan.persistence.WindowsAgentDeviceRegistry registry =
@@ -366,7 +366,7 @@ public final class WindowsAgentClient {
         return isConfigured(context);
     }
 
-    /** Returns the saved STUDIO PC address without exposing the pairing secret. */
+    /** Returns the saved Windows Agent address without exposing the pairing secret. */
     public static String getConfiguredBaseUrl(Context context) {
         try {
             String legacy = prefs(context).getString(KEY_BASE, null);
@@ -660,8 +660,7 @@ public final class WindowsAgentClient {
         for (JSONObject candidate : found) {
             String address = candidate.optString("address", "").trim();
             String agentName = normalizeDeviceName(candidate.optString("name", ""));
-            boolean sameName = !wanted.isEmpty() && (wanted.equals(agentName) ||
-                    (wanted.contains("studio") && agentName.contains("studio")));
+            boolean sameName = !wanted.isEmpty() && wanted.equals(agentName);
             boolean sameAddress = !savedHost.isEmpty() && savedHost.equals(address);
             if (sameName || sameAddress) matches.add(candidate);
         }
@@ -916,31 +915,16 @@ public final class WindowsAgentClient {
         }
     }
 
-    private static boolean isLegacyStudioAlias(String value) {
-        String normalized = normalizeDeviceName(value);
-        return normalized.equals("studio") || normalized.equals("studiopc")
-                || normalized.equals("студия") || normalized.equals("студиописи");
-    }
-
     private static String normalizeDeviceName(String value) {
         if (value == null) return "";
-        String normalized = value.toLowerCase(java.util.Locale.ROOT)
+        return value.toLowerCase(java.util.Locale.ROOT)
                 .replace('ё', 'е').replaceAll("[^a-zа-я0-9]", "");
-        // Treat the spoken Cyrillic alias "студио локал" as the same RE:Vision
-        // device name as its Latin display form "Studio Local".
-        return normalized.replace("студиолокал", "studiolocal");
     }
 
     public static JSONObject executePhraseForDeviceName(Context context, String deviceName, String phrase) throws Exception {
         if (deviceName == null || deviceName.trim().isEmpty()) return executePhraseOnDefault(context, phrase);
         com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity device;
-        try {
-            device = resolveRegisteredDevice(context, deviceName);
-        } catch (IllegalStateException notFound) {
-            if (isLegacyStudioAlias(deviceName)
-                    && isConfigured(context)) return executePhrase(context, phrase);
-            throw notFound;
-        }
+        device = resolveRegisteredDevice(context, deviceName);
         if (device == null) throw new IllegalStateException("Компьютер по умолчанию не настроен.");
         return executePhrase(context, device.deviceId, phrase);
     }
@@ -950,13 +934,7 @@ public final class WindowsAgentClient {
         if (deviceName == null || deviceName.trim().isEmpty())
             return executePhraseOnDefault(context, phrase, alternatives);
         com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity device;
-        try {
-            device = resolveRegisteredDevice(context, deviceName);
-        } catch (IllegalStateException notFound) {
-            if (isLegacyStudioAlias(deviceName) && isConfigured(context))
-                return executeLegacyPhrase(context, phrase, alternatives);
-            throw notFound;
-        }
+        device = resolveRegisteredDevice(context, deviceName);
         return executePhrase(context, device.deviceId, phrase, alternatives);
     }
 
@@ -968,13 +946,7 @@ public final class WindowsAgentClient {
             return command(context, action);
         }
         com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity device;
-        try {
-            device = resolveRegisteredDevice(context, deviceName);
-        } catch (IllegalStateException notFound) {
-            if (isLegacyStudioAlias(deviceName) && isConfigured(context))
-                return command(context, action);
-            throw notFound;
-        }
+        device = resolveRegisteredDevice(context, deviceName);
         return command(context, device.deviceId, action);
     }
 
@@ -1160,7 +1132,7 @@ public final class WindowsAgentClient {
     }
 
     private static String normalizeBase(String input) throws Exception {
-        if (input == null) throw new IllegalArgumentException("Укажи IP-адрес STUDIO PC.");
+        if (input == null) throw new IllegalArgumentException("Укажи IP-адрес Windows-компьютера.");
         String value = input.trim();
         if (!value.matches("(?i)^https?://[^/\\s:]+(?::[0-9]{1,5})?$")) {
             throw new IllegalArgumentException("Укажи адрес вида http://192.168.1.10:47821");
