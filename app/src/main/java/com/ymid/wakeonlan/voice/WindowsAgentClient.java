@@ -271,8 +271,8 @@ public final class WindowsAgentClient {
 
             for (int candidate = network + 1; candidate != broadcast; candidate++) {
                 if (candidate == local) continue;
-                final String host = (candidate & 0xff) + "." + ((candidate >>> 8) & 0xff)
-                        + "." + ((candidate >>> 16) & 0xff) + "." + ((candidate >>> 24) & 0xff);
+                // candidate is already in normal network byte order after reverseBytes above.
+                final String host = ipv4FromNetworkOrder(candidate);
                 completion.submit(() -> requestDiscoveryFast(host));
                 submitted++;
             }
@@ -1090,18 +1090,26 @@ public final class WindowsAgentClient {
         try {
             org.json.JSONArray saved = new org.json.JSONArray(device.endpointUrlsJson == null ? "[]" : device.endpointUrlsJson);
             for (int i = 0; i < saved.length(); i++) {
-                String value = saved.optString(i, "");
-                if (!value.isEmpty()) routes.add(value);
+                String value = saved.optString(i, "").trim();
+                if (value.isEmpty()) continue;
+                try {
+                    // Discard malformed legacy entries such as 192.168.1.10.3.
+                    routes.add(normalizeBase(value));
+                } catch (Exception ignored) { }
             }
         } catch (Exception ignored) { }
         if (device.baseUrl != null && !device.baseUrl.isEmpty()) {
-            routes.remove(device.baseUrl);
-            routes.add(device.baseUrl);
-            // Keep the current primary endpoint first.
-            java.util.LinkedHashSet<String> ordered = new java.util.LinkedHashSet<>();
-            ordered.add(device.baseUrl);
-            ordered.addAll(routes);
-            routes = ordered;
+            try {
+                String primary = normalizeBase(device.baseUrl);
+                routes.remove(primary);
+                // Keep the current primary endpoint first when it is valid.
+                java.util.LinkedHashSet<String> ordered = new java.util.LinkedHashSet<>();
+                ordered.add(primary);
+                ordered.addAll(routes);
+                routes = ordered;
+            } catch (Exception ignored) {
+                // A malformed primary route must not prevent LAN discovery.
+            }
         }
         Exception last = null;
         // Named-window focus may traverse multiple Windows virtual desktops.
@@ -1206,6 +1214,12 @@ public final class WindowsAgentClient {
         prefs(context).edit().remove(KEY_BASE).remove(KEY_SECRET).remove(KEY_DEVICE_ID).commit();
     }
 
+    /** Convert a network-byte-order IPv4 integer to dotted-decimal notation. */
+    static String ipv4FromNetworkOrder(int address) {
+        return ((address >>> 24) & 0xff) + "." + ((address >>> 16) & 0xff)
+                + "." + ((address >>> 8) & 0xff) + "." + (address & 0xff);
+    }
+
     /** Validates and canonicalizes a saved private-LAN Windows Agent endpoint. */
     public static String normalizeEndpoint(String input) throws Exception {
         return normalizeBase(input);
@@ -1221,7 +1235,24 @@ public final class WindowsAgentClient {
         if (!"http".equalsIgnoreCase(url.getProtocol()) && !"https".equalsIgnoreCase(url.getProtocol())) {
             throw new IllegalArgumentException("Недопустимый протокол.");
         }
-        InetAddress address = InetAddress.getByName(url.getHost());
+        String host = url.getHost();
+        // A numeric dotted host must be a real four-octet IPv4 address.
+        // Java's resolver may otherwise treat malformed dotted numbers as a hostname.
+        if (host.matches("[0-9.]+")) {
+            String[] octets = host.split("\\.", -1);
+            if (octets.length != 4) {
+                throw new IllegalArgumentException("IPv4-адрес должен содержать ровно четыре числа, например 192.168.1.103.");
+            }
+            for (String octet : octets) {
+                if (octet.isEmpty() || octet.length() > 3 || Integer.parseInt(octet) > 255) {
+                    throw new IllegalArgumentException("Некорректный IPv4-адрес: " + host);
+                }
+            }
+        }
+        if (url.getPort() > 65535 || url.getPort() == 0) {
+            throw new IllegalArgumentException("Недопустимый порт Windows Agent.");
+        }
+        InetAddress address = InetAddress.getByName(host);
         byte[] b = address.getAddress();
         boolean privateV4 = b.length == 4 && ((b[0] & 255) == 10 ||
                 ((b[0] & 255) == 172 && (b[1] & 0xf0) == 16) ||
