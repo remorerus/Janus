@@ -245,11 +245,20 @@ export default {
     const editingId = String(this.data.editingId || '');
     const rows = this.data.records.filter(item => item.id !== editingId);
     const ownAliases = [commandName].concat(phrases).map(normalize);
-    const conflict = rows.find(item => [item.commandName].concat(item.phrases || [])
-      .some(alias => ownAliases.includes(normalize(alias))));
+    let conflict = null;
+    for (const item of rows) {
+      const existingAliases = [item.commandName].concat(item.phrases || []);
+      const matchedAlias = existingAliases.find(alias => ownAliases.includes(normalize(alias)));
+      if (matchedAlias) {
+        const currentAlias = [commandName].concat(phrases).find(alias => normalize(alias) === normalize(matchedAlias));
+        conflict = { item, existingAlias: matchedAlias, currentAlias: currentAlias || matchedAlias };
+        break;
+      }
+    }
     if (conflict) {
       this.setData({
-        statusText: 'Эта голосовая фраза уже привязана к сети «' + conflict.ssid + '». Измени фразу, чтобы не было неоднозначности.'
+        statusText: 'Конфликт: фраза «' + conflict.currentAlias + '» уже используется для сети «' +
+          conflict.item.ssid + '» (вариант: «' + conflict.existingAlias + '»). Измени эту фразу.'
       });
       return;
     }
@@ -318,32 +327,39 @@ export default {
 .panel {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 16px;
+  gap: 6px;
+  padding: 10px;
   color: #40ff5e;
 }
-.heading { font-size: 22px; font-weight: 700; }
-.section { font-size: 17px; font-weight: 700; margin-top: 8px; }
-.detail, .hint { font-size: 14px; line-height: 1.35; opacity: 0.9; }
-.selected { font-size: 15px; font-weight: 700; }
+.heading { font-size: 19px; font-weight: 700; }
+.section { font-size: 15px; font-weight: 700; margin-top: 4px; }
+.detail, .hint { font-size: 12px; line-height: 1.25; opacity: 0.9; }
+.selected { font-size: 13px; font-weight: 700; }
 input, textarea {
-  border: 2px solid #40ff5e;
-  border-radius: 8px;
-  padding: 8px;
+  border: 1px solid #40ff5e;
+  border-radius: 6px;
+  padding: 5px 7px;
   color: #40ff5e;
-  min-height: 42px;
+  min-height: 34px;
+  font-size: 13px;
 }
-textarea { min-height: 80px; }
-button { border: 2px solid #40ff5e; color: #40ff5e; }
+textarea { min-height: 52px; }
+button {
+  border: 1px solid #40ff5e;
+  color: #40ff5e;
+  min-height: 32px;
+  padding: 4px 8px;
+  font-size: 13px;
+}
 .record {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px;
+  gap: 4px;
+  padding: 7px;
   border: 1px solid #40ff5e;
-  border-radius: 8px;
+  border-radius: 6px;
 }
-.recordTitle { font-size: 16px; font-weight: 700; }
-.actions { display: flex; flex-direction: row; gap: 8px; }
-.status { font-size: 14px; margin-top: 10px; }
+.recordTitle { font-size: 14px; font-weight: 700; }
+.actions { display: flex; flex-direction: row; gap: 6px; }
+.status { font-size: 12px; margin-top: 5px; line-height: 1.25; }
 </style>
