@@ -581,6 +581,9 @@ export default {
           return;
         }
         const registry = await request('/commands/registry', 'GET', token, null);
+        if (!registry || registry.ok !== true || !Array.isArray(registry.commands)) {
+          throw new Error(registry && registry.error ? String(registry.error) : 'Не удалось прочитать каталог команд RE:Vision');
+        }
         const wanted = normalize(spokenPhrase);
         const rows = registry && Array.isArray(registry.commands) ? registry.commands : [];
         const matches = rows.filter(item => item && item.enabled !== false
