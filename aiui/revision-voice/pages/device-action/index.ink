@@ -65,15 +65,32 @@ const COMMANDS_KEY = 'revision_command_registry';
 const EDITABLE_ACTIONS = ["list","status","wake","shutdown","wifi_enable","wifi_disable","wifi","wifi_connect","wifi_status","wifi_list","wifi_names","bridge_settings","show_widget","windows_status","windows_lock","windows_launch","windows_ssh_launch","windows_shutdown","windows_restart","windows_cancel_shutdown","open_app"];
 
 function readCommandRegistry() {
-  let raw = '';
-  try { if (typeof localStorage !== 'undefined') raw = localStorage.getItem(COMMANDS_KEY) || ''; } catch (e) {}
-  if (!raw) {
-    try { if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') raw = wx.getStorageSync(COMMANDS_KEY) || ''; } catch (e) {}
-  }
+  const merged = [];
+  const stores = [];
   try {
-    const parsed = typeof raw === 'string' ? JSON.parse(raw || '[]') : raw;
-    return Array.isArray(parsed) ? parsed.filter(row => row && typeof row.id === 'string' && typeof row.action === 'string') : [];
-  } catch (e) { return []; }
+    if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') {
+      const raw = wx.getStorageSync(COMMANDS_KEY);
+      if (raw !== undefined && raw !== null && raw !== '') stores.push(raw);
+    }
+  } catch (e) { console.warn('[RE:Vision] wx command registry read failed', e); }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(COMMANDS_KEY);
+      if (raw !== null && raw !== '') stores.push(raw);
+    }
+  } catch (e) { console.warn('[RE:Vision] localStorage command registry read failed', e); }
+  stores.forEach(raw => {
+    try {
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (Array.isArray(parsed)) parsed.forEach(row => {
+        if (!row || typeof row.id !== 'string' || typeof row.action !== 'string') return;
+        const index = merged.findIndex(item => item.id === row.id);
+        if (index < 0) merged.push(row);
+        else merged[index] = Object.assign({}, merged[index], row);
+      });
+    } catch (e) { console.warn('[RE:Vision] invalid command registry copy', e); }
+  });
+  return merged;
 }
 
 function resolveCustomCommand(value) {
