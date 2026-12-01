@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RE:Vision — Менеджер команд</title>
+<style>
+:root{font-family:Segoe UI,Arial,sans-serif;color:#20242b;background:#f3f5f8}*{box-sizing:border-box}body{margin:0;padding:24px;max-width:1100px;margin-inline:auto}
+h1{margin:0 0 8px}p{color:#56606d}.toolbar,.form,.item{background:white;border:1px solid #dce1e8;border-radius:12px;padding:16px;margin:14px 0}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap}button,.filebutton{border:0;border-radius:8px;padding:10px 14px;background:#2457a6;color:white;font-weight:600;cursor:pointer}button.secondary,.filebutton.secondary{background:#e8edf5;color:#26354b}button.danger{background:#a52d37}
+input,textarea{width:100%;padding:10px;border:1px solid #c8d0dc;border-radius:8px;font:inherit;margin:5px 0 12px}textarea{min-height:86px;resize:vertical}
+label{font-weight:600;font-size:14px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row button{margin-top:8px}
+.item h3{margin:0 0 8px}.muted{font-size:13px;color:#697484;overflow-wrap:anywhere}.status{padding:10px 0;font-weight:600}.hidden{display:none}
+@media(max-width:650px){body{padding:12px}.grid{grid-template-columns:1fr}}
+</style></head>
+<body>
+<h1>Менеджер команд RE:Vision</h1>
+<p>Редактор общего JSON-каталога для Windows. Регистр сохраняется; проверка совпадений выполняется без учёта регистра.</p>
+<div class="toolbar">
+<label class="filebutton secondary" for="openFile">Открыть JSON</label><input id="openFile" class="hidden" type="file" accept=".json,application/json">
+<button id="newDoc" class="secondary">Новый пустой каталог</button><button id="download">Сохранить JSON</button><button id="add">Добавить команду</button>
+</div>
+<div id="status" class="status">Создай каталог или открой JSON, экспортированный из RE:Vision.</div>
+<section id="editor" class="form hidden">
+<h2 id="formTitle">Новая команда</h2>
+<div class="grid">
+<div><label for="name">Название</label><input id="name" autocomplete="off" placeholder="Например: Подключись к Studio"></div>
+<div><label for="actionId">Action ID</label><input id="actionId" autocomplete="off" placeholder="wifi_connect"></div>
+</div>
+<label for="ssid">SSID (необязательно)</label><input id="ssid" autocomplete="off" placeholder="SSID из доверенных или системных сетей">
+<label for="phrases">Фразы и варианты произношения (каждая с новой строки)</label><textarea id="phrases" placeholder="Подключи Studio&#10;Переключись на Studio"></textarea>
+<label for="params">Параметры JSON (необязательно)</label><textarea id="params">{}</textarea>
+<div class="row"><label><input id="enabled" type="checkbox" checked style="width:auto;margin:0 6px 0 0">Команда включена</label></div>
+<div class="row"><button id="save">Сохранить запись</button><button id="cancel" class="secondary">Отмена</button></div>
+</section>
+<div id="items"></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+let doc={schemaVersion:1,revision:0,updatedAt:0,commands:[]},editingId=null;
+function norm(s){return String(s||'').trim().toLocaleLowerCase('ru-RU').replace(/ё/g,'е').replace(/[^\p{L}\p{N}]/gu,'')}
+function setStatus(s){$('status').textContent=s}
+function validate(d){
+ if(!d||d.schemaVersion!==1||!Array.isArray(d.commands))throw Error('Неподдерживаемая структура каталога (ожидается schemaVersion=1 и commands[])');
+ if(d.commands.length>500)throw Error('В каталоге больше 500 команд');
+ const ids=new Set();
+ for(const c of d.commands){
+  if(!c||typeof c.id!=='string'||!c.id||ids.has(c.id)||typeof c.actionId!=='string'||!c.actionId.trim()||typeof c.name!=='string'||!c.name.trim())throw Error('У каждой записи должны быть уникальный id, название и Action ID');
+  ids.add(c.id);if(c.phrases!==undefined&&!Array.isArray(c.phrases))throw Error('phrases должна быть массивом');
+  if((c.phrases||[]).some(p=>typeof p!=='string'||!p.trim()||p.length>160))throw Error('Проверь варианты фраз (до 160 символов каждый)');
+ }
+ if(new TextEncoder().encode(JSON.stringify(d)).length>65536)throw Error('Каталог превышает 64 КиБ');
+}
+function render(){
+ $('items').replaceChildren();
+ if(!doc.commands.length){$('items').textContent='В каталоге пока нет записей.';return}
+ doc.commands.forEach(c=>{
+  const box=document.createElement('section');box.className='item';
+  const h=document.createElement('h3');h.textContent=c.name;box.append(h);
+  const meta=document.createElement('div');meta.className='muted';meta.textContent='Action: '+c.actionId+(c.ssid?' · SSID: '+c.ssid:'')+' · '+(c.enabled===false?'выключена':'включена');box.append(meta);
+  const p=document.createElement('p');p.textContent='Фразы: '+(c.phrases||[]).join(' / ');box.append(p);
+  const row=document.createElement('div');row.className='row';
+  const edit=document.createElement('button');edit.textContent='Изменить';edit.className='secondary';edit.onclick=()=>openForm(c);
+  const del=document.createElement('button');del.textContent='Удалить';del.className='danger';del.onclick=()=>{if(confirm('Удалить «'+c.name+'»?')){doc.commands=doc.commands.filter(x=>x.id!==c.id);render();setStatus('Запись удалена из текущего документа. Сохрани JSON, чтобы закрепить изменения.')}};
+  row.append(edit,del);box.append(row);$('items').append(box);
+ });
+}
+function openForm(c){
+ editingId=c?c.id:null;$('formTitle').textContent=c?'Редактирование команды':'Новая команда';
+ $('name').value=c?.name||'';$('actionId').value=c?.actionId||'';$('ssid').value=c?.ssid||'';
+ $('phrases').value=(c?.phrases||[]).join('\n');$('params').value=JSON.stringify(c?.params||{},null,2);
+ $('enabled').checked=c?.enabled!==false;$('editor').classList.remove('hidden');$('name').focus();
+}
+function closeForm(){$('editor').classList.add('hidden');editingId=null}
+$('add').onclick=()=>openForm(null);$('cancel').onclick=closeForm;
+$('save').onclick=()=>{
+ try{
+  const name=$('name').value.trim(),actionId=$('actionId').value.trim(),ssid=$('ssid').value.trim();
+  if(!name||!actionId)throw Error('Название и Action ID обязательны');
+  const phrases=[...new Set($('phrases').value.split(/[\r\n,;]+/).map(x=>x.trim()).filter(Boolean))];
+  const params=JSON.parse($('params').value||'{}');if(!params||Array.isArray(params)||typeof params!=='object')throw Error('Параметры должны быть JSON-объектом');
+  const own=new Set([name,...phrases].map(norm));
+  for(const c of doc.commands){if(c.id===editingId)continue;for(const x of [c.name,...(c.phrases||[])])if(own.has(norm(x)))throw Error('Совпадение фразы с командой «'+c.name+'»')}
+  const item={id:editingId||crypto.randomUUID(),actionId,name,phrases,params,enabled:$('enabled').checked};
+  if(ssid)item.ssid=ssid;
+  doc.commands=doc.commands.filter(c=>c.id!==editingId);doc.commands.push(item);
+  render();closeForm();setStatus('Изменения пока в памяти браузера. Нажми «Сохранить JSON» для экспорта.');
+ }catch(e){setStatus('Не сохранено: '+e.message)}
+};
+$('newDoc').onclick=()=>{if(confirm('Создать пустой каталог? Несохранённые изменения будут потеряны.')){doc={schemaVersion:1,revision:0,updatedAt:0,commands:[]};render();setStatus('Создан пустой каталог.')}};
+$('openFile').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{const parsed=JSON.parse(await file.text());validate(parsed);doc=parsed;render();setStatus('Загружено записей: '+doc.commands.length)}catch(err){setStatus('Не удалось открыть файл: '+err.message)}e.target.value=''};
+$('download').onclick=()=>{try{doc.schemaVersion=1;doc.updatedAt=Date.now();validate(doc);const blob=new Blob([JSON.stringify(doc,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='revision-command-registry.json';a.click();URL.revokeObjectURL(url);setStatus('JSON-каталог сохранён. Его можно импортировать в RE:Vision или открыть на другом ПК.')}catch(e){setStatus('Экспорт не выполнен: '+e.message)}};
+render();
+</script></body></html>
