@@ -34,32 +34,45 @@ const DEFAULTS = [
   {id:'builtin-open-app',name:'Открыть RE:Vision / Janus',action:'open_app',phrases:['открой janus','открой ревижн']}
 ];
 
+function readStoredValue(key) {
+  let raw='';
+  try { if(typeof localStorage!=='undefined') raw=localStorage.getItem(key)||''; } catch(e) {}
+  if(!raw) { try { if(typeof wx!=='undefined' && typeof wx.getStorageSync==='function') raw=wx.getStorageSync(key)||''; } catch(e) {} }
+  try { return typeof raw==='string'?JSON.parse(raw||'null'):raw; } catch(e) { return null; }
+}
+function decorateRows(rows) {
+  return rows.map(row=>Object.assign({},row,{
+    phrases:Array.isArray(row.phrases)?row.phrases:[],
+    enabled:row.enabled!==false,
+    phrasesLabel:(Array.isArray(row.phrases)?row.phrases:[]).join(', '),
+    enabledLabel:row.enabled===false?'отключена':'включена',
+    toggleLabel:row.enabled===false?'Включить':'Отключить'
+  }));
+}
 function readRows() {
-  let raw = '';
-  try { if (typeof localStorage !== 'undefined') raw = localStorage.getItem(KEY) || ''; } catch (e) {}
-  if (!raw) { try { if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') raw = wx.getStorageSync(KEY) || ''; } catch (e) {} }
-  try {
-    const parsed = typeof raw === 'string' ? JSON.parse(raw || 'null') : raw;
-    if (Array.isArray(parsed)) return parsed.map(row => Object.assign({},row,{
-      phrasesLabel:(row.phrases||[]).join(', '),
-      enabledLabel:row.enabled===false?'отключена':'включена',
-      toggleLabel:row.enabled===false?'Включить':'Отключить'
-    }));
-  } catch (e) {}
-  const rows=DEFAULTS.map(row => Object.assign({enabled:true,deviceName:'',networkName:'',commandPhrase:''},row));
-  let legacy='';
-  try { if (typeof localStorage !== 'undefined') legacy=localStorage.getItem('revision_wifi_command_names')||''; } catch(e) {}
-  if (!legacy) { try { if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') legacy=wx.getStorageSync('revision_wifi_command_names')||''; } catch(e) {} }
-  try {
-    const oldRows=typeof legacy==='string'?JSON.parse(legacy||'[]'):legacy;
-    if(Array.isArray(oldRows)) oldRows.forEach((old,index)=>{
-      if(!old||!old.ssid||!old.commandName)return;
-      rows.push({id:'legacy-wifi-'+index+'-'+String(old.ssid),name:String(old.commandName),action:'wifi_connect',
-        phrases:Array.isArray(old.phrases)?old.phrases:[],deviceName:'',networkName:String(old.ssid),commandPhrase:'',
-        enabled:true,custom:true});
+  const stored=readStoredValue(KEY);
+  const rows=Array.isArray(stored)?stored.filter(row=>row&&typeof row==='object'):[];
+  // Always backfill every built-in action. Existing user edits to a built-in row win.
+  DEFAULTS.forEach(def=>{
+    const existing=rows.find(row=>row.id===def.id);
+    if(!existing) rows.push(Object.assign({enabled:true,deviceName:'',networkName:'',commandPhrase:''},def));
+  });
+  // Migrate legacy Wi-Fi aliases even when the universal registry already exists.
+  const legacy=readStoredValue('revision_wifi_command_names');
+  if(Array.isArray(legacy)) legacy.forEach((old,index)=>{
+    if(!old||!old.ssid||!old.commandName) return;
+    const id='legacy-wifi-'+index+'-'+String(old.ssid);
+    const already=rows.some(row=>row.id===id || (row.action==='wifi_connect'
+      && String(row.networkName||'')===String(old.ssid)
+      && String(row.name||'')===String(old.commandName)));
+    if(!already) rows.push({
+      id,name:String(old.commandName),action:'wifi_connect',
+      phrases:Array.isArray(old.phrases)?old.phrases:[],
+      deviceName:'',networkName:String(old.ssid),commandPhrase:'',
+      enabled:true,custom:true
     });
-  } catch(e) {}
-  return rows.map(row=>Object.assign({},row,{phrasesLabel:(row.phrases||[]).join(', '),enabledLabel:'включена',toggleLabel:'Отключить'}));
+  });
+  return decorateRows(rows);
 }
 function writeRows(rows) {
   const raw = JSON.stringify(rows);
@@ -107,11 +120,11 @@ export default {
   onLoad() {
     const rows=readRows();
     this.loadTrustedNetworks();
-    let hasRegistry=false;
-    try { if (typeof localStorage !== 'undefined') hasRegistry=!!localStorage.getItem(KEY); } catch(e) {}
-    if (!hasRegistry) { try { if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') hasRegistry=!!wx.getStorageSync(KEY); } catch(e) {} }
-    if (!hasRegistry) { try { writeRows(rows); } catch(e) { console.warn('[RE:Vision] cannot initialize command registry',e); } }
-    this.setData({rows:rows.map(row=>Object.assign({},row,{phrasesLabel:(row.phrases||[]).join(', '),enabledLabel:row.enabled===false?'отключена':'включена',toggleLabel:row.enabled===false?'Включить':'Отключить'})),statusText:'Команд в каталоге: '+rows.length+'.'});
+    // Persist the merged catalogue so missing built-ins and legacy Wi-Fi aliases
+    // are restored once and remain available on subsequent visits.
+    try { writeRows(rows); }
+    catch(e) { console.warn('[RE:Vision] cannot update command registry',e); }
+    this.setData({rows,statusText:'Команд в каталоге: '+rows.length+'. Включая встроенные действия агента и сохранённые пользовательские команды.'});
   },
   async loadTrustedNetworks() {
     const token=readToken();
