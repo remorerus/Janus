@@ -1,6 +1,8 @@
 package com.ymid.wakeonlan.ui;
 
 import android.app.AlertDialog;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.Gravity;
@@ -23,6 +25,7 @@ import com.ymid.wakeonlan.voice.VoiceBridgeAccessibilityService;
 
 import java.io.BufferedReader;
 import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -38,6 +41,8 @@ import java.util.concurrent.Executors;
  */
 public final class CommandManagerActivity extends AppCompatActivity {
     private static final String BRIDGE = "http://127.0.0.1:38761";
+    private static final int REQUEST_EXPORT = 4101;
+    private static final int REQUEST_IMPORT = 4102;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private LinearLayout list;
     private TextView status;
@@ -91,6 +96,15 @@ public final class CommandManagerActivity extends AppCompatActivity {
         add.setOnClickListener(v -> editCommand(null));
         root.addView(add);
 
+        Button export = new Button(this);
+        export.setText("Экспорт каталога для Windows");
+        export.setOnClickListener(v -> chooseExport());
+        root.addView(export);
+        Button importFile = new Button(this);
+        importFile.setText("Импорт каталога с ПК");
+        importFile.setOnClickListener(v -> chooseImport());
+        root.addView(importFile);
+
         TextView ssids = new TextView(this);
         ssids.setTextSize(12);
         ssids.setPadding(0, dp(8), 0, dp(12));
@@ -106,6 +120,70 @@ public final class CommandManagerActivity extends AppCompatActivity {
     }
 
     private TextView ssidView;
+
+    private void chooseExport() {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        intent.putExtra(Intent.EXTRA_TITLE, "revision-command-registry.json");
+        startActivityForResult(intent, REQUEST_EXPORT);
+    }
+
+    private void chooseImport() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        startActivityForResult(intent, REQUEST_IMPORT);
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        if (requestCode == REQUEST_EXPORT) {
+            JsonObject snapshot = registry.deepCopy();
+            snapshot.remove("ok");
+            io.execute(() -> {
+                try (OutputStream output = getContentResolver().openOutputStream(uri, "w")) {
+                    if (output == null) throw new IllegalStateException("Не удалось открыть файл для записи");
+                    output.write(snapshot.toString().getBytes(StandardCharsets.UTF_8));
+                    output.flush();
+                    runOnUiThread(() -> status.setText("Каталог экспортирован. Этот JSON можно открыть в Windows-редакторе."));
+                } catch (Exception e) {
+                    runOnUiThread(() -> status.setText("Ошибка экспорта: " + safeMessage(e)));
+                }
+            });
+        } else if (requestCode == REQUEST_IMPORT) {
+            io.execute(() -> {
+                try (InputStream input = getContentResolver().openInputStream(uri);
+                     ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+                    if (input == null) throw new IllegalStateException("Не удалось открыть выбранный файл");
+                    byte[] buffer = new byte[4096];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) {
+                        bytes.write(buffer, 0, count);
+                        if (bytes.size() > 65536) throw new IllegalArgumentException("Файл больше 64 КиБ");
+                    }
+                    JsonObject imported = JsonParser.parseString(
+                            new String(bytes.toByteArray(), StandardCharsets.UTF_8)).getAsJsonObject();
+                    if (!imported.has("schemaVersion") || imported.get("schemaVersion").getAsInt() != 1
+                            || !imported.has("commands") || !imported.get("commands").isJsonArray()) {
+                        throw new IllegalArgumentException("Неподдерживаемая схема каталога");
+                    }
+                    JsonObject saved = request("PUT", "/commands/registry", imported);
+                    runOnUiThread(() -> {
+                        registry = saved;
+                        registry.remove("ok");
+                        status.setText("Импортировано записей: " + registry.getAsJsonArray("commands").size()
+                                + ". Ревизия: " + registry.get("revision").getAsLong());
+                        renderCommands();
+                    });
+                } catch (Exception e) {
+                    runOnUiThread(() -> status.setText("Ошибка импорта: " + safeMessage(e)));
+                }
+            });
+        }
+    }
 
     private void refresh() {
         status.setText("Читаю каталог и SSID из RE:Vision…");
