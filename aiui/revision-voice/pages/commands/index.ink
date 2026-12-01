@@ -1,0 +1,147 @@
+<script def>
+{
+  "navigationBarTitleText": "Редактор команд",
+  "description": "Универсальный каталог голосовых команд RE:Vision. Редактирует фразы и параметры существующих действий, позволяет добавлять пользовательские команды."
+}
+</script>
+
+<script setup>
+const KEY = 'revision_command_registry';
+const ACTIONS = ["list","status","wake","shutdown","wifi_enable","wifi_disable","wifi","wifi_connect","wifi_status","wifi_list","wifi_names","bridge_settings","show_widget","windows_status","windows_lock","windows_launch","windows_ssh_launch","windows_shutdown","windows_restart","windows_cancel_shutdown","open_app"];
+const DEFAULTS = [
+  {id:'builtin-list',name:'Список устройств',action:'list',phrases:['покажи устройства','список устройств','какие устройства сохранены']},
+  {id:'builtin-status',name:'Проверка устройства',action:'status',phrases:['проверь устройство']},
+  {id:'builtin-wake',name:'Включить устройство',action:'wake',phrases:['включи устройство']},
+  {id:'builtin-shutdown',name:'Выключить устройство',action:'shutdown',phrases:['выключи компьютер','выключи устройство']},
+  {id:'builtin-wifi-on',name:'Включить Wi-Fi',action:'wifi_enable',phrases:['включи вай фай','включи wi fi','подними wi fi']},
+  {id:'builtin-wifi-off',name:'Выключить Wi-Fi',action:'wifi_disable',phrases:['выключи вай фай','отключи wi fi','выруби вайфай']},
+  {id:'builtin-wifi-settings',name:'Настройки Wi-Fi',action:'wifi',phrases:['открой настройки wi fi']},
+  {id:'builtin-wifi-connect',name:'Подключиться к Wi-Fi',action:'wifi_connect',phrases:['подключись к сети']},
+  {id:'builtin-wifi-status',name:'Статус Wi-Fi',action:'wifi_status',phrases:['проверь wi fi','какая сеть подключена']},
+  {id:'builtin-wifi-list',name:'Список Wi-Fi сетей',action:'wifi_list',phrases:['покажи доступные сети']},
+  {id:'builtin-wifi-names',name:'Имена команд Wi-Fi',action:'wifi_names',phrases:['имена команд wi fi']},
+  {id:'builtin-bridge',name:'Настройки Voice Bridge',action:'bridge_settings',phrases:['открой voice bridge','настройки ревижн']},
+  {id:'builtin-widget',name:'Виджет состояния',action:'show_widget',phrases:['покажи виджет ревижн']},
+  {id:'builtin-win-status',name:'Статус Windows Agent',action:'windows_status',phrases:['проверь windows agent']},
+  {id:'builtin-win-lock',name:'Заблокировать Windows',action:'windows_lock',phrases:['заблокируй компьютер']},
+  {id:'builtin-win-launch',name:'Команда Windows Agent',action:'windows_launch',phrases:['выполни команду на компьютере']},
+  {id:'builtin-win-ssh',name:'Команда Win SSH',action:'windows_ssh_launch',phrases:['выполни ssh команду']},
+  {id:'builtin-win-shutdown',name:'Устаревшее выключение Windows',action:'windows_shutdown',phrases:[]},
+  {id:'builtin-win-restart',name:'Перезагрузить Windows',action:'windows_restart',phrases:['перезагрузи windows']},
+  {id:'builtin-win-cancel',name:'Отменить выключение Windows',action:'windows_cancel_shutdown',phrases:['отмени выключение']},
+  {id:'builtin-open-app',name:'Открыть RE:Vision / Janus',action:'open_app',phrases:['открой janus','открой ревижн']}
+];
+
+function readRows() {
+  let raw = '';
+  try { if (typeof localStorage !== 'undefined') raw = localStorage.getItem(KEY) || ''; } catch (e) {}
+  if (!raw) { try { if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') raw = wx.getStorageSync(KEY) || ''; } catch (e) {} }
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw || 'null') : raw;
+    if (Array.isArray(parsed)) return parsed;
+  } catch (e) {}
+  return DEFAULTS.map(row => Object.assign({enabled:true,deviceName:'',networkName:'',commandPhrase:''},row));
+}
+function writeRows(rows) {
+  const raw = JSON.stringify(rows);
+  let saved = false;
+  try { if (typeof wx !== 'undefined' && typeof wx.setStorageSync === 'function') { wx.setStorageSync(KEY,raw); saved = wx.getStorageSync(KEY) === raw; } } catch (e) {}
+  try { if (typeof localStorage !== 'undefined') { localStorage.setItem(KEY,raw); saved = saved || localStorage.getItem(KEY) === raw; } } catch (e) {}
+  if (!saved) throw new Error('AIUI не подтвердил сохранение каталога.');
+}
+function norm(value) { return String(value || '').toLowerCase().replace(/ё/g,'е').replace(/[^a-zа-я0-9]/g,''); }
+function parsePhrases(value) {
+  const seen = new Set(); const out = [];
+  String(value || '').split(/[\r\n,;]+/).forEach(v => { const p=v.trim(); const n=norm(p); if(p && n && !seen.has(n)){seen.add(n);out.push(p);} });
+  return out;
+}
+export default {
+  data: { rows:[], editingId:'', name:'', action:'list', phrasesText:'', deviceName:'', networkName:'', commandPhrase:'', enabled:true, statusText:'Каталог команд загружается…' },
+  onLoad() {
+    const rows=readRows();
+    try { if (!localStorage.getItem(KEY) && typeof wx !== 'undefined') writeRows(rows); } catch(e) { try { writeRows(rows); } catch(ignored) {} }
+    this.setData({rows,statusText:'Команд в каталоге: '+rows.length+'.'});
+  },
+  onNameInput(e){this.setData({name:e.detail.value||''});},
+  onActionInput(e){this.setData({action:String(e.detail.value||'').trim().toLowerCase()});},
+  onPhrasesInput(e){this.setData({phrasesText:e.detail.value||''});},
+  onDeviceInput(e){this.setData({deviceName:e.detail.value||''});},
+  onNetworkInput(e){this.setData({networkName:e.detail.value||''});},
+  onCommandInput(e){this.setData({commandPhrase:e.detail.value||''});},
+  editRow(e) {
+    const id=String(e.currentTarget.dataset.id||''); const row=this.data.rows.find(x=>x.id===id); if(!row)return;
+    this.setData({editingId:id,name:row.name||'',action:row.action||'list',phrasesText:[row.name].concat(row.phrases||[]).filter(Boolean).join('\n'),deviceName:row.deviceName||'',networkName:row.networkName||'',commandPhrase:row.commandPhrase||'',enabled:row.enabled!==false,statusText:'Редактирование: '+row.name});
+  },
+  toggleRow(e) {
+    const id=String(e.currentTarget.dataset.id||'');
+    const rows=this.data.rows.map(row=>row.id===id?Object.assign({},row,{enabled:row.enabled===false}):row);
+    try {writeRows(rows);this.setData({rows,statusText:'Состояние команды изменено.'});} catch(err){this.setData({statusText:String(err.message||err)});}
+  },
+  deleteRow(e) {
+    const id=String(e.currentTarget.dataset.id||''); const rows=this.data.rows.filter(row=>row.id!==id);
+    try {writeRows(rows);this.setData({rows,statusText:'Команда удалена из локального каталога.'});if(this.data.editingId===id)this.clearForm();}catch(err){this.setData({statusText:String(err.message||err)});}
+  },
+  clearForm(){this.setData({editingId:'',name:'',action:'list',phrasesText:'',deviceName:'',networkName:'',commandPhrase:'',enabled:true,statusText:'Форма очищена.'});},
+  saveRow() {
+    const name=String(this.data.name||'').trim(), action=String(this.data.action||'').trim().toLowerCase();
+    if(!name){this.setData({statusText:'Укажи название команды.'});return;}
+    if(!ACTIONS.includes(action) || action==='custom_command' || action==='command_editor'){this.setData({statusText:'Недопустимое действие. Укажи один из поддерживаемых action ID.'});return;}
+    const phrases=parsePhrases(this.data.phrasesText).filter(p=>norm(p)!==norm(name));
+    if(!phrases.length){this.setData({statusText:'Добавь хотя бы одну произносимую фразу.'});return;}
+    const id=this.data.editingId||('custom-'+Date.now());
+    const rows=this.data.rows.filter(row=>row.id!==id);
+    const aliases=[name].concat(phrases).map(norm);
+    const conflict=rows.find(row=>[row.name].concat(row.phrases||[]).some(p=>aliases.includes(norm(p))));
+    if(conflict){this.setData({statusText:'Фраза уже используется командой «'+conflict.name+'». Устрани совпадение.'});return;}
+    const row={id,name,action,phrases,deviceName:String(this.data.deviceName||'').trim(),networkName:String(this.data.networkName||'').trim(),commandPhrase:String(this.data.commandPhrase||'').trim(),enabled:this.data.enabled!==false,custom:!id.startsWith('builtin-')};
+    rows.push(row);
+    try {writeRows(rows);this.setData({rows,editingId:'',name:'',action:'list',phrasesText:'',deviceName:'',networkName:'',commandPhrase:'',enabled:true,statusText:'Команда сохранена. Для новой фразы AIUI использует custom_command только если не распознал встроенное действие.'});} catch(err){this.setData({statusText:String(err.message||err)});}
+  }
+};
+</script>
+
+<page>
+  <view class="panel">
+    <text class="heading">Универсальный редактор команд</text>
+    <text class="detail">Редактируй фразы и параметры. Новые записи связываются с поддерживаемыми действиями RE:Vision; новый тип действия требует отдельной реализации в коде.</text>
+    <text class="section">Название команды</text>
+    <input value="{{name}}" bindinput="onNameInput" placeholder="Например: Музыка — пауза" />
+    <text class="section">Action ID</text>
+    <input value="{{action}}" bindinput="onActionInput" placeholder="Например: windows_launch" />
+    <text class="hint">Поддерживаемые действия: list, status, wake, shutdown, wifi_enable, wifi_disable, wifi, wifi_connect, wifi_status, wifi_list, wifi_names, bridge_settings, show_widget, windows_status, windows_lock, windows_launch, windows_ssh_launch, windows_shutdown, windows_restart, windows_cancel_shutdown, open_app</text>
+    <text class="section">Голосовые фразы (каждая с новой строки)</text>
+    <textarea value="{{phrasesText}}" bindinput="onPhrasesInput" placeholder="Пауза музыки&#10;Останови AIMP" />
+    <text class="section">Параметры (если нужны)</text>
+    <input value="{{deviceName}}" bindinput="onDeviceInput" placeholder="Точное имя устройства, например Студио локал" />
+    <input value="{{networkName}}" bindinput="onNetworkInput" placeholder="SSID / имя Wi-Fi" />
+    <input value="{{commandPhrase}}" bindinput="onCommandInput" placeholder="Команда для Windows Agent" />
+    <button bindtap="saveRow">Сохранить команду</button>
+    <button bindtap="clearForm">Новая команда / очистить</button>
+    <text class="section">Каталог команд</text>
+    <view class="record" ink:for="{{rows}}" ink:key="id">
+      <text class="recordTitle">{{item.name}}</text>
+      <text class="detail">{{item.action}} · {{item.enabled ? 'включена' : 'отключена'}}</text>
+      <text class="detail">Фразы: {{item.phrases.join(', ')}}</text>
+      <view class="actions">
+        <button data-id="{{item.id}}" bindtap="editRow">Изменить</button>
+        <button data-id="{{item.id}}" bindtap="toggleRow">{{item.enabled ? 'Отключить' : 'Включить'}}</button>
+        <button data-id="{{item.id}}" bindtap="deleteRow">Удалить</button>
+      </view>
+    </view>
+    <text class="status">{{statusText}}</text>
+  </view>
+</page>
+
+<style>
+.panel { display:flex; flex-direction:column; gap:10px; padding:16px; color:#40ff5e; }
+.heading { font-size:22px; font-weight:700; }
+.section { font-size:16px; font-weight:700; margin-top:8px; }
+.detail,.hint { font-size:13px; line-height:1.35; opacity:.9; }
+input,textarea { border:2px solid #40ff5e; border-radius:8px; padding:8px; color:#40ff5e; min-height:42px; }
+textarea { min-height:90px; }
+button { border:2px solid #40ff5e; color:#40ff5e; }
+.record { display:flex; flex-direction:column; gap:6px; padding:10px; border:1px solid #40ff5e; border-radius:8px; }
+.recordTitle { font-size:16px; font-weight:700; }
+.actions { display:flex; flex-direction:row; gap:6px; flex-wrap:wrap; }
+.status { font-size:14px; margin-top:10px; }
+</style>
