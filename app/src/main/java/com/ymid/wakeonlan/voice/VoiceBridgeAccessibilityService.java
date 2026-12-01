@@ -563,7 +563,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 suppliedToken = headerValue;
             }
         }
-        if (contentLength < 0 || contentLength > 8192) {
+        if (contentLength < 0 || contentLength > 65536) {
             writeResponse(socket.getOutputStream(), 413, error("body_too_large"));
             return;
         }
@@ -584,7 +584,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         String path = target.split("\\?", 2)[0];
         Log.i(TAG, "HTTP " + method + " " + path);
         boolean protectedEndpoint =
-                ("GET".equals(method) && ("/devices".equals(path) || "/status".equals(path))) ||
+                ("GET".equals(method) && ("/devices".equals(path) || "/status".equals(path) || "/commands/registry".equals(path))) ||
+                ("PUT".equals(method) && "/commands/registry".equals(path)) ||
                 ("POST".equals(method) && ("/command".equals(path) || "/wifi".equals(path) || "/wifi/toggle".equals(path))) ||
                 ("GET".equals(method) && ("/wifi/status".equals(path) || "/wifi/networks".equals(path) || "/wifi/trusted".equals(path) || "/windows/status".equals(path))) ||
                 ("POST".equals(method) && ("/app/open".equals(path) || "/wifi".equals(path) || "/wifi/connect".equals(path) || "/wifi/toggle".equals(path))) ||
@@ -609,6 +610,10 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             writeResponse(socket.getOutputStream(), 200, openAccessibilitySettings());
         } else if ("POST".equals(method) && "/app/open".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, openCompanionApplication());
+        } else if ("GET".equals(method) && "/commands/registry".equals(path)) {
+            writeResponse(socket.getOutputStream(), 200, readCommandRegistry());
+        } else if ("PUT".equals(method) && "/commands/registry".equals(path)) {
+            writeResponse(socket.getOutputStream(), 200, writeCommandRegistry(new String(body, StandardCharsets.UTF_8)));
         } else if ("GET".equals(method) && "/devices".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, listDevices());
         } else if ("GET".equals(method) && "/status".equals(path)) {
@@ -940,6 +945,88 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             return denied;
         } catch (Exception e) {
             return error("wifi_scan_failed");
+        }
+    }
+
+    private static final String COMMAND_REGISTRY_PREFS = "revision_command_registry";
+    private static final String COMMAND_REGISTRY_KEY = "document";
+
+    /** Read-only registry contract shared by the Android and Windows managers. */
+    private JsonObject readCommandRegistry() {
+        String raw = getSharedPreferences(COMMAND_REGISTRY_PREFS, MODE_PRIVATE)
+                .getString(COMMAND_REGISTRY_KEY, null);
+        if (raw == null || raw.trim().isEmpty()) {
+            JsonObject empty = new JsonObject();
+            empty.addProperty("schemaVersion", 1);
+            empty.addProperty("revision", 0);
+            empty.addProperty("updatedAt", 0);
+            empty.add("commands", new JsonArray());
+            empty.addProperty("ok", true);
+            return empty;
+        }
+        try {
+            JsonObject document = JsonParser.parseString(raw).getAsJsonObject();
+            document.addProperty("ok", true);
+            return document;
+        } catch (Exception e) {
+            Log.e(TAG, "Stored command registry is invalid; refusing to overwrite it", e);
+            JsonObject response = error("command_registry_corrupt");
+            response.addProperty("message", "Сохранённый каталог повреждён. Экспортируй резервную копию до восстановления.");
+            return response;
+        }
+    }
+
+    /** Validate and atomically persist the complete versioned registry document. */
+    private JsonObject writeCommandRegistry(String raw) {
+        try {
+            JsonObject document = JsonParser.parseString(raw).getAsJsonObject();
+            if (!document.has("schemaVersion") || document.get("schemaVersion").getAsInt() != 1
+                    || !document.has("commands") || !document.get("commands").isJsonArray()) {
+                return error("command_registry_schema_invalid");
+            }
+            JsonArray commands = document.getAsJsonArray("commands");
+            if (commands.size() > 500) return error("command_registry_too_many_commands");
+            java.util.HashSet<String> ids = new java.util.HashSet<>();
+            for (com.google.gson.JsonElement element : commands) {
+                if (!element.isJsonObject()) return error("command_registry_item_invalid");
+                JsonObject item = element.getAsJsonObject();
+                String id = item.has("id") ? item.get("id").getAsString().trim() : "";
+                String actionId = item.has("actionId") ? item.get("actionId").getAsString().trim() : "";
+                String name = item.has("name") ? item.get("name").getAsString().trim() : "";
+                if (id.isEmpty() || id.length() > 80 || !ids.add(id)
+                        || actionId.isEmpty() || actionId.length() > 100
+                        || name.isEmpty() || name.length() > 160) {
+                    return error("command_registry_item_invalid");
+                }
+                if (item.has("phrases")) {
+                    if (!item.get("phrases").isJsonArray() || item.getAsJsonArray("phrases").size() > 100)
+                        return error("command_registry_phrases_invalid");
+                    for (com.google.gson.JsonElement phrase : item.getAsJsonArray("phrases")) {
+                        if (!phrase.isJsonPrimitive() || phrase.getAsString().trim().isEmpty()
+                                || phrase.getAsString().length() > 160)
+                            return error("command_registry_phrase_invalid");
+                    }
+                }
+                if (item.has("enabled") && !item.get("enabled").isJsonPrimitive())
+                    return error("command_registry_enabled_invalid");
+            }
+            long currentRevision = getSharedPreferences(COMMAND_REGISTRY_PREFS, MODE_PRIVATE)
+                    .getLong("revision", 0L);
+            document.addProperty("revision", currentRevision + 1L);
+            document.addProperty("updatedAt", System.currentTimeMillis());
+            String serialized = document.toString();
+            if (serialized.getBytes(StandardCharsets.UTF_8).length > 65536)
+                return error("command_registry_too_large");
+            boolean saved = getSharedPreferences(COMMAND_REGISTRY_PREFS, MODE_PRIVATE).edit()
+                    .putString(COMMAND_REGISTRY_KEY, serialized)
+                    .putLong("revision", currentRevision + 1L)
+                    .commit();
+            if (!saved) return error("command_registry_write_failed");
+            document.addProperty("ok", true);
+            return document;
+        } catch (Exception e) {
+            Log.w(TAG, "Rejected command registry update", e);
+            return error("command_registry_json_invalid");
         }
     }
 
