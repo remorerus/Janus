@@ -38,6 +38,7 @@ public class MainActivity extends AppCompatActivity implements ConsoleHeaderHost
     private static final int MORE_BACKUP = 1;
     private static final int MORE_SETTINGS = 2;
     private static final int MORE_ISSUES = 3;
+    private static final int MORE_COMMANDS = 4;
 
     private ActivityMainBinding binding;
     private NavController navController;
@@ -147,6 +148,7 @@ public class MainActivity extends AppCompatActivity implements ConsoleHeaderHost
         menu.add(Menu.NONE, MORE_BACKUP, 0, R.string.drawer_menu_item_backup);
         menu.add(Menu.NONE, MORE_SETTINGS, 1, R.string.drawer_menu_item_settings);
         menu.add(Menu.NONE, MORE_ISSUES, 2, R.string.drawer_menu_item_github);
+        menu.add(Menu.NONE, MORE_COMMANDS, 3, "Менеджер команд");
         menu.add(Menu.NONE, Menu.NONE, 3, getString(R.string.drawer_menu_header_version, BuildConfig.VERSION_NAME)).setEnabled(false);
         popup.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
@@ -158,6 +160,9 @@ public class MainActivity extends AppCompatActivity implements ConsoleHeaderHost
                     return true;
                 case MORE_ISSUES:
                     startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(ISSUES_URL)));
+                    return true;
+                case MORE_COMMANDS:
+                    startActivity(new Intent(this, CommandManagerActivity.class));
                     return true;
                 default:
                     return false;
