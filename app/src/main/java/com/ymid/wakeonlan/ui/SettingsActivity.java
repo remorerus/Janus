@@ -312,7 +312,11 @@ public class SettingsActivity extends AppCompatActivity {
                                                             EditText endpoints = new EditText(requireContext());
                                                             endpoints.setSingleLine(false);
                                                             endpoints.setMinLines(3);
-                                                            endpoints.setHint("Адреса Windows Agent — по одному на строку, например http://192.168.1.10:47821");
+                                                            endpoints.setHint("Адреса Windows Agent — по одному на строку, например http://192.168.1.103:47821");
+                                                            android.widget.TextView endpointHint = new android.widget.TextView(requireContext());
+                                                            endpointHint.setText("Первая строка — основной адрес. При смене IP замени старые адреса новым, а не добавляй его после старого.");
+                                                            endpointHint.setTextSize(13);
+                                                            endpointHint.setPadding(0, editPad / 3, 0, editPad / 3);
                                                             java.util.LinkedHashSet<String> endpointValues = new java.util.LinkedHashSet<>();
                                                             try {
                                                                 org.json.JSONArray savedEndpoints = new org.json.JSONArray(
@@ -327,6 +331,7 @@ public class SettingsActivity extends AppCompatActivity {
                                                             endpoints.setText(android.text.TextUtils.join("\n", endpointValues));
                                                             editFields.addView(displayName);
                                                             editFields.addView(aliases);
+                                                            editFields.addView(endpointHint);
                                                             editFields.addView(endpoints);
                                                             new AlertDialog.Builder(requireContext())
                                                                     .setTitle("Имя, голосовые имена и IP-адреса")
