@@ -58,7 +58,7 @@ function render(){
  doc.commands.forEach(c=>{
   const box=document.createElement('section');box.className='item';
   const h=document.createElement('h3');h.textContent=c.name;box.append(h);
-  const meta=document.createElement('div');meta.className='muted';meta.textContent='Action: '+c.actionId+(c.ssid?' · SSID: '+c.ssid:'')+' · '+(c.enabled===false?'выключена':'включена');box.append(meta);
+  const meta=document.createElement('div');meta.className='muted';meta.textContent='Action: '+c.actionId+(c.ssid?' · SSID: '+c.ssid:'')+(c.deviceName?' · устройство: '+c.deviceName:'')+' · '+(c.enabled===false?'выключена':'включена');box.append(meta);
   const p=document.createElement('p');p.textContent='Фразы: '+(c.phrases||[]).join(' / ');box.append(p);
   const row=document.createElement('div');row.className='row';
   const edit=document.createElement('button');edit.textContent='Изменить';edit.className='secondary';edit.onclick=()=>openForm(c);
