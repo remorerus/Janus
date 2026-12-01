@@ -154,7 +154,12 @@ public final class CommandManagerActivity extends AppCompatActivity {
                 }
             });
         } else if (requestCode == REQUEST_IMPORT) {
-            io.execute(() -> {
+            new AlertDialog.Builder(this)
+                    .setTitle("Заменить каталог?")
+                    .setMessage("Выбранный JSON заменит текущий каталог команд на очках. Перед импортом при необходимости экспортируй резервную копию.")
+                    .setNegativeButton("Отмена", null)
+                    .setPositiveButton("Импортировать", (dialog, which) -> {
+                        io.execute(() -> {
                 try (InputStream input = getContentResolver().openInputStream(uri);
                      ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
                     if (input == null) throw new IllegalStateException("Не удалось открыть выбранный файл");
@@ -180,8 +185,9 @@ public final class CommandManagerActivity extends AppCompatActivity {
                     });
                 } catch (Exception e) {
                     runOnUiThread(() -> status.setText("Ошибка импорта: " + safeMessage(e)));
-                }
-            });
+                        }
+                    });
+                    }).show();
         }
     }
 
