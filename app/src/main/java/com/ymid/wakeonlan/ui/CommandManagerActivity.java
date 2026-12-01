@@ -160,7 +160,7 @@ public final class CommandManagerActivity extends AppCompatActivity {
                 }
             });
         } else if (requestCode == REQUEST_IMPORT) {
-            new AlertDialog.Builder(this)
+            AlertDialog importDialog = new AlertDialog.Builder(this)
                     .setTitle("Заменить каталог?")
                     .setMessage("Выбранный JSON заменит текущий каталог команд на очках. Перед импортом при необходимости экспортируй резервную копию.")
                     .setNegativeButton("Отмена", null)
@@ -196,7 +196,9 @@ public final class CommandManagerActivity extends AppCompatActivity {
                     runOnUiThread(() -> status.setText("Ошибка импорта: " + safeMessage(e)));
                         }
                     });
-                    }).show();
+                    });
+            importDialog.setOnShowListener(v -> styleDialog(importDialog));
+            importDialog.show();
         }
     }
 
@@ -438,7 +440,7 @@ public final class CommandManagerActivity extends AppCompatActivity {
     }
 
     private void confirmDelete(JsonObject item) {
-        new AlertDialog.Builder(this)
+        AlertDialog deleteDialog = new AlertDialog.Builder(this)
                 .setTitle("Удалить команду?")
                 .setMessage("Будет удалена только запись «" + value(item, "name") + "». Устройство и Wi-Fi сеть не затрагиваются.")
                 .setNegativeButton("Отмена", null)
@@ -450,7 +452,9 @@ public final class CommandManagerActivity extends AppCompatActivity {
                     }
                     registry.add("commands", updated);
                     saveRegistry();
-                }).show();
+                }).create();
+        deleteDialog.setOnShowListener(v -> styleDialog(deleteDialog));
+        deleteDialog.show();
     }
 
     private void saveRegistry() {
@@ -497,8 +501,11 @@ public final class CommandManagerActivity extends AppCompatActivity {
     private void styleDialog(AlertDialog dialog) {
         if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawable(
                 new android.graphics.drawable.ColorDrawable(Color.BLACK));
-        TextView title = dialog.findViewById(android.R.id.alertTitle);
-        if (title != null) title.setTextColor(Color.WHITE);
+        int titleId = getResources().getIdentifier("alertTitle", "id", "android");
+        if (titleId != 0) {
+            TextView title = dialog.findViewById(titleId);
+            if (title != null) title.setTextColor(Color.WHITE);
+        }
         Button positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
         Button negative = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
         if (positive != null) styleButton(positive);
