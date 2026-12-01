@@ -99,6 +99,12 @@
             android:theme="@style/Theme.WakeOnLan.NoDrawerActivity" />
 
         <activity
+            android:name=".ui.CommandManagerActivity"
+            android:exported="false"
+            android:label="Менеджер команд"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".ui.SettingsActivity"
             android:exported="false" />
 
