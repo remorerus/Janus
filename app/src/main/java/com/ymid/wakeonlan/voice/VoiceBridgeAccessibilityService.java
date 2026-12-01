@@ -847,6 +847,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         boolean connected = false;
         String ssid = null;
         boolean permissionError = false;
+        boolean ssidResolvedFromSavedNetworkId = false;
 
         try {
             enabled = wifi != null && wifi.isWifiEnabled();
@@ -878,8 +879,24 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             try {
                 WifiInfo info = wifi.getConnectionInfo();
                 if (info != null) {
-                    if (info.getNetworkId() >= 0) connected = true;
+                    int connectedNetworkId = info.getNetworkId();
+                    if (connectedNetworkId >= 0) connected = true;
                     if (ssid == null || ssid.trim().isEmpty()) ssid = info.getSSID();
+                    // Some Rokid firmware returns <unknown ssid> even though the active
+                    // WifiInfo still exposes the saved networkId. Resolve that ID only
+                    // against Android's own saved configuration list.
+                    if ((ssid == null || ssid.trim().isEmpty()
+                            || "<unknown ssid>".equalsIgnoreCase(ssid.trim()))
+                            && connectedNetworkId >= 0 && hasLocationPermission()) {
+                        List<android.net.wifi.WifiConfiguration> saved = wifi.getConfiguredNetworks();
+                        if (saved != null) for (android.net.wifi.WifiConfiguration config : saved) {
+                            if (config != null && config.networkId == connectedNetworkId && config.SSID != null) {
+                                ssid = config.SSID;
+                                ssidResolvedFromSavedNetworkId = true;
+                                break;
+                            }
+                        }
+                    }
                 }
             } catch (SecurityException e) {
                 permissionError = true;
@@ -903,6 +920,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         response.addProperty("locationEnabled", locationOn);
         response.addProperty("permissionRequired", permissionError || !permissionOk);
         response.addProperty("ssidUnreadable", connected && (ssid == null || ssid.isEmpty()));
+        response.addProperty("ssidResolvedFromSavedNetworkId", ssidResolvedFromSavedNetworkId);
         response.addProperty("ok", true);
         response.addProperty("enabled", enabled);
         response.addProperty("connected", connected);
@@ -1264,8 +1282,13 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             long deadline = System.currentTimeMillis() + 20_000L;
             while (System.currentTimeMillis() < deadline) {
                 JsonObject status = wifiStatus();
+                WifiInfo activeInfo = wifi.getConnectionInfo();
+                boolean networkIdMatches = activeInfo != null && activeInfo.getNetworkId() == match.networkId;
+                boolean ssidMatches = status.has("ssid") && target.equals(status.get("ssid").getAsString());
                 if (status.has("connected") && status.get("connected").getAsBoolean()
-                        && status.has("ssid") && target.equals(status.get("ssid").getAsString())) {
+                        && (ssidMatches || networkIdMatches)) {
+                    if (!status.has("ssid")) status.addProperty("ssid", target);
+                    status.addProperty("ssidResolvedFromSavedNetworkId", networkIdMatches && !ssidMatches);
                     status.addProperty("targetSsid", target);
                     status.addProperty("opened", false);
                     status.addProperty("alreadyConnected", false);
