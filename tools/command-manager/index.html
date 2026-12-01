@@ -36,6 +36,7 @@ label{font-weight:600;font-size:14px}.grid{display:grid;grid-template-columns:1f
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
+const supportedActions=new Set(['list','status','wake','shutdown','wifi_enable','wifi_disable','wifi_toggle','wifi','wifi_connect','wifi_status','wifi_list','wifi_names','bridge_settings','show_widget','windows_status','windows_lock','windows_launch','windows_ssh_launch','windows_shutdown','windows_restart','windows_cancel_shutdown','open_app']);
 let doc={schemaVersion:1,revision:0,updatedAt:0,commands:[]},editingId=null;
 function norm(s){return String(s||'').trim().toLocaleLowerCase('ru-RU').replace(/ё/g,'е').replace(/[^\p{L}\p{N}]/gu,'')}
 function setStatus(s){$('status').textContent=s}
@@ -44,7 +45,7 @@ function validate(d){
  if(d.commands.length>500)throw Error('В каталоге больше 500 команд');
  const ids=new Set();
  for(const c of d.commands){
-  if(!c||typeof c.id!=='string'||!c.id||ids.has(c.id)||typeof c.actionId!=='string'||!c.actionId.trim()||typeof c.name!=='string'||!c.name.trim())throw Error('У каждой записи должны быть уникальный id, название и Action ID');
+  if(!c||typeof c.id!=='string'||!c.id||ids.has(c.id)||typeof c.actionId!=='string'||!supportedActions.has(c.actionId.toLowerCase())||typeof c.name!=='string'||!c.name.trim())throw Error('Проверь уникальный ID, название и поддерживаемый Action ID');
   ids.add(c.id);if(c.phrases!==undefined&&!Array.isArray(c.phrases))throw Error('phrases должна быть массивом');
   if((c.phrases||[]).some(p=>typeof p!=='string'||!p.trim()||p.length>160))throw Error('Проверь варианты фраз (до 160 символов каждый)');
  }
