@@ -33,15 +33,6 @@ on:
       - "settings.gradle"
       - "shared-build.gradle"
       - ".github/workflows/build.yml"
-  pull_request:
-    branches:
-      - revision-voice-agent-restored-1.9.25-2026-12-01
-    paths:
-      - "app/**"
-      - "command-manager/**"
-      - "*.gradle"
-      - "settings.gradle"
-      - ".github/workflows/build.yml"
   workflow_dispatch:
 
 concurrency:
