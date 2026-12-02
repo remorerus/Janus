@@ -1,6 +1,10 @@
 package com.ymid.wakeonlan
 
 import android.app.Application
+import android.app.ActivityManager
+import android.os.Build
+import android.os.Process
+import android.util.Log
 import com.ymid.wakeonlan.config.RemoteConfigManager
 import com.ymid.wakeonlan.crash.CrashLogDirectory
 import com.ymid.wakeonlan.crash.CrashReporter
@@ -15,6 +19,24 @@ import java.util.concurrent.Executors
 class JanusApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        Log.i("RevisionProcessTrace", "PROCESS_START package=$packageName pid=${Process.myPid()} uid=${Process.myUid()}")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val activityManager = getSystemService(ActivityManager::class.java)
+                val previousExit = activityManager?.getHistoricalProcessExitReasons(packageName, 0, 5)
+                    ?.firstOrNull()
+                if (previousExit != null) {
+                    Log.w(
+                        "RevisionProcessTrace",
+                        "PREVIOUS_EXIT pid=${previousExit.pid} reason=${previousExit.reason} " +
+                            "status=${previousExit.status} importance=${previousExit.importance} " +
+                            "timestamp=${previousExit.timestamp} process=${previousExit.processName}"
+                    )
+                }
+            } catch (failure: RuntimeException) {
+                Log.w("RevisionProcessTrace", "EXIT_HISTORY_UNAVAILABLE type=${failure.javaClass.simpleName}")
+            }
+        }
         // Prepare local report locations and install the crash handler before
         // starting services or touching the encrypted database.
         CrashLogDirectory.ensure(this)
