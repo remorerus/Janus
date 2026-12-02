@@ -80,7 +80,7 @@ function resolveWifiCommandNetwork(value, configuredMappings) {
     'локалнетворк', 'localnetwork', 'локалнетворк5g', 'localnetwork5g'
   ];
   if (studioNames.includes(wanted) || studioNames.includes(target)) {
-    return { ssid: 'Studio', error: '' };
+    return { ssid: 'STUDIO', error: '' };
   }
   if (localNetworkNames.includes(wanted) || localNetworkNames.includes(target)) {
     return { ssid: 'Local_Network_5G', error: '' };
