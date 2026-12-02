@@ -85,6 +85,7 @@ export default {
   },
 
   refreshStatus() {
+    if (this.refreshing === true) return;
     const token = readToken();
     if (!token) {
       this.setData({
@@ -105,6 +106,7 @@ export default {
       return;
     }
 
+    this.refreshing = true;
     wx.request({
       url: BRIDGE_URL,
       method: 'GET',
@@ -112,6 +114,7 @@ export default {
       timeout: 15000,
       header: { 'x-revision-token': token },
       success: (res) => {
+        this.refreshing = false;
         const body = res && res.data;
         if (!(res && Number(res.statusCode) >= 200 && Number(res.statusCode) < 300
               && body && body.ok === true && Array.isArray(body.devices))) {
@@ -140,6 +143,7 @@ export default {
         });
       },
       fail: (error) => {
+        this.refreshing = false;
         this.setData({
           wifi: 'RE:Vision · нет связи',
           devices: 'Локальный Voice Bridge недоступен',
@@ -151,9 +155,7 @@ export default {
     });
   },
 
-  onCreate() {
-    this.refreshStatus();
-  },
+  onCreate() {},
 
   onAttach() {
     if (this.refreshTimer) clearInterval(this.refreshTimer);
