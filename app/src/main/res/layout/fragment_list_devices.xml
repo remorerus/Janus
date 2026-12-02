@@ -26,6 +26,7 @@
             android:includeFontPadding="false"
             android:maxLines="8"
             android:padding="0dp"
+            android:text="Читаю статусы устройств…"
             android:textColor="@color/ledOnlineColor"
             android:textSize="9sp"
             tools:text="Wi-Fi · STUDIO&#10;STUDIO · В СЕТИ · IP 192.168.1.106 · SSH порт ✓ · Agent ✓" />
