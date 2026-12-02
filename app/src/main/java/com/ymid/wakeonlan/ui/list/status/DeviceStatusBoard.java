@@ -93,7 +93,6 @@ public final class DeviceStatusBoard {
         return addressChanged;
     }
 
-    @MainThread
     public synchronized DeviceStatus getStatus(int deviceId) {
         DeviceStatus status = lastStatus.get(deviceId);
         return status == null ? DeviceStatus.UNKNOWN : status;
@@ -104,7 +103,7 @@ public final class DeviceStatusBoard {
         sshStatus.put(deviceId, sshResult);
         agentStatus.put(deviceId, agentResult);
         serviceMeasuredAt.put(deviceId, System.currentTimeMillis());
-        changes.setValue(SystemClock.elapsedRealtime());
+        changes.postValue(SystemClock.elapsedRealtime());
     }
 
     public synchronized int getSshStatus(int deviceId) {
@@ -122,18 +121,15 @@ public final class DeviceStatusBoard {
         return value == null ? 0L : value;
     }
 
-    @MainThread
     public synchronized String getLastActiveAddress(int deviceId) {
         return lastActiveAddress.get(deviceId);
     }
 
     /** Previous endpoint in the most recent confirmed network transition, if any. */
-    @MainThread
     public synchronized String getPreviousActiveAddress(int deviceId) {
         return previousActiveAddress.get(deviceId);
     }
 
-    @MainThread
     public synchronized String getLastActiveMacAddress(int deviceId) {
         return lastActiveMacAddress.get(deviceId);
     }
