@@ -31,6 +31,9 @@ public final class DeviceStatusBoard {
 
     private final Map<Integer, Deque<Long>> latencyHistory = new HashMap<>();
     private final Map<Integer, DeviceStatus> lastStatus = new HashMap<>();
+    private final Map<Integer, Integer> sshStatus = new HashMap<>();
+    private final Map<Integer, Integer> agentStatus = new HashMap<>();
+    private final Map<Integer, Long> serviceMeasuredAt = new HashMap<>();
     private final Map<Integer, String> lastActiveAddress = new HashMap<>();
     private final Map<Integer, String> previousActiveAddress = new HashMap<>();
     private final Map<Integer, String> lastActiveMacAddress = new HashMap<>();
@@ -50,7 +53,7 @@ public final class DeviceStatusBoard {
     }
 
     @MainThread
-    public boolean record(int deviceId, DeviceStatusSnapshot snapshot) {
+    public synchronized boolean record(int deviceId, DeviceStatusSnapshot snapshot) {
         DeviceStatus status = snapshot.getStatus();
         boolean addressChanged = false;
         if (status == DeviceStatus.ONLINE) {
@@ -91,18 +94,47 @@ public final class DeviceStatusBoard {
     }
 
     @MainThread
-    public String getLastActiveAddress(int deviceId) {
+    public synchronized DeviceStatus getStatus(int deviceId) {
+        DeviceStatus status = lastStatus.get(deviceId);
+        return status == null ? DeviceStatus.UNKNOWN : status;
+    }
+
+    /** Shared cache of the exact SSH-key and Windows-Agent probes shown in device cards. */
+    public synchronized void recordConnectionServices(int deviceId, int sshResult, int agentResult) {
+        sshStatus.put(deviceId, sshResult);
+        agentStatus.put(deviceId, agentResult);
+        serviceMeasuredAt.put(deviceId, System.currentTimeMillis());
+        changes.setValue(SystemClock.elapsedRealtime());
+    }
+
+    public synchronized int getSshStatus(int deviceId) {
+        Integer value = sshStatus.get(deviceId);
+        return value == null ? -2 : value;
+    }
+
+    public synchronized int getAgentStatus(int deviceId) {
+        Integer value = agentStatus.get(deviceId);
+        return value == null ? -2 : value;
+    }
+
+    public synchronized long getServiceMeasuredAt(int deviceId) {
+        Long value = serviceMeasuredAt.get(deviceId);
+        return value == null ? 0L : value;
+    }
+
+    @MainThread
+    public synchronized String getLastActiveAddress(int deviceId) {
         return lastActiveAddress.get(deviceId);
     }
 
     /** Previous endpoint in the most recent confirmed network transition, if any. */
     @MainThread
-    public String getPreviousActiveAddress(int deviceId) {
+    public synchronized String getPreviousActiveAddress(int deviceId) {
         return previousActiveAddress.get(deviceId);
     }
 
     @MainThread
-    public String getLastActiveMacAddress(int deviceId) {
+    public synchronized String getLastActiveMacAddress(int deviceId) {
         return lastActiveMacAddress.get(deviceId);
     }
 
