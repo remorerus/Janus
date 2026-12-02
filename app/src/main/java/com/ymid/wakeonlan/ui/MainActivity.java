@@ -77,12 +77,6 @@ public class MainActivity extends AppCompatActivity implements ConsoleHeaderHost
     }
 
 
-    @Override
-    protected void onResume() {
-        super.onResume();
-        Log.i("RevisionProcessTrace", "MAIN_ACTIVITY_RESUMED pid=" + android.os.Process.myPid());
-    }
-
     private void applyWindowInsets() {
         int headerTop = binding.consoleHeader.getPaddingTop();
         ViewCompat.setOnApplyWindowInsetsListener(binding.mainRoot, (v, insets) -> {
@@ -203,6 +197,7 @@ public class MainActivity extends AppCompatActivity implements ConsoleHeaderHost
     @Override
     protected void onResume() {
         super.onResume();
+        Log.i("RevisionProcessTrace", "MAIN_ACTIVITY_RESUMED pid=" + android.os.Process.myPid());
         InAppUpdateManager.resumeIfUpdateDownloaded(this);
     }
 
