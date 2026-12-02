@@ -246,6 +246,7 @@ public class DeviceItemViewHolder extends RecyclerView.ViewHolder {
             int agentResult = probeWindowsAgent(target, activeAddress);
             boolean agentPaired = WindowsAgentClient.hasPairedDeviceForDevice(itemView.getContext(), target);
             itemView.post(() -> {
+                statusBoard.recordConnectionServices(targetId, sshResult, agentResult);
                 if (device == null || device.id != targetId) return;
                 if (sshResult == 1) {
                     setServiceState(sshLed, sshState, "SSH OK", 1);
