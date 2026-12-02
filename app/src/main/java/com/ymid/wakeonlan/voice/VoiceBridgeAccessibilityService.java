@@ -774,48 +774,65 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             row.addProperty("name", device.name == null ? "" : device.name);
 
             String boardAddress = board.getLastActiveAddress(device.id);
-            String agentAddress = "";
-            try {
-                if (WindowsAgentClient.hasPairedDeviceForDevice(this, device)) {
-                    agentAddress = WindowsAgentClient.currentAddressForDevice(this, device);
-                }
-            } catch (Exception ignored) { }
-
-            LinkedHashSet<String> candidates = new LinkedHashSet<>();
-            if (agentAddress != null && !agentAddress.trim().isEmpty()) candidates.add(agentAddress.trim());
-            if (boardAddress != null && !boardAddress.trim().isEmpty()) candidates.add(boardAddress.trim());
-            List<String> configuredAddresses = com.ymid.wakeonlan.network.DeviceNetworkProfiles.statusAddresses(device);
-            candidates.addAll(configuredAddresses);
-            if (device.sshAddress != null && !device.sshAddress.trim().isEmpty())
-                candidates.add(device.sshAddress.trim());
-
-            String chosenIp = "";
-            boolean ipCurrent = false;
-            int attempted = 0;
-            for (String candidate : candidates) {
-                if (candidate == null || candidate.trim().isEmpty() || attempted++ >= 3) continue;
-                if (HostReachability.INSTANCE.isReachable(candidate.trim())) {
-                    chosenIp = candidate.trim();
-                    ipCurrent = true;
-                    break;
-                }
-            }
-            if (chosenIp.isEmpty()) {
-                if (agentAddress != null && !agentAddress.trim().isEmpty()) chosenIp = agentAddress.trim();
-                else if (boardAddress != null && !boardAddress.trim().isEmpty()) chosenIp = boardAddress.trim();
-                else if (!configuredAddresses.isEmpty()) chosenIp = configuredAddresses.get(0);
-                else if (device.sshAddress != null) chosenIp = device.sshAddress.trim();
-            }
-
             int sshState = board.getSshStatus(device.id);
             int agentState = board.getAgentStatus(device.id);
             long measuredAt = board.getServiceMeasuredAt(device.id);
+            // Reuse card results only while they are genuinely recent. A home widget
+            // must continue refreshing after the full Android app has been closed.
             boolean cacheFresh = measuredAt > 0L
-                    && System.currentTimeMillis() - measuredAt < 20_000L;
+                    && System.currentTimeMillis() - measuredAt < 6_000L;
+            String verifiedAgentAddress = "";
+
             if (!cacheFresh) {
-                agentState = DeviceConnectionStatusProbe.probeWindowsAgent(this, device, chosenIp);
-                sshState = DeviceConnectionStatusProbe.probeSsh(this, device, chosenIp);
+                JsonObject liveAgent = JsonParser.parseString(
+                        WindowsAgentClient.liveStatusForDevice(this, device).toString()).getAsJsonObject();
+                agentState = liveAgent.has("status") ? liveAgent.get("status").getAsInt() : 0;
+                verifiedAgentAddress = liveAgent.has("address")
+                        ? liveAgent.get("address").getAsString().trim() : "";
+                String sshProbeAddress = !verifiedAgentAddress.isEmpty()
+                        ? verifiedAgentAddress : boardAddress;
+                sshState = DeviceConnectionStatusProbe.probeSsh(this, device, sshProbeAddress);
                 board.recordConnectionServices(device.id, sshState, agentState);
+            } else if (agentState == 1) {
+                // The card's recent HMAC check has already authenticated the saved route.
+                // Read its current registered endpoint only when we have that verified state.
+                verifiedAgentAddress = WindowsAgentClient.currentAddressForDevice(this, device);
+            }
+
+            List<String> configuredAddresses =
+                    com.ymid.wakeonlan.network.DeviceNetworkProfiles.statusAddresses(device);
+            String chosenIp = "";
+            boolean ipCurrent = false;
+
+            // A Windows Agent IP is marked current only after the stored pairing
+            // secret has successfully authenticated that exact discovered Agent.
+            if (agentState == 1 && verifiedAgentAddress != null
+                    && !verifiedAgentAddress.isEmpty()) {
+                chosenIp = verifiedAgentAddress;
+                ipCurrent = true;
+            } else {
+                LinkedHashSet<String> candidates = new LinkedHashSet<>();
+                if (boardAddress != null && !boardAddress.trim().isEmpty())
+                    candidates.add(boardAddress.trim());
+                candidates.addAll(configuredAddresses);
+                if (device.sshAddress != null && !device.sshAddress.trim().isEmpty())
+                    candidates.add(device.sshAddress.trim());
+
+                int attempted = 0;
+                for (String candidate : candidates) {
+                    if (candidate == null || candidate.trim().isEmpty() || attempted++ >= 2) continue;
+                    if (HostReachability.INSTANCE.isReachable(candidate.trim())) {
+                        chosenIp = candidate.trim();
+                        ipCurrent = true;
+                        break;
+                    }
+                }
+            }
+
+            if (chosenIp.isEmpty()) {
+                if (boardAddress != null && !boardAddress.trim().isEmpty()) chosenIp = boardAddress.trim();
+                else if (!configuredAddresses.isEmpty()) chosenIp = configuredAddresses.get(0);
+                else if (device.sshAddress != null) chosenIp = device.sshAddress.trim();
             }
 
             boolean reachable = ipCurrent || sshState == 1 || sshState == 2
