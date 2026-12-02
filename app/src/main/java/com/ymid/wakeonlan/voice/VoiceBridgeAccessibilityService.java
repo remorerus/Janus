@@ -43,6 +43,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.List;
+import java.util.LinkedHashSet;
+import com.ymid.wakeonlan.ui.list.status.DeviceStatusBoard;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -591,6 +593,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 ("GET".equals(method) && ("/devices".equals(path) || "/status".equals(path) || "/commands/registry".equals(path))) ||
                 ("PUT".equals(method) && "/commands/registry".equals(path)) ||
                 ("POST".equals(method) && ("/command".equals(path) || "/wifi".equals(path) || "/wifi/toggle".equals(path))) ||
+                ("GET".equals(method) && "/dashboard/status".equals(path)) ||
                 ("GET".equals(method) && ("/wifi/status".equals(path) || "/wifi/networks".equals(path) || "/wifi/trusted".equals(path) || "/wifi/command-names".equals(path) || "/windows/status".equals(path))) ||
                 ("PUT".equals(method) && "/wifi/command-names".equals(path)) ||
                 ("POST".equals(method) && ("/app/open".equals(path) || "/wifi".equals(path) || "/wifi/connect".equals(path) || "/wifi/toggle".equals(path))) ||
@@ -619,6 +622,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             writeResponse(socket.getOutputStream(), 200, readCommandRegistry());
         } else if ("PUT".equals(method) && "/commands/registry".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, writeCommandRegistry(new String(body, StandardCharsets.UTF_8)));
+        } else if ("GET".equals(method) && "/dashboard/status".equals(path)) {
+            writeResponse(socket.getOutputStream(), 200, dashboardStatus());
         } else if ("GET".equals(method) && "/devices".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, listDevices());
         } else if ("GET".equals(method) && "/status".equals(path)) {
@@ -748,6 +753,82 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         String message = error == null ? "unknown_error" : error.getMessage();
         if (message == null) message = error.getClass().getSimpleName();
         return message.length() > 180 ? message.substring(0, 180) : message;
+    }
+
+    /**
+     * Compact, authenticated snapshot for the persistent Rokid glasses home widget.
+     * It reuses current device-card probe results when fresh and runs the same
+     * key-authentication checks when the full RE:Vision app is not open.
+     */
+    private JsonObject dashboardStatus() {
+        JsonObject response = new JsonObject();
+        response.addProperty("ok", true);
+        response.add("wifi", wifiStatus());
+        response.addProperty("checkedAt", System.currentTimeMillis());
+        JsonArray rows = new JsonArray();
+        DeviceStatusBoard board = DeviceStatusBoard.getInstance();
+
+        for (Device device : DeviceRepository.getInstance(this).getAll()) {
+            JsonObject row = new JsonObject();
+            row.addProperty("id", device.id);
+            row.addProperty("name", device.name == null ? "" : device.name);
+
+            String boardAddress = board.getLastActiveAddress(device.id);
+            String agentAddress = "";
+            try {
+                if (WindowsAgentClient.hasPairedDeviceForDevice(this, device)) {
+                    agentAddress = WindowsAgentClient.currentAddressForDevice(this, device);
+                }
+            } catch (Exception ignored) { }
+
+            LinkedHashSet<String> candidates = new LinkedHashSet<>();
+            if (agentAddress != null && !agentAddress.trim().isEmpty()) candidates.add(agentAddress.trim());
+            if (boardAddress != null && !boardAddress.trim().isEmpty()) candidates.add(boardAddress.trim());
+            List<String> configuredAddresses = com.ymid.wakeonlan.network.DeviceNetworkProfiles.statusAddresses(device);
+            candidates.addAll(configuredAddresses);
+            if (device.sshAddress != null && !device.sshAddress.trim().isEmpty())
+                candidates.add(device.sshAddress.trim());
+
+            String chosenIp = "";
+            boolean ipCurrent = false;
+            int attempted = 0;
+            for (String candidate : candidates) {
+                if (candidate == null || candidate.trim().isEmpty() || attempted++ >= 3) continue;
+                if (HostReachability.INSTANCE.isReachable(candidate.trim())) {
+                    chosenIp = candidate.trim();
+                    ipCurrent = true;
+                    break;
+                }
+            }
+            if (chosenIp.isEmpty()) {
+                if (agentAddress != null && !agentAddress.trim().isEmpty()) chosenIp = agentAddress.trim();
+                else if (boardAddress != null && !boardAddress.trim().isEmpty()) chosenIp = boardAddress.trim();
+                else if (!configuredAddresses.isEmpty()) chosenIp = configuredAddresses.get(0);
+                else if (device.sshAddress != null) chosenIp = device.sshAddress.trim();
+            }
+
+            int sshState = board.getSshStatus(device.id);
+            int agentState = board.getAgentStatus(device.id);
+            long measuredAt = board.getServiceMeasuredAt(device.id);
+            boolean cacheFresh = measuredAt > 0L
+                    && System.currentTimeMillis() - measuredAt < 20_000L;
+            if (!cacheFresh) {
+                agentState = DeviceConnectionStatusProbe.probeWindowsAgent(this, device, chosenIp);
+                sshState = DeviceConnectionStatusProbe.probeSsh(this, device, chosenIp);
+                board.recordConnectionServices(device.id, sshState, agentState);
+            }
+
+            boolean reachable = ipCurrent || sshState == 1 || sshState == 2
+                    || agentState == 1 || agentState == 2 || agentState == 3;
+            row.addProperty("online", reachable);
+            row.addProperty("ip", chosenIp);
+            row.addProperty("ipCurrent", ipCurrent);
+            row.addProperty("ssh", sshState);
+            row.addProperty("agent", agentState);
+            rows.add(row);
+        }
+        response.add("devices", rows);
+        return response;
     }
 
     private JsonObject listDevices() {
