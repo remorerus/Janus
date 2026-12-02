@@ -21,9 +21,9 @@
     {
       "path": "widgets/bridge-status/index",
       "family": "1x2",
-      "placement": "overlay",
-      "displayName": "Состояние RE:Vision",
-      "description": "Показывает доступность приложения RE:Vision и Voice Bridge."
+      "placement": "persistent",
+      "displayName": "Устройства RE:Vision",
+      "description": "Постоянный домашний статус: Wi-Fi, устройства, динамические IP, SSH и Windows Agent."
     }
   ]
 }
