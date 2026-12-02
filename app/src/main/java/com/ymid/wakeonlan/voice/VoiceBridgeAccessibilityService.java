@@ -626,7 +626,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             writeResponse(socket.getOutputStream(), 200, response);
         } else if ("POST".equals(method) && "/app/open".equals(path)) {
             JsonObject response = openMainApp(logClient, logRequestId);
-            writeResponse(socket.getOutputStream(), response.optBoolean("ok") ? 200 : 500, response);
+            writeResponse(socket.getOutputStream(), (response.has("ok") && response.get("ok").getAsBoolean()) ? 200 : 500, response);
         } else if ("POST".equals(method) && "/accessibility/settings".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, openAccessibilitySettings());
         } else if ("GET".equals(method) && "/devices".equals(path)) {
