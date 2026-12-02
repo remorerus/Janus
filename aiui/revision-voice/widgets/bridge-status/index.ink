@@ -111,7 +111,7 @@ export default {
       url: BRIDGE_URL,
       method: 'GET',
       dataType: 'json',
-      timeout: 15000,
+      timeout: 30000,
       header: { 'x-revision-token': token },
       success: (res) => {
         this.refreshing = false;
