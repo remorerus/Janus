@@ -31,6 +31,8 @@ public final class DeviceStatusBoard {
 
     private final Map<Integer, Deque<Long>> latencyHistory = new HashMap<>();
     private final Map<Integer, DeviceStatus> lastStatus = new HashMap<>();
+    private final Map<Integer, Integer> sshStatus = new HashMap<>();
+    private final Map<Integer, Integer> agentStatus = new HashMap<>();
     private final Map<Integer, String> lastActiveAddress = new HashMap<>();
     private final Map<Integer, String> previousActiveAddress = new HashMap<>();
     private final Map<Integer, String> lastActiveMacAddress = new HashMap<>();
@@ -94,6 +96,29 @@ public final class DeviceStatusBoard {
     public DeviceStatus getStatus(int deviceId) {
         DeviceStatus status = lastStatus.get(deviceId);
         return status == null ? DeviceStatus.UNKNOWN : status;
+    }
+
+    /**
+     * Save the exact SSH key-authentication and Windows Agent pairing probe results
+     * already produced by the device cards. -2 means not checked yet.
+     */
+    @MainThread
+    public void recordConnectionServices(int deviceId, int sshResult, int agentResult) {
+        sshStatus.put(deviceId, sshResult);
+        agentStatus.put(deviceId, agentResult);
+        changes.setValue(SystemClock.elapsedRealtime());
+    }
+
+    @MainThread
+    public int getSshStatus(int deviceId) {
+        Integer value = sshStatus.get(deviceId);
+        return value == null ? -2 : value;
+    }
+
+    @MainThread
+    public int getAgentStatus(int deviceId) {
+        Integer value = agentStatus.get(deviceId);
+        return value == null ? -2 : value;
     }
 
     @MainThread
