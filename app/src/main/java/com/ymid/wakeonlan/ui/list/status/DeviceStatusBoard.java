@@ -17,10 +17,9 @@ import java.util.Map;
 import com.ymid.wakeonlan.persistence.models.DeviceStatus;
 
 /**
- * In-memory record of the latest status checks, shared by the device list rows and the header.
- * Keeps a short latency history per device (for the sparkline) and remembers which devices were
- * just sent a magic packet, so a row can show "waking" until the device answers.
- * Only touched from the main thread.
+ * Shared in-memory status cache for the device list and the local AIUI bridge.
+ * Latency and wake history remain UI-owned; SSH and Windows Agent probe snapshots
+ * are synchronized because both the UI card probes and the bridge may refresh them.
  */
 public final class DeviceStatusBoard {
 
