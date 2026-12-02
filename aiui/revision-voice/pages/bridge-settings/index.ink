@@ -19,7 +19,9 @@ function bridgeRequest(port, path, method, token) {
     wx.request({
       url: 'http://127.0.0.1:' + port + path,
       method: method || 'GET',
-      header: token ? { 'content-type': 'application/json', 'X-Revision-Token': token } : { 'content-type': 'application/json' },
+      header: token
+        ? { 'content-type': 'application/json', 'X-Revision-Token': token, 'X-Revision-Client': 'rokid-aiui-revision-voice' }
+        : { 'content-type': 'application/json', 'X-Revision-Client': 'rokid-aiui-revision-voice' },
       data: method === 'POST' ? {} : undefined,
       timeout: 5000,
       dataType: 'json',
