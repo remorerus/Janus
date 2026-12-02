@@ -2,20 +2,6 @@ package com.ymid.wakeonlan.voice;
 
 import android.accessibilityservice.AccessibilityService;
 import android.content.Context;
-import android.content.BroadcastReceiver;
-import android.content.IntentFilter;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.PixelFormat;
-import android.graphics.RectF;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
-import android.view.Gravity;
-import android.view.View;
-import android.view.WindowManager;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.ComponentName;
@@ -255,34 +241,6 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     private volatile int pendingWifiScrollSteps;
     private volatile long lastDiagLogMs;
 
-    // Persistent, low-cost Wi-Fi status HUD. Accessibility overlay avoids
-    // requesting the separate "display over other apps" permission.
-    private final Handler wifiOverlayHandler = new Handler(Looper.getMainLooper());
-    private WindowManager wifiOverlayWindowManager;
-    private View wifiOverlayView;
-    private TextView wifiOverlaySsid;
-    private TextView wifiOverlayStatus;
-    private WifiSignalView wifiOverlaySignal;
-    private WifiLockView wifiOverlayLock;
-    private TextView wifiOverlayDevices;
-    private boolean wifiOverlayReceiverRegistered;
-    private final ExecutorService deviceOverlayExecutor = Executors.newSingleThreadExecutor();
-    private volatile boolean deviceOverlayRefreshRunning;
-
-    private final Runnable wifiOverlayRefresh = new Runnable() {
-        @Override public void run() {
-            updateWifiOverlay();
-            wifiOverlayHandler.postDelayed(this, 30_000L);
-        }
-    };
-
-    private final BroadcastReceiver wifiOverlayReceiver = new BroadcastReceiver() {
-        @Override public void onReceive(Context context, Intent intent) {
-            wifiOverlayHandler.removeCallbacks(wifiOverlayRefresh);
-            wifiOverlayHandler.postDelayed(wifiOverlayRefresh, 350L);
-        }
-    };
-
     // Recover the loopback HTTP listener if its worker exits while Android keeps
     // the AccessibilityService bound. Android still owns service enable/disable.
     private final Handler bridgeWatchdogHandler = new Handler(Looper.getMainLooper());
@@ -305,7 +263,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     public void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
-        startWifiOverlay();
+
         if (isBridgeEnabled(this)) {
             startServer();
             bridgeWatchdogHandler.removeCallbacks(bridgeWatchdog);
@@ -482,7 +440,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     @Override
     public boolean onUnbind(android.content.Intent intent) {
         bridgeWatchdogHandler.removeCallbacks(bridgeWatchdog);
-        stopWifiOverlay();
+
         stopServer();
         if (instance == this) instance = null;
         return super.onUnbind(intent);
@@ -491,7 +449,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     @Override
     public void onDestroy() {
         bridgeWatchdogHandler.removeCallbacks(bridgeWatchdog);
-        stopWifiOverlay();
+
         stopServer();
         if (instance == this) instance = null;
         super.onDestroy();
@@ -887,303 +845,6 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         return opened;
     }
 
-
-    private int dp(float value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
-    }
-
-    private void startWifiOverlay() {
-        if (wifiOverlayView == null) {
-            wifiOverlayWindowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
-            if (wifiOverlayWindowManager == null) return;
-
-            LinearLayout panel = new LinearLayout(this);
-            panel.setOrientation(LinearLayout.HORIZONTAL);
-            panel.setGravity(Gravity.CENTER_VERTICAL);
-            panel.setPadding(dp(4), dp(2), dp(4), dp(2));
-            panel.setBackground(null);
-
-            wifiOverlaySignal = new WifiSignalView(this);
-            panel.addView(wifiOverlaySignal, new LinearLayout.LayoutParams(dp(24), dp(16)));
-
-            LinearLayout labels = new LinearLayout(this);
-            labels.setOrientation(LinearLayout.VERTICAL);
-            labels.setGravity(Gravity.CENTER_VERTICAL);
-            LinearLayout.LayoutParams labelsParams =
-                    new LinearLayout.LayoutParams(0, WindowManager.LayoutParams.WRAP_CONTENT, 1f);
-            labelsParams.leftMargin = dp(4);
-            labelsParams.rightMargin = dp(3);
-            panel.addView(labels, labelsParams);
-
-            wifiOverlaySsid = new TextView(this);
-            wifiOverlaySsid.setTextColor(Color.rgb(45, 255, 72));
-            wifiOverlaySsid.setTextSize(12);
-            wifiOverlaySsid.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-            wifiOverlaySsid.setSingleLine(true);
-            wifiOverlaySsid.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            labels.addView(wifiOverlaySsid, new LinearLayout.LayoutParams(
-                    WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT));
-
-            wifiOverlayStatus = new TextView(this);
-            wifiOverlayStatus.setTextColor(Color.rgb(45, 255, 72));
-            wifiOverlayStatus.setTextSize(8);
-            wifiOverlayStatus.setSingleLine(true);
-            wifiOverlayStatus.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            labels.addView(wifiOverlayStatus, new LinearLayout.LayoutParams(
-                    WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT));
-
-            wifiOverlayDevices = new TextView(this);
-            wifiOverlayDevices.setTextColor(Color.rgb(45, 255, 72));
-            wifiOverlayDevices.setTextSize(8);
-            wifiOverlayDevices.setSingleLine(false);
-            wifiOverlayDevices.setMaxLines(4);
-            wifiOverlayDevices.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            labels.addView(wifiOverlayDevices, new LinearLayout.LayoutParams(
-                    WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT));
-
-            wifiOverlayLock = new WifiLockView(this);
-            panel.addView(wifiOverlayLock, new LinearLayout.LayoutParams(dp(14), dp(16)));
-
-            int width = Math.round(getResources().getDisplayMetrics().widthPixels * 0.94f);
-            WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-                    width,
-                    WindowManager.LayoutParams.WRAP_CONTENT,
-                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                            | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                    PixelFormat.TRANSLUCENT);
-            params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-            params.y = dp(12);
-            try {
-                wifiOverlayWindowManager.addView(panel, params);
-                wifiOverlayView = panel;
-            } catch (RuntimeException e) {
-                Log.w(TAG, "Could not create persistent Wi-Fi status overlay", e);
-                wifiOverlayWindowManager = null;
-                wifiOverlaySignal = null;
-                wifiOverlayLock = null;
-                wifiOverlaySsid = null;
-                wifiOverlayStatus = null;
-                return;
-            }
-        }
-
-        if (!wifiOverlayReceiverRegistered) {
-            IntentFilter filter = new IntentFilter();
-            filter.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
-            filter.addAction(WifiManager.RSSI_CHANGED_ACTION);
-            filter.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
-            filter.addAction(WifiManager.SUPPLICANT_STATE_CHANGED_ACTION);
-            try {
-                if (Build.VERSION.SDK_INT >= 33) {
-                    registerReceiver(wifiOverlayReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
-                } else {
-                    registerReceiver(wifiOverlayReceiver, filter);
-                }
-                wifiOverlayReceiverRegistered = true;
-            } catch (RuntimeException e) {
-                Log.w(TAG, "Could not register Wi-Fi status receiver", e);
-            }
-        }
-
-        wifiOverlayHandler.removeCallbacks(wifiOverlayRefresh);
-        wifiOverlayHandler.post(wifiOverlayRefresh);
-    }
-
-    private GradientDrawable createWifiOverlayBackground() {
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(Color.TRANSPARENT);
-        background.setCornerRadius(0);
-        background.setStroke(0, Color.TRANSPARENT);
-        return background;
-    }
-
-    private void stopWifiOverlay() {
-        wifiOverlayHandler.removeCallbacks(wifiOverlayRefresh);
-        if (wifiOverlayReceiverRegistered) {
-            try { unregisterReceiver(wifiOverlayReceiver); } catch (RuntimeException ignored) { }
-            wifiOverlayReceiverRegistered = false;
-        }
-        if (wifiOverlayWindowManager != null && wifiOverlayView != null) {
-            try { wifiOverlayWindowManager.removeViewImmediate(wifiOverlayView); }
-            catch (RuntimeException e) { Log.w(TAG, "Could not remove Wi-Fi status overlay", e); }
-        }
-        wifiOverlayView = null;
-        wifiOverlayWindowManager = null;
-        wifiOverlaySsid = null;
-        wifiOverlayStatus = null;
-        wifiOverlaySignal = null;
-        wifiOverlayLock = null;
-        wifiOverlayDevices = null;
-        deviceOverlayExecutor.shutdownNow();
-    }
-
-    private void updateWifiOverlay() {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            wifiOverlayHandler.post(this::updateWifiOverlay);
-            return;
-        }
-        if (wifiOverlayView == null || wifiOverlaySsid == null || wifiOverlayStatus == null) return;
-        try {
-            JsonObject status = wifiStatus();
-            boolean enabled = status.has("enabled") && status.get("enabled").getAsBoolean();
-            boolean connected = status.has("connected") && status.get("connected").getAsBoolean();
-            String ssid = status.has("ssid") ? status.get("ssid").getAsString() : "";
-            boolean hasSignal = status.has("signalLevel");
-            int signalLevel = hasSignal ? status.get("signalLevel").getAsInt() : 0;
-            boolean hasSecurity = status.has("secured");
-            boolean secured = hasSecurity && status.get("secured").getAsBoolean();
-
-            wifiOverlaySsid.setText(connected && !ssid.isEmpty() ? ssid : "Wi-Fi");
-            String detail;
-            if (!enabled) {
-                detail = "Wi-Fi выключен";
-            } else if (!connected) {
-                detail = "Включён · нет подключения";
-            } else if (ssid.isEmpty()) {
-                detail = "Подключено · имя сети недоступно";
-            } else if (hasSecurity) {
-                detail = secured ? "Подключено · защищённая сеть" : "Подключено · открытая сеть";
-            } else {
-                detail = "Подключено";
-            }
-            wifiOverlayStatus.setText(detail);
-            if (wifiOverlaySignal != null) {
-                wifiOverlaySignal.setSignal(connected && enabled ? signalLevel : 0,
-                        connected && enabled && hasSignal);
-            }
-            if (wifiOverlayLock != null) wifiOverlayLock.setSecured(connected && hasSecurity && secured);
-            refreshDeviceOverlay();
-        } catch (RuntimeException e) {
-            Log.w(TAG, "Could not refresh Wi-Fi status overlay", e);
-            wifiOverlaySsid.setText("Wi-Fi");
-            wifiOverlayStatus.setText("Не удалось прочитать состояние сети");
-            if (wifiOverlaySignal != null) wifiOverlaySignal.setSignal(0, false);
-            if (wifiOverlayLock != null) wifiOverlayLock.setSecured(false);
-            refreshDeviceOverlay();
-        }
-    }
-
-    private void refreshDeviceOverlay() {
-        if (wifiOverlayDevices == null || deviceOverlayRefreshRunning || deviceOverlayExecutor.isShutdown()) return;
-        deviceOverlayRefreshRunning = true;
-        deviceOverlayExecutor.execute(() -> {
-            StringBuilder lines = new StringBuilder();
-            try {
-                List<Device> devices = DeviceRepository.getInstance(getApplicationContext()).getAll();
-                int shown = 0;
-                for (Device device : devices) {
-                    if (shown >= 4) break;
-                    String host = HostReachability.INSTANCE.statusHost(device);
-                    boolean online = host != null && HostReachability.INSTANCE.isReachable(host);
-                    String sshHost = device.sshAddress == null || device.sshAddress.trim().isEmpty()
-                            ? host : device.sshAddress.trim();
-                    int sshPort = device.sshPort == null || device.sshPort < 1 ? 22 : device.sshPort;
-                    boolean ssh = isTcpServiceReachable(sshHost, sshPort);
-                    int agentState = WindowsAgentClient.probeForDevice(
-                            getApplicationContext(), device, host);
-                    if (shown > 0) lines.append('\n');
-                    lines.append(device.name == null ? "Устройство" : device.name)
-                            .append(" · ").append(online ? "В сети" : "не в сети")
-                            .append(" · ").append(host == null || host.isEmpty() ? "IP —" : host)
-                            .append(" · SSH ").append(ssh ? "✓" : "—")
-                            .append(" · Agent ").append(agentState == 1 ? "✓" : agentState == 0 ? "—" : agentState == 2 ? "ключ?" : agentState == 3 ? "ошибка ключа" : "не сопряжён");
-                    shown++;
-                }
-                if (shown == 0) lines.append("Устройства не добавлены");
-            } catch (Exception e) {
-                lines.append("Статус устройств недоступен");
-                Log.w(TAG, "Could not refresh device status overlay", e);
-            }
-            final String result = lines.toString();
-            wifiOverlayHandler.post(() -> {
-                if (wifiOverlayDevices != null) wifiOverlayDevices.setText(result);
-                deviceOverlayRefreshRunning = false;
-            });
-        });
-    }
-
-    private boolean isTcpServiceReachable(String host, int port) {
-        if (host == null || host.trim().isEmpty() || port < 1 || port > 65535) return false;
-        try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress(host.trim(), port), 900);
-            return true;
-        } catch (Exception ignored) {
-            return false;
-        }
-    }
-
-    private final class WifiSignalView extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private int signalLevel;
-        private boolean signalKnown;
-
-        WifiSignalView(Context context) { super(context); }
-
-        void setSignal(int level, boolean known) {
-            signalLevel = Math.max(-1, Math.min(4, level));
-            signalKnown = known;
-            invalidate();
-        }
-
-        @Override protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            float barWidth = dp(3);
-            float gap = dp(1.5f);
-            float bottom = getHeight() - dp(2);
-            for (int i = 0; i < 4; i++) {
-                float barHeight = dp(5 + i * 4);
-                float left = dp(1) + i * (barWidth + gap);
-                paint.setColor(signalKnown && signalLevel >= 0 && i <= signalLevel
-                        ? Color.rgb(45, 255, 72) : 0x5545FF48);
-                paint.setStyle(Paint.Style.FILL);
-                canvas.drawRoundRect(left, bottom - barHeight, left + barWidth, bottom,
-                        dp(1), dp(1), paint);
-            }
-            paint.setColor(Color.rgb(45, 255, 72));
-            paint.setTextSize(dp(10));
-            paint.setTypeface(Typeface.DEFAULT_BOLD);
-            paint.setStyle(Paint.Style.FILL);
-            String levelText = signalKnown && signalLevel >= 0
-                    ? String.valueOf(signalLevel + 1) : "–";
-            canvas.drawText(levelText, dp(23), dp(15), paint);
-        }
-    }
-
-    private final class WifiLockView extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private boolean secured;
-
-        WifiLockView(Context context) { super(context); }
-
-        void setSecured(boolean value) {
-            secured = value;
-            invalidate();
-        }
-
-        @Override protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            if (!secured) return;
-            float cx = getWidth() / 2f;
-            float top = dp(4);
-            float bodyTop = dp(12);
-            float bodyBottom = dp(21);
-            paint.setColor(Color.rgb(45, 255, 72));
-            paint.setStrokeWidth(dp(1.6f));
-            paint.setStrokeCap(Paint.Cap.ROUND);
-            paint.setStyle(Paint.Style.STROKE);
-            RectF shackle = new RectF(cx - dp(5), top, cx + dp(5), bodyTop + dp(2));
-            canvas.drawArc(shackle, 180, -180, false, paint);
-            paint.setStyle(Paint.Style.FILL);
-            RectF body = new RectF(cx - dp(7), bodyTop, cx + dp(7), bodyBottom);
-            canvas.drawRoundRect(body, dp(2), dp(2), paint);
-            paint.setColor(0xFF003B0A);
-            canvas.drawCircle(cx, bodyTop + dp(4), dp(1.3f), paint);
-            canvas.drawRect(cx - dp(0.8f), bodyTop + dp(4), cx + dp(0.8f),
-                    bodyTop + dp(7), paint);
-        }
-    }
 
     /** Returns the current Wi-Fi connection without attempting to change networks. */
     private JsonObject wifiStatus() {
