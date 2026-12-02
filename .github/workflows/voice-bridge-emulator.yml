@@ -41,6 +41,14 @@ jobs:
             chmod +x ./gradlew
             ./gradlew --no-daemon :app:assembleDebug
             ./gradlew --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.ymid.wakeonlan.voice.VoiceBridgeEmulatorTest
+            # Simulate an external force-stop, then relaunch to verify that Android's
+            # historical process-exit reason is captured by RevisionProcessTrace.
+            adb logcat -c
+            adb shell am force-stop com.ymid.wakeonlan
+            adb shell monkey -p com.ymid.wakeonlan 1
+            sleep 5
+            adb logcat -d -v time -s RevisionProcessTrace > voice-bridge-process-trace.log
+            cat voice-bridge-process-trace.log
       - name: Upload RE:Vision APK and emulator test results
         if: always()
         uses: actions/upload-artifact@v4
@@ -50,5 +58,6 @@ jobs:
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/androidTest-results/connected/**
             app/build/reports/androidTests/connected/**
+            voice-bridge-process-trace.log
           if-no-files-found: warn
           retention-days: 14
