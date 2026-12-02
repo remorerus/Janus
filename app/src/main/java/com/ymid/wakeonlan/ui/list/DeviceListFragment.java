@@ -38,6 +38,7 @@ import com.ymid.wakeonlan.ui.ConsoleHeaderHost;
 import com.ymid.wakeonlan.ui.list.layoutmanager.GridLayoutManagerWrapper;
 import com.ymid.wakeonlan.ui.list.layoutmanager.LinearLayoutManagerWrapper;
 import com.ymid.wakeonlan.ui.list.status.DeviceStatusBoard;
+
 import com.ymid.wakeonlan.ui.list.status.pool.PingStatusTesterPool;
 import com.ymid.wakeonlan.ui.list.status.pool.StatusTestType;
 import com.ymid.wakeonlan.ui.list.status.pool.StatusTesterPool;
@@ -54,6 +55,7 @@ public class DeviceListFragment extends Fragment {
     private List<Device> devices = new ArrayList<>();
 
     private StatusTesterPool statusTesterPool;
+    private DeviceStatusPanelController statusPanelController;
 
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup container,
@@ -68,18 +70,22 @@ public class DeviceListFragment extends Fragment {
     public void onPause() {
         super.onPause();
         if (statusTesterPool != null) statusTesterPool.pauseAllForType(StatusTestType.LIST);
+        if (statusPanelController != null) statusPanelController.stop();
     }
 
     @Override
     public void onResume() {
         super.onResume();
         if (statusTesterPool != null) statusTesterPool.resumeAll();
+        if (statusPanelController != null) statusPanelController.start();
         updateHeader();
     }
 
     @Override
     public void onViewCreated(@NonNull View view, Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
+
+        statusPanelController = new DeviceStatusPanelController(requireContext(), binding.deviceStatusPanel);
 
         CrashReporter.setOperation("device_list.repository_init");
         deviceRepository = DeviceRepository.getInstance(getContext());
@@ -101,6 +107,7 @@ public class DeviceListFragment extends Fragment {
                     CrashReporter.setOperation("device_list.render_first_emission");
                     this.devices = applySavedDeviceOrder(devices);
                     deviceListAdapter.updateDataset(this.devices);
+                    if (statusPanelController != null) statusPanelController.setDevices(this.devices);
                     updateCommandSuggestions();
                     updateHeader();
                     CrashReporter.clearOperation();
@@ -305,6 +312,10 @@ public class DeviceListFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        if (statusPanelController != null) {
+            statusPanelController.destroy();
+            statusPanelController = null;
+        }
         super.onDestroyView();
         binding = null;
     }
