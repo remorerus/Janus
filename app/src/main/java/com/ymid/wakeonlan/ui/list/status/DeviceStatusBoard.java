@@ -91,6 +91,12 @@ public final class DeviceStatusBoard {
     }
 
     @MainThread
+    public DeviceStatus getStatus(int deviceId) {
+        DeviceStatus status = lastStatus.get(deviceId);
+        return status == null ? DeviceStatus.UNKNOWN : status;
+    }
+
+    @MainThread
     public String getLastActiveAddress(int deviceId) {
         return lastActiveAddress.get(deviceId);
     }
