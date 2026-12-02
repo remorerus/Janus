@@ -22,6 +22,7 @@ on:
       - revision-voice-agent-restored-1.9.25-2026-12-01
       - revision-command-manager-android-2026-12-01
       - revision-wifi-status-overlay-2026-12-03
+      - revision-glasses-home-widget-2026-12-03
     paths:
       - "aiui/revision-voice/**"
       - ".github/workflows/build-aiui-agent.yml"
