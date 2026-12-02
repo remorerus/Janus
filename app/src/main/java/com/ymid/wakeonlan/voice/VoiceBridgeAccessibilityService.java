@@ -1055,7 +1055,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         WifiSignalView(Context context) { super(context); }
 
         void setSignal(int level, boolean known) {
-            signalLevel = Math.max(0, Math.min(4, level));
+            signalLevel = Math.max(-1, Math.min(4, level));
             signalKnown = known;
             invalidate();
         }
@@ -1068,7 +1068,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             for (int i = 0; i < 4; i++) {
                 float barHeight = dp(5 + i * 4);
                 float left = dp(2) + i * (barWidth + gap);
-                paint.setColor(signalKnown && i < signalLevel
+                paint.setColor(signalKnown && signalLevel >= 0 && i <= signalLevel
                         ? Color.rgb(45, 255, 72) : 0x5545FF48);
                 paint.setStyle(Paint.Style.FILL);
                 canvas.drawRoundRect(left, bottom - barHeight, left + barWidth, bottom,
@@ -1100,7 +1100,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setStyle(Paint.Style.STROKE);
             RectF shackle = new RectF(cx - dp(5), top, cx + dp(5), bodyTop + dp(2));
-            canvas.drawArc(shackle, 180, 180, false, paint);
+            canvas.drawArc(shackle, 180, -180, false, paint);
             paint.setStyle(Paint.Style.FILL);
             RectF body = new RectF(cx - dp(7), bodyTop, cx + dp(7), bodyBottom);
             canvas.drawRoundRect(body, dp(2), dp(2), paint);
