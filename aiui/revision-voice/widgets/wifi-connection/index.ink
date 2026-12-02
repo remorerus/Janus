@@ -18,14 +18,14 @@ function readToken() {
       token = String(wx.getStorageSync(TOKEN_KEY) || '').trim();
     }
   } catch (ignored) {}
-  if (!/^\\d{4}$/.test(token)) {
+  if (!/^\d{4}$/.test(token)) {
     try {
       if (typeof localStorage !== 'undefined') {
         token = String(localStorage.getItem(TOKEN_KEY) || '').trim();
       }
     } catch (ignored) {}
   }
-  return /^\\d{4}$/.test(token) ? token : '';
+  return /^\d{4}$/.test(token) ? token : '';
 }
 
 export default {
