@@ -12,7 +12,7 @@ if (firebaseConfigured) {
 
 android {
     defaultConfig {
-        versionCode 133 // Persistent Wi-Fi status overlay and RE:Vision branding
+        versionCode 134 // Compact home-screen device and connection status strip
         buildConfigField 'boolean', 'FIREBASE_CONFIGURED', firebaseConfigured.toString()
     }
     buildFeatures {
