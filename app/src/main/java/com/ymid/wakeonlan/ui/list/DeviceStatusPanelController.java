@@ -5,6 +5,7 @@ import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.wifi.WifiInfo;
+import android.os.Build;
 import android.net.wifi.WifiManager;
 import android.os.Handler;
 import android.os.Looper;
@@ -189,7 +190,8 @@ public final class DeviceStatusPanelController {
                     ? null : connectivity.getNetworkCapabilities(active);
             if (capabilities != null && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
                 String ssid = "";
-                if (capabilities.getTransportInfo() instanceof WifiInfo) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                        && capabilities.getTransportInfo() instanceof WifiInfo) {
                     ssid = cleanSsid(((WifiInfo) capabilities.getTransportInfo()).getSSID());
                 }
                 return ssid.isEmpty() ? "Wi-Fi подключён" : "Wi-Fi · " + ssid;
