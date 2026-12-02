@@ -16,10 +16,7 @@ import com.ymid.wakeonlan.network.DeviceNetworkProfiles;
 import com.ymid.wakeonlan.persistence.models.Device;
 import com.ymid.wakeonlan.persistence.models.DeviceStatus;
 import com.ymid.wakeonlan.ui.list.status.DeviceStatusBoard;
-import com.ymid.wakeonlan.voice.WindowsAgentClient;
 
-import java.net.InetSocketAddress;
-import java.net.Socket;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -33,8 +30,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * and probes SSH/Windows Agent off the UI thread while the screen is resumed.
  */
 public final class DeviceStatusPanelController {
-    private static final long REFRESH_INTERVAL_MS = 20_000L;
-    private static final int SSH_CONNECT_TIMEOUT_MS = 900;
+    private static final long REFRESH_INTERVAL_MS = 5_000L;
 
     private final Context appContext;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -98,7 +94,7 @@ public final class DeviceStatusPanelController {
                     : configured.get(0);
             snapshots.add(new DeviceSnapshot(device, status,
                     activeIp == null || activeIp.trim().isEmpty() ? "" : activeIp.trim(),
-                    fallbackIp));
+                    fallbackIp, statusBoard.getSshStatus(device.id), statusBoard.getAgentStatus(device.id)));
         }
 
         executor.execute(() -> {
@@ -148,37 +144,25 @@ public final class DeviceStatusPanelController {
                 : snapshot.status == DeviceStatus.OFFLINE ? "НЕ В СЕТИ" : "ПРОВЕРКА";
 
         String sshState;
-        if (TextUtils.isEmpty(device.sshUsername) || TextUtils.isEmpty(device.sshKeyAlias)) {
-            sshState = "SSH не настроен";
-        } else {
-            String sshHost = !TextUtils.isEmpty(snapshot.activeIp) ? snapshot.activeIp
-                    : !TextUtils.isEmpty(device.sshAddress) ? device.sshAddress.trim() : ip;
-            int sshPort = device.sshPort == null || device.sshPort < 1 ? 22 : device.sshPort;
-            sshState = canOpenTcp(sshHost, sshPort) ? "SSH порт ✓" : "SSH порт —";
+        switch (snapshot.sshStatus) {
+            case 1: sshState = "SSH OK"; break;
+            case 2: sshState = "SSH порт есть · ключ?"; break;
+            case 0: sshState = "SSH OFFLINE"; break;
+            case -1: sshState = "SSH не настроен"; break;
+            default: sshState = "SSH проверка"; break;
         }
 
-        int agent = WindowsAgentClient.probeForDevice(appContext, device,
-                !TextUtils.isEmpty(snapshot.activeIp) ? snapshot.activeIp : ip);
         String agentState;
-        switch (agent) {
-            case 1: agentState = "Agent ✓"; break;
-            case 2: agentState = "Agent без ключа"; break;
+        switch (snapshot.agentStatus) {
+            case 1: agentState = "Agent OK"; break;
+            case 2: agentState = "Agent нужен ключ"; break;
             case 3: agentState = "Agent: ключ отклонён"; break;
-            case 0: agentState = "Agent недоступен"; break;
-            default: agentState = "Agent не сопряжён"; break;
+            case 0: agentState = "Agent OFFLINE"; break;
+            case -1: agentState = "Agent не сопряжён"; break;
+            default: agentState = "Agent проверка"; break;
         }
 
         return name + " · " + deviceState + " · " + ipText + " · " + sshState + " · " + agentState;
-    }
-
-    private boolean canOpenTcp(String host, int port) {
-        if (TextUtils.isEmpty(host) || port < 1 || port > 65535) return false;
-        try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress(host.trim(), port), SSH_CONNECT_TIMEOUT_MS);
-            return true;
-        } catch (Exception ignored) {
-            return false;
-        }
     }
 
     private String wifiSummary() {
@@ -223,12 +207,17 @@ public final class DeviceStatusPanelController {
         final DeviceStatus status;
         final String activeIp;
         final String fallbackIp;
+        final int sshStatus;
+        final int agentStatus;
 
-        DeviceSnapshot(Device device, DeviceStatus status, String activeIp, String fallbackIp) {
+        DeviceSnapshot(Device device, DeviceStatus status, String activeIp, String fallbackIp,
+                       int sshStatus, int agentStatus) {
             this.device = device;
             this.status = status;
             this.activeIp = activeIp;
             this.fallbackIp = fallbackIp;
+            this.sshStatus = sshStatus;
+            this.agentStatus = agentStatus;
         }
     }
 }
