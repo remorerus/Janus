@@ -1,29 +1,29 @@
 <script def>
 {
-  "navigationBarTitleText": "Ревижн",
-  "description": "Стартовая страница Ревижн. Распознавание речи и выбор намерения выполняются штатным голосовым каналом Rokid AIUI. Не запускать SpeechRecognition из JavaScript."
+  "navigationBarTitleText": "RE:Vision",
+  "description": "Стартовая страница RE:Vision. Распознавание речи и выбор намерения выполняются штатным голосовым каналом Rokid AIUI. Не запускать SpeechRecognition из JavaScript."
 }
 </script>
 
 <script setup>
 export default {
   data: {
-    title: 'Ревижн',
-    statusText: 'Ревижн готов.',
-    detailText: 'Произнеси действие, затем имя устройства из списка Ревижн.'
+    title: 'RE:Vision',
+    statusText: 'RE:Vision готов.',
+    detailText: 'Произнеси действие, затем имя устройства из списка RE:Vision.'
   },
 
   onLoad() {
     console.log('[RE:Vision] стартовая страница загружена; используется штатное распознавание Rokid AIUI');
     this.setData({
-      statusText: 'Ревижн готов.',
+      statusText: 'RE:Vision готов.',
       detailText: 'Например: «Пауза AIMP, студио локал».'
     });
   },
 
   onShow() {
     this.setData({
-      statusText: 'Ревижн готов.',
+      statusText: 'RE:Vision готов.',
       detailText: 'Ожидаю команду через голосовой канал Rokid AIUI.'
     });
   },
@@ -51,7 +51,7 @@ export default {
       }
       this.setData({
         statusText: 'Выход: ' + this.backPressCount + '/3',
-        detailText: 'Нажми «Назад» ещё ' + (3 - this.backPressCount) + ' раз(а), чтобы закрыть Ревижн.'
+        detailText: 'Нажми «Назад» ещё ' + (3 - this.backPressCount) + ' раз(а), чтобы закрыть RE:Vision.'
       });
       return;
     }
