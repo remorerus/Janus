@@ -414,16 +414,52 @@ public final class WindowsAgentClient {
         return status;
     }
 
-    /** True when exactly one saved Windows Agent pairing belongs to this device name. */
+    /** True when a saved Windows Agent pairing is associated with this device name, alias, or saved endpoint. */
     public static boolean hasPairedDeviceForDevice(Context context,
             com.ymid.wakeonlan.persistence.models.Device target) {
         if (target == null || Strings.isNullOrEmpty(target.name)) return false;
         try {
             String wanted = normalizeDeviceName(target.name);
+            java.util.LinkedHashSet<String> targetHosts = new java.util.LinkedHashSet<>();
+            String statusHost = endpointHost(target.statusIp);
+            String sshHost = endpointHost(target.sshAddress);
+            if (!statusHost.isEmpty()) targetHosts.add(statusHost);
+            if (!sshHost.isEmpty()) targetHosts.add(sshHost);
+            for (String host : com.ymid.wakeonlan.network.DeviceNetworkProfiles.statusAddresses(target)) {
+                String value = endpointHost(host);
+                if (!value.isEmpty()) targetHosts.add(value);
+            }
+
             int matches = 0;
             for (com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity item :
                     new com.ymid.wakeonlan.persistence.WindowsAgentDeviceRegistry(context).getAll()) {
-                if (item != null && wanted.equals(normalizeDeviceName(item.displayName))) matches++;
+                if (item == null || !item.enabled) continue;
+                boolean match = wanted.equals(normalizeDeviceName(item.displayName));
+                try {
+                    org.json.JSONArray aliases = new org.json.JSONArray(
+                            item.voiceAliasesJson == null ? "[]" : item.voiceAliasesJson);
+                    for (int i = 0; !match && i < aliases.length(); i++) {
+                        match = wanted.equals(normalizeDeviceName(aliases.optString(i, "")));
+                    }
+                } catch (Exception ignored) { }
+
+                if (!match && !targetHosts.isEmpty()) {
+                    java.util.LinkedHashSet<String> agentHosts = new java.util.LinkedHashSet<>();
+                    String baseHost = endpointHost(item.baseUrl);
+                    if (!baseHost.isEmpty()) agentHosts.add(baseHost);
+                    try {
+                        org.json.JSONArray endpoints = new org.json.JSONArray(
+                                item.endpointUrlsJson == null ? "[]" : item.endpointUrlsJson);
+                        for (int i = 0; i < endpoints.length(); i++) {
+                            String endpoint = endpointHost(endpoints.optString(i, ""));
+                            if (!endpoint.isEmpty()) agentHosts.add(endpoint);
+                        }
+                    } catch (Exception ignored) { }
+                    for (String host : targetHosts) {
+                        if (agentHosts.contains(host)) { match = true; break; }
+                    }
+                }
+                if (match) matches++;
             }
             return matches == 1;
         } catch (Exception ignored) {
