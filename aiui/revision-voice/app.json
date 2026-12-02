@@ -1,5 +1,5 @@
 {
-  "agentName": "Ревижн",
+  "agentName": "RE:Vision",
   "agentDesc": "Голосовой помощник RE:Vision для очков Rokid: управление сохранёнными устройствами, Wi‑Fi и Windows Agent, проверка Voice Bridge и открытие полного интерфейса приложения по команде «Открой Janus». Использует штатное распознавание Rokid AIUI.",
   "pages": [
     "pages/index/index",
