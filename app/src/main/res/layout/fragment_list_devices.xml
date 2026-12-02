@@ -12,6 +12,24 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
+        <TextView
+            android:id="@+id/device_status_panel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_marginTop="3dp"
+            android:layout_marginEnd="12dp"
+            android:layout_marginBottom="4dp"
+            android:background="@null"
+            android:fontFamily="monospace"
+            android:gravity="center_vertical"
+            android:includeFontPadding="false"
+            android:maxLines="8"
+            android:padding="0dp"
+            android:textColor="@color/ledOnlineColor"
+            android:textSize="9sp"
+            tools:text="Wi-Fi · STUDIO&#10;STUDIO · В СЕТИ · IP 192.168.1.106 · SSH порт ✓ · Agent ✓" />
+
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/machine_list"
             android:layout_width="match_parent"
