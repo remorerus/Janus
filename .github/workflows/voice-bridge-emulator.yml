@@ -1,0 +1,54 @@
+name: RE:Vision Embedded Voice Bridge Emulator
+
+on:
+  push:
+    branches:
+      - revision-foreground-ws-lab-2026-11-28
+    paths:
+      - "app/src/main/java/com/ymid/wakeonlan/voice/**"
+      - "app/src/main/java/com/ymid/wakeonlan/JanusApplication.kt"
+      - "app/src/main/java/com/ymid/wakeonlan/ui/MainActivity.java"
+      - "app/src/androidTest/java/com/ymid/wakeonlan/voice/**"
+      - "app/src/main/AndroidManifest.xml"
+      - "app/build.gradle"
+      - "shared-build.gradle"
+      - ".github/workflows/voice-bridge-emulator.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  embedded-voice-bridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Build RE:Vision APK and run embedded Voice Bridge tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 32
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 300
+          script: |
+            chmod +x ./gradlew
+            ./gradlew --no-daemon :app:assembleDebug
+            ./gradlew --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.ymid.wakeonlan.voice.VoiceBridgeEmulatorTest
+      - name: Upload RE:Vision APK and emulator test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: revision-embedded-voice-bridge-emulator
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/androidTest-results/connected/**
+            app/build/reports/androidTests/connected/**
+          if-no-files-found: warn
+          retention-days: 14
