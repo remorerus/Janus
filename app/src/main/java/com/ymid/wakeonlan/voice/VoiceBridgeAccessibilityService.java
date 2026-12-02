@@ -899,7 +899,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             panel.setBackground(createWifiOverlayBackground());
 
             wifiOverlaySignal = new WifiSignalView(this);
-            panel.addView(wifiOverlaySignal, new LinearLayout.LayoutParams(dp(28), dp(24)));
+            panel.addView(wifiOverlaySignal, new LinearLayout.LayoutParams(dp(36), dp(24)));
 
             LinearLayout labels = new LinearLayout(this);
             labels.setOrientation(LinearLayout.VERTICAL);
@@ -1062,18 +1062,25 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
 
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            float barWidth = dp(4);
-            float gap = dp(2);
+            float barWidth = dp(3);
+            float gap = dp(1.5f);
             float bottom = getHeight() - dp(2);
             for (int i = 0; i < 4; i++) {
                 float barHeight = dp(5 + i * 4);
-                float left = dp(2) + i * (barWidth + gap);
+                float left = dp(1) + i * (barWidth + gap);
                 paint.setColor(signalKnown && signalLevel >= 0 && i <= signalLevel
                         ? Color.rgb(45, 255, 72) : 0x5545FF48);
                 paint.setStyle(Paint.Style.FILL);
                 canvas.drawRoundRect(left, bottom - barHeight, left + barWidth, bottom,
                         dp(1), dp(1), paint);
             }
+            paint.setColor(Color.rgb(45, 255, 72));
+            paint.setTextSize(dp(10));
+            paint.setTypeface(Typeface.DEFAULT_BOLD);
+            paint.setStyle(Paint.Style.FILL);
+            String levelText = signalKnown && signalLevel >= 0
+                    ? String.valueOf(signalLevel + 1) : "–";
+            canvas.drawText(levelText, dp(23), dp(15), paint);
         }
     }
 
