@@ -1,6 +1,6 @@
 <script def>
 {
-  "navigationBarTitleText": "Ревижн — Voice Bridge",
+  "navigationBarTitleText": "RE:Vision — Voice Bridge",
   "description": "Панель восстановления Voice Bridge. Проверяет основной и аварийный локальные каналы и открывает системные настройки специальных возможностей Android, где пользователь может включить RE:Vision."
 }
 </script>

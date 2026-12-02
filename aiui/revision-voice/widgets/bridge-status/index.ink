@@ -12,7 +12,7 @@ const REFRESH_MS = 30000;
 
 export default {
   data: {
-    title: 'Ревижн',
+    title: 'RE:Vision',
     status: 'Проверяю связь…',
     detail: 'Voice Bridge',
     online: false,
