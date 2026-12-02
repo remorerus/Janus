@@ -110,7 +110,6 @@ export default {
 
 <widget>
   <view class="wifi-widget">
-    <text class="label">{{label}}</text>
     <text class="network">{{network}}</text>
   </view>
 </widget>
@@ -118,18 +117,18 @@ export default {
 <style>
 .wifi-widget {
   display: flex;
-  flex-direction: column;
-  justify-content: center;
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: center;
   width: 100%;
   height: 100%;
-  padding: 3px 6px;
+  padding: 0;
+  margin: 0;
   box-sizing: border-box;
   color: #40ff5e;
-  background-color: transparent;
-}
-.label {
-  font-size: 8px;
-  opacity: 0.75;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
 }
 .network {
   font-size: 11px;
