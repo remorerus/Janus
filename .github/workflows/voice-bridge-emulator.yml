@@ -31,6 +31,9 @@ jobs:
           distribution: temurin
           java-version: "17"
       - name: Build RE:Vision APK and run embedded Voice Bridge tests
+        env:
+          # Permit software emulation on runners without exposed KVM.
+          ANDROID_I_WANT_MY_TCG: "yes"
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 32
