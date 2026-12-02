@@ -5,6 +5,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.Menu;
+import android.util.Log;
 import android.view.View;
 import android.widget.PopupMenu;
 import android.widget.TextView;
@@ -45,6 +46,9 @@ public class MainActivity extends AppCompatActivity implements ConsoleHeaderHost
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Log.i("RevisionProcessTrace", "MAIN_ACTIVITY_CREATE pid=" + android.os.Process.myPid()
+                + " client=" + getIntent().getStringExtra("revision_voice_bridge_client")
+                + " requestId=" + getIntent().getStringExtra("revision_voice_bridge_request_id"));
 
         if (!OnboardingActivity.isComplete(this)) {
             startActivity(new Intent(this, OnboardingActivity.class));
@@ -72,6 +76,12 @@ public class MainActivity extends AppCompatActivity implements ConsoleHeaderHost
                 VoiceBridgeRecoveryService.start(getApplicationContext()));
     }
 
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        Log.i("RevisionProcessTrace", "MAIN_ACTIVITY_RESUMED pid=" + android.os.Process.myPid());
+    }
 
     private void applyWindowInsets() {
         int headerTop = binding.consoleHeader.getPaddingTop();
@@ -105,6 +115,9 @@ public class MainActivity extends AppCompatActivity implements ConsoleHeaderHost
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        Log.i("RevisionProcessTrace", "MAIN_ACTIVITY_NEW_INTENT pid=" + android.os.Process.myPid()
+                + " client=" + intent.getStringExtra("revision_voice_bridge_client")
+                + " requestId=" + intent.getStringExtra("revision_voice_bridge_request_id"));
         handleOpenScanRequest(intent);
     }
 
