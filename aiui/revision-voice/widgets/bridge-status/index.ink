@@ -57,28 +57,39 @@ function formatAgent(value) {
 }
 
 function formatDevices(devices) {
-  if (!Array.isArray(devices) || devices.length === 0) return 'Устройства не добавлены';
-  const visible = devices.slice(0, 3);
-  const lines = [];
-  visible.forEach(device => {
+  if (!Array.isArray(devices) || devices.length === 0) {
+    return { rows: [], emptyText: 'Устройства не добавлены', moreText: '' };
+  }
+  const visible = devices.slice(0, 3).map((device, index) => {
     const name = String(device && device.name || 'Устройство').trim();
     const online = device && device.online === true;
     const ip = String(device && device.ip || '').trim();
     const ipLabel = ip
       ? 'IP ' + ip + (device.ipCurrent === true ? '' : ' · последний')
       : 'IP —';
-    lines.push((online ? '● ' : '○ ') + name + ' · ' + (online ? 'В СЕТИ' : 'НЕ В СЕТИ'));
-    lines.push(ipLabel + '   ' + formatSsh(device && device.ssh) + '   ' + formatAgent(device && device.agent));
+    return {
+      id: String(device && device.id != null ? device.id : (name + '-' + index)),
+      name: name,
+      state: online ? 'В СЕТИ' : 'НЕ В СЕТИ',
+      ip: ipLabel,
+      ssh: formatSsh(device && device.ssh),
+      agent: formatAgent(device && device.agent)
+    };
   });
-  if (devices.length > visible.length) lines.push('+' + (devices.length - visible.length) + ' устройств');
-  return lines.join('\n');
+  return {
+    rows: visible,
+    emptyText: '',
+    moreText: devices.length > visible.length ? '+' + (devices.length - visible.length) + ' устройств' : ''
+  };
 }
 
 export default {
   data: {
     title: 'RE:Vision',
     wifi: 'Wi-Fi: проверка…',
-    devices: 'Читаю устройства…',
+    devices: [],
+    emptyText: 'Читаю устройства…',
+    moreText: '',
     updated: 'Автообновление · 30 сек.',
     state: 'loading',
     error: ''
@@ -90,7 +101,9 @@ export default {
     if (!token) {
       this.setData({
         wifi: 'RE:Vision · нет ключа связи',
-        devices: 'Открой агент Ревижн и проверь ключ Voice Bridge',
+        devices: [],
+        emptyText: 'Открой агент Ревижн и проверь ключ Voice Bridge',
+        moreText: '',
         updated: '',
         state: 'offline',
         error: ''
@@ -99,7 +112,9 @@ export default {
     }
     if (typeof wx === 'undefined' || typeof wx.request !== 'function') {
       this.setData({
-        devices: 'Нет доступа к локальному мосту',
+        devices: [],
+        emptyText: 'Нет доступа к локальному мосту',
+        moreText: '',
         state: 'offline',
         error: 'AIUI runtime не предоставил wx.request'
       });
@@ -121,9 +136,11 @@ export default {
           const unauthorized = res && Number(res.statusCode) === 401;
           this.setData({
             wifi: 'RE:Vision · ' + (unauthorized ? 'ключ не принят' : 'нет ответа'),
-            devices: unauthorized
+            devices: [],
+            emptyText: unauthorized
               ? 'Проверь ключ Voice Bridge в настройках агента'
               : 'Не удалось прочитать статусы устройств',
+            moreText: '',
             updated: 'Проверка: ' + new Date().toLocaleTimeString(),
             state: 'offline',
             error: ''
@@ -132,11 +149,13 @@ export default {
         }
 
         const wifiLine = formatWifi(body.wifi);
-        const deviceLines = formatDevices(body.devices);
+        const deviceView = formatDevices(body.devices);
         const anyOnline = body.devices.some(item => item && item.online === true);
         this.setData({
           wifi: wifiLine,
-          devices: deviceLines,
+          devices: deviceView.rows,
+          emptyText: deviceView.emptyText,
+          moreText: deviceView.moreText,
           updated: 'Обновлено ' + new Date().toLocaleTimeString(),
           state: anyOnline ? 'online' : 'offline',
           error: ''
@@ -146,7 +165,9 @@ export default {
         this.refreshing = false;
         this.setData({
           wifi: 'RE:Vision · нет связи',
-          devices: 'Локальный Voice Bridge недоступен',
+          devices: [],
+          emptyText: 'Локальный Voice Bridge недоступен',
+          moreText: '',
           updated: 'Последняя проверка: ' + new Date().toLocaleTimeString(),
           state: 'offline',
           error: error && error.errMsg ? String(error.errMsg) : ''
@@ -186,7 +207,17 @@ export default {
       <view class="indicator {{state}}"></view>
     </view>
     <text class="wifi">{{wifi}}</text>
-    <text class="devices">{{devices}}</text>
+    <view class="devices">
+      <view class="device-row" ink:for="{{devices}}" ink:key="id">
+        <view class="device-heading">
+          <text class="device-name">{{item.name}}</text>
+          <text class="device-state">{{item.state}}</text>
+        </view>
+        <text class="device-details">{{item.ip}} · {{item.ssh}} · {{item.agent}}</text>
+      </view>
+      <text class="empty" ink:if="{{emptyText}}">{{emptyText}}</text>
+      <text class="more" ink:if="{{moreText}}">{{moreText}}</text>
+    </view>
     <text class="updated">{{updated}}</text>
   </view>
 </widget>
@@ -228,9 +259,34 @@ export default {
   margin-bottom: 2px;
 }
 .devices {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.device-row {
+  display: flex;
+  flex-direction: column;
+}
+.device-heading {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+.device-name {
   font-size: 8px;
-  line-height: 1.25;
-  white-space: pre-wrap;
+  font-weight: 700;
+}
+.device-state {
+  font-size: 7px;
+  opacity: 0.8;
+}
+.device-details, .empty, .more {
+  font-size: 7px;
+  line-height: 1.2;
+}
+.more, .empty {
+  opacity: 0.75;
 }
 .updated {
   font-size: 7px;
