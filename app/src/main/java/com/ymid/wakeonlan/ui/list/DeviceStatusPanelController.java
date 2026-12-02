@@ -178,6 +178,7 @@ public final class DeviceStatusPanelController {
                         && capabilities.getTransportInfo() instanceof WifiInfo) {
                     ssid = cleanSsid(((WifiInfo) capabilities.getTransportInfo()).getSSID());
                 }
+                if (ssid.isEmpty()) ssid = readWifiManagerSsid();
                 return ssid.isEmpty() ? "Wi-Fi подключён" : "Wi-Fi · " + ssid;
             }
 
@@ -188,6 +189,17 @@ public final class DeviceStatusPanelController {
             return ssid.isEmpty() ? "Wi-Fi включён · нет подключения" : "Wi-Fi · " + ssid;
         } catch (Exception ignored) {
             return "Wi-Fi · состояние недоступно";
+        }
+    }
+
+    private String readWifiManagerSsid() {
+        try {
+            WifiManager wifi = (WifiManager) appContext.getSystemService(Context.WIFI_SERVICE);
+            if (wifi == null || !wifi.isWifiEnabled()) return "";
+            WifiInfo info = wifi.getConnectionInfo();
+            return info == null ? "" : cleanSsid(info.getSSID());
+        } catch (Exception ignored) {
+            return "";
         }
     }
 
