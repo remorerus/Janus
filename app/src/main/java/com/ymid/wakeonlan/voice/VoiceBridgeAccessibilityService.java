@@ -1202,7 +1202,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         if (activeWifiInfo != null) {
             try {
                 rssi = activeWifiInfo.getRssi();
-                if (rssi > -127) signalLevel = WifiManager.calculateSignalLevel(rssi, 5);
+                if (rssi > -127) signalLevel = WifiManager.calculateSignalLevel(rssi, 4);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     secured = activeWifiInfo.getCurrentSecurityType() != WifiInfo.SECURITY_TYPE_OPEN;
                 }
