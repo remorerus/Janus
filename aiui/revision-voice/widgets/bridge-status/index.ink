@@ -7,72 +7,148 @@
 </script>
 
 <script setup>
-const BRIDGE = 'http://127.0.0.1:38761';
+const BRIDGE_URL = 'http://127.0.0.1:38761/dashboard/status';
+const TOKEN_KEY = 'revision_bridge_token';
 const REFRESH_MS = 30000;
+
+function readToken() {
+  let token = '';
+  try {
+    if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') {
+      token = String(wx.getStorageSync(TOKEN_KEY) || '').trim();
+    }
+  } catch (ignored) {}
+  if (!/^\d{4}$/.test(token)) {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        token = String(localStorage.getItem(TOKEN_KEY) || '').trim();
+      }
+    } catch (ignored) {}
+  }
+  return /^\d{4}$/.test(token) ? token : '';
+}
+
+function formatWifi(wifi) {
+  if (!wifi || wifi.enabled !== true) return 'Wi-Fi: ВЫКЛ';
+  if (wifi.connected !== true) return 'Wi-Fi: включён · нет сети';
+  const ssid = String(wifi.ssid || '').trim();
+  return ssid && ssid !== '<unknown ssid>' ? 'Wi-Fi: ' + ssid : 'Wi-Fi: подключён';
+}
+
+function formatSsh(value) {
+  switch (Number(value)) {
+    case 1: return 'SSH ✓';
+    case 2: return 'SSH · порт открыт, вход не подтверждён';
+    case 0: return 'SSH OFF';
+    case -1: return 'SSH не настроен';
+    default: return 'SSH …';
+  }
+}
+
+function formatAgent(value) {
+  switch (Number(value)) {
+    case 1: return 'Agent ✓';
+    case 2: return 'Agent · нет ключа';
+    case 3: return 'Agent · ключ отклонён';
+    case 0: return 'Agent OFF';
+    case -1: return 'Agent не сопряжён';
+    default: return 'Agent …';
+  }
+}
+
+function formatDevices(devices) {
+  if (!Array.isArray(devices) || devices.length === 0) return 'Устройства не добавлены';
+  const visible = devices.slice(0, 3);
+  const lines = [];
+  visible.forEach(device => {
+    const name = String(device && device.name || 'Устройство').trim();
+    const online = device && device.online === true;
+    const ip = String(device && device.ip || '').trim();
+    const ipLabel = ip
+      ? 'IP ' + ip + (device.ipCurrent === true ? '' : ' · последний')
+      : 'IP —';
+    lines.push((online ? '● ' : '○ ') + name + ' · ' + (online ? 'В СЕТИ' : 'НЕ В СЕТИ'));
+    lines.push(ipLabel + '   ' + formatSsh(device && device.ssh) + '   ' + formatAgent(device && device.agent));
+  });
+  if (devices.length > visible.length) lines.push('+' + (devices.length - visible.length) + ' устройств');
+  return lines.join('\n');
+}
 
 export default {
   data: {
     title: 'RE:Vision',
-    status: 'Проверяю связь…',
-    detail: 'Voice Bridge',
-    online: false,
-    indicatorClass: 'offline',
-    updated: 'Автопроверка каждые 30 сек.'
+    wifi: 'Wi-Fi: проверка…',
+    devices: 'Читаю устройства…',
+    updated: 'Автообновление · 30 сек.',
+    state: 'loading',
+    error: ''
   },
 
   refreshStatus() {
+    const token = readToken();
+    if (!token) {
+      this.setData({
+        wifi: 'RE:Vision · нет ключа связи',
+        devices: 'Открой агент Ревижн и проверь ключ Voice Bridge',
+        updated: '',
+        state: 'offline',
+        error: ''
+      });
+      return;
+    }
     if (typeof wx === 'undefined' || typeof wx.request !== 'function') {
       this.setData({
-        status: 'Нет доступа к проверке',
-        detail: 'AIUI runtime не предоставил сетевой запрос',
-        online: false,
-        indicatorClass: 'offline'
+        devices: 'Нет доступа к локальному мосту',
+        state: 'offline',
+        error: 'AIUI runtime не предоставил wx.request'
       });
       return;
     }
 
-    const ports = [38761, 38762];
-    let index = 0;
-    const tryNext = () => {
-      if (index >= ports.length) {
-        this.setData({
-          status: 'Связь потеряна',
-          detail: 'Не отвечает ни основной Voice Bridge, ни канал восстановления',
-          online: false,
-          indicatorClass: 'offline',
-          updated: 'Последняя проверка: ' + new Date().toLocaleTimeString()
-        });
-        return;
-      }
-      const port = ports[index++];
-      wx.request({
-        url: 'http://127.0.0.1:' + port + '/health',
-        method: 'GET',
-        dataType: 'json',
-        timeout: 5000,
-        success: (res) => {
-          const body = res && res.data;
-          if (!(res && Number(res.statusCode) >= 200 && Number(res.statusCode) < 300
-              && body && body.ok === true)) {
-            tryNext();
-            return;
-          }
-          const now = new Date();
-          const mainRunning = body.mainServerRunning === true;
+    wx.request({
+      url: BRIDGE_URL,
+      method: 'GET',
+      dataType: 'json',
+      timeout: 15000,
+      header: { 'x-revision-token': token },
+      success: (res) => {
+        const body = res && res.data;
+        if (!(res && Number(res.statusCode) >= 200 && Number(res.statusCode) < 300
+              && body && body.ok === true && Array.isArray(body.devices))) {
+          const unauthorized = res && Number(res.statusCode) === 401;
           this.setData({
-            status: mainRunning ? 'Основной канал работает' : 'Доступен канал восстановления',
-            detail: mainRunning
-              ? 'Voice Bridge доступен · порт 38761'
-              : 'Основная служба не подключена. Можно открыть системные настройки · порт 38762',
-            online: mainRunning,
-            indicatorClass: mainRunning ? 'online' : 'offline',
-            updated: 'Проверено: ' + now.toLocaleTimeString()
+            wifi: 'RE:Vision · ' + (unauthorized ? 'ключ не принят' : 'нет ответа'),
+            devices: unauthorized
+              ? 'Проверь ключ Voice Bridge в настройках агента'
+              : 'Не удалось прочитать статусы устройств',
+            updated: 'Проверка: ' + new Date().toLocaleTimeString(),
+            state: 'offline',
+            error: ''
           });
-        },
-        fail: () => tryNext()
-      });
-    };
-    tryNext();
+          return;
+        }
+
+        const wifiLine = formatWifi(body.wifi);
+        const deviceLines = formatDevices(body.devices);
+        const anyOnline = body.devices.some(item => item && item.online === true);
+        this.setData({
+          wifi: wifiLine,
+          devices: deviceLines,
+          updated: 'Обновлено ' + new Date().toLocaleTimeString(),
+          state: anyOnline ? 'online' : 'offline',
+          error: ''
+        });
+      },
+      fail: (error) => {
+        this.setData({
+          wifi: 'RE:Vision · нет связи',
+          devices: 'Локальный Voice Bridge недоступен',
+          updated: 'Последняя проверка: ' + new Date().toLocaleTimeString(),
+          state: 'offline',
+          error: error && error.errMsg ? String(error.errMsg) : ''
+        });
+      }
+    });
   },
 
   onCreate() {
@@ -102,17 +178,14 @@ export default {
 </script>
 
 <widget>
-  <view class="panel">
+  <view class="panel" bindtap="refreshStatus">
     <view class="top">
       <text class="title">{{title}}</text>
-      <view class="indicator {{indicatorClass}}"></view>
+      <view class="indicator {{state}}"></view>
     </view>
-    <text class="status">{{status}}</text>
-    <text class="detail">{{detail}}</text>
-    <view class="bottom">
-      <text class="updated">{{updated}}</text>
-      <text class="refresh" bindtap="refreshStatus">Обновить</text>
-    </view>
+    <text class="wifi">{{wifi}}</text>
+    <text class="devices">{{devices}}</text>
+    <text class="updated">{{updated}}</text>
   </view>
 </widget>
 
@@ -120,42 +193,46 @@ export default {
 .panel {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: flex-start;
   width: 100%;
   height: 100%;
-  padding: 12px;
+  padding: 3px 4px;
   box-sizing: border-box;
-  border: 2px solid #40ff5e;
-  border-radius: 12px;
-  color: #ffffff;
+  color: #40ff5e;
+  background-color: transparent;
 }
-.top, .bottom {
+.top {
   display: flex;
   flex-direction: row;
   justify-content: space-between;
   align-items: center;
+  margin-bottom: 2px;
 }
 .title {
-  font-size: 17px;
+  font-size: 10px;
   font-weight: 700;
 }
 .indicator {
-  width: 10px;
-  height: 10px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
 }
 .online { background-color: #40ff5e; }
 .offline { background-color: #ff5a5a; }
-.status {
-  font-size: 18px;
+.loading { background-color: #e4c45c; }
+.wifi {
+  font-size: 10px;
   font-weight: 700;
+  margin-bottom: 2px;
 }
-.detail, .updated {
-  font-size: 12px;
-  opacity: 0.85;
+.devices {
+  font-size: 8px;
+  line-height: 1.25;
+  white-space: pre-wrap;
 }
-.refresh {
-  font-size: 13px;
-  color: #40ff5e;
+.updated {
+  font-size: 7px;
+  opacity: 0.65;
+  margin-top: 2px;
 }
 </style>
