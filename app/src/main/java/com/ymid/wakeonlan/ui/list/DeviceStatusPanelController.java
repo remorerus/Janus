@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Compact status strip shown only inside the home device-list screen.
  * Uses the existing device reachability board for the last confirmed dynamic IP,
- * and probes SSH/Windows Agent off the UI thread while the screen is resumed.
+ * and reuses the same verified SSH/Windows Agent results rendered by device cards.
  */
 public final class DeviceStatusPanelController {
     private static final long REFRESH_INTERVAL_MS = 5_000L;
@@ -146,7 +146,7 @@ public final class DeviceStatusPanelController {
         String sshState;
         switch (snapshot.sshStatus) {
             case 1: sshState = "SSH OK"; break;
-            case 2: sshState = "SSH порт есть · ключ?"; break;
+            case 2: sshState = "SSH порт открыт · ключ не принят"; break;
             case 0: sshState = "SSH OFFLINE"; break;
             case -1: sshState = "SSH не настроен"; break;
             default: sshState = "SSH проверка"; break;
@@ -155,7 +155,7 @@ public final class DeviceStatusPanelController {
         String agentState;
         switch (snapshot.agentStatus) {
             case 1: agentState = "Agent OK"; break;
-            case 2: agentState = "Agent нужен ключ"; break;
+            case 2: agentState = "Agent: нет ключа"; break;
             case 3: agentState = "Agent: ключ отклонён"; break;
             case 0: agentState = "Agent OFFLINE"; break;
             case -1: agentState = "Agent не сопряжён"; break;
