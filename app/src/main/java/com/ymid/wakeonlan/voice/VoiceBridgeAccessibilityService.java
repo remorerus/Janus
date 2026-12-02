@@ -57,6 +57,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -262,7 +264,10 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     private TextView wifiOverlayStatus;
     private WifiSignalView wifiOverlaySignal;
     private WifiLockView wifiOverlayLock;
+    private TextView wifiOverlayDevices;
     private boolean wifiOverlayReceiverRegistered;
+    private final ExecutorService deviceOverlayExecutor = Executors.newSingleThreadExecutor();
+    private volatile boolean deviceOverlayRefreshRunning;
 
     private final Runnable wifiOverlayRefresh = new Runnable() {
         @Override public void run() {
@@ -895,24 +900,24 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             LinearLayout panel = new LinearLayout(this);
             panel.setOrientation(LinearLayout.HORIZONTAL);
             panel.setGravity(Gravity.CENTER_VERTICAL);
-            panel.setPadding(dp(12), dp(7), dp(12), dp(7));
-            panel.setBackground(createWifiOverlayBackground());
+            panel.setPadding(dp(4), dp(2), dp(4), dp(2));
+            panel.setBackground(null);
 
             wifiOverlaySignal = new WifiSignalView(this);
-            panel.addView(wifiOverlaySignal, new LinearLayout.LayoutParams(dp(36), dp(24)));
+            panel.addView(wifiOverlaySignal, new LinearLayout.LayoutParams(dp(24), dp(16)));
 
             LinearLayout labels = new LinearLayout(this);
             labels.setOrientation(LinearLayout.VERTICAL);
             labels.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout.LayoutParams labelsParams =
                     new LinearLayout.LayoutParams(0, WindowManager.LayoutParams.WRAP_CONTENT, 1f);
-            labelsParams.leftMargin = dp(9);
-            labelsParams.rightMargin = dp(7);
+            labelsParams.leftMargin = dp(4);
+            labelsParams.rightMargin = dp(3);
             panel.addView(labels, labelsParams);
 
             wifiOverlaySsid = new TextView(this);
             wifiOverlaySsid.setTextColor(Color.rgb(45, 255, 72));
-            wifiOverlaySsid.setTextSize(16);
+            wifiOverlaySsid.setTextSize(12);
             wifiOverlaySsid.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             wifiOverlaySsid.setSingleLine(true);
             wifiOverlaySsid.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -921,16 +926,25 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
 
             wifiOverlayStatus = new TextView(this);
             wifiOverlayStatus.setTextColor(Color.rgb(45, 255, 72));
-            wifiOverlayStatus.setTextSize(10);
+            wifiOverlayStatus.setTextSize(8);
             wifiOverlayStatus.setSingleLine(true);
             wifiOverlayStatus.setEllipsize(android.text.TextUtils.TruncateAt.END);
             labels.addView(wifiOverlayStatus, new LinearLayout.LayoutParams(
                     WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT));
 
-            wifiOverlayLock = new WifiLockView(this);
-            panel.addView(wifiOverlayLock, new LinearLayout.LayoutParams(dp(22), dp(24)));
+            wifiOverlayDevices = new TextView(this);
+            wifiOverlayDevices.setTextColor(Color.rgb(45, 255, 72));
+            wifiOverlayDevices.setTextSize(8);
+            wifiOverlayDevices.setSingleLine(false);
+            wifiOverlayDevices.setMaxLines(4);
+            wifiOverlayDevices.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            labels.addView(wifiOverlayDevices, new LinearLayout.LayoutParams(
+                    WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT));
 
-            int width = Math.round(getResources().getDisplayMetrics().widthPixels * 0.78f);
+            wifiOverlayLock = new WifiLockView(this);
+            panel.addView(wifiOverlayLock, new LinearLayout.LayoutParams(dp(14), dp(16)));
+
+            int width = Math.round(getResources().getDisplayMetrics().widthPixels * 0.94f);
             WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                     width,
                     WindowManager.LayoutParams.WRAP_CONTENT,
@@ -979,9 +993,9 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
 
     private GradientDrawable createWifiOverlayBackground() {
         GradientDrawable background = new GradientDrawable();
-        background.setColor(0xD9001905);
-        background.setCornerRadius(dp(12));
-        background.setStroke(dp(2), Color.rgb(0, 255, 48));
+        background.setColor(Color.TRANSPARENT);
+        background.setCornerRadius(0);
+        background.setStroke(0, Color.TRANSPARENT);
         return background;
     }
 
@@ -1001,6 +1015,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         wifiOverlayStatus = null;
         wifiOverlaySignal = null;
         wifiOverlayLock = null;
+        wifiOverlayDevices = null;
+        deviceOverlayExecutor.shutdownNow();
     }
 
     private void updateWifiOverlay() {
@@ -1038,12 +1054,63 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                         connected && enabled && hasSignal);
             }
             if (wifiOverlayLock != null) wifiOverlayLock.setSecured(connected && hasSecurity && secured);
+            refreshDeviceOverlay();
         } catch (RuntimeException e) {
             Log.w(TAG, "Could not refresh Wi-Fi status overlay", e);
             wifiOverlaySsid.setText("Wi-Fi");
             wifiOverlayStatus.setText("Не удалось прочитать состояние сети");
             if (wifiOverlaySignal != null) wifiOverlaySignal.setSignal(0, false);
             if (wifiOverlayLock != null) wifiOverlayLock.setSecured(false);
+            refreshDeviceOverlay();
+        }
+    }
+
+    private void refreshDeviceOverlay() {
+        if (wifiOverlayDevices == null || deviceOverlayRefreshRunning || deviceOverlayExecutor.isShutdown()) return;
+        deviceOverlayRefreshRunning = true;
+        deviceOverlayExecutor.execute(() -> {
+            StringBuilder lines = new StringBuilder();
+            try {
+                List<Device> devices = DeviceRepository.getInstance(getApplicationContext()).getAll();
+                int shown = 0;
+                for (Device device : devices) {
+                    if (shown >= 4) break;
+                    String host = HostReachability.INSTANCE.statusHost(device);
+                    boolean online = host != null && HostReachability.INSTANCE.isReachable(host);
+                    String sshHost = device.sshAddress == null || device.sshAddress.trim().isEmpty()
+                            ? host : device.sshAddress.trim();
+                    int sshPort = device.sshPort == null || device.sshPort < 1 ? 22 : device.sshPort;
+                    boolean ssh = isTcpServiceReachable(sshHost, sshPort);
+                    int agentState = WindowsAgentClient.probeForDevice(
+                            getApplicationContext(), device, host);
+                    if (shown > 0) lines.append('\n');
+                    lines.append(device.name == null ? "Устройство" : device.name)
+                            .append(" · ").append(online ? "В сети" : "не в сети")
+                            .append(" · ").append(host == null || host.isEmpty() ? "IP —" : host)
+                            .append(" · SSH ").append(ssh ? "✓" : "—")
+                            .append(" · Agent ").append(agentState == 1 ? "✓" : agentState == 0 ? "—" : agentState == 2 ? "ключ?" : agentState == 3 ? "ошибка ключа" : "не сопряжён");
+                    shown++;
+                }
+                if (shown == 0) lines.append("Устройства не добавлены");
+            } catch (Exception e) {
+                lines.append("Статус устройств недоступен");
+                Log.w(TAG, "Could not refresh device status overlay", e);
+            }
+            final String result = lines.toString();
+            wifiOverlayHandler.post(() -> {
+                if (wifiOverlayDevices != null) wifiOverlayDevices.setText(result);
+                deviceOverlayRefreshRunning = false;
+            });
+        });
+    }
+
+    private boolean isTcpServiceReachable(String host, int port) {
+        if (host == null || host.trim().isEmpty() || port < 1 || port > 65535) return false;
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress(host.trim(), port), 900);
+            return true;
+        } catch (Exception ignored) {
+            return false;
         }
     }
 
