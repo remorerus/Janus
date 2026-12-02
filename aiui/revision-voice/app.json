@@ -12,7 +12,7 @@
     "INTERNET"
   ],
   "window": {
-    "navigationBarTitleText": "Ревижн",
+    "navigationBarTitleText": "RE:Vision",
     "viewport": {
       "width": "device-width"
     }
@@ -22,7 +22,7 @@
       "path": "widgets/bridge-status/index",
       "family": "1x2",
       "placement": "overlay",
-      "displayName": "Состояние Ревижн",
+      "displayName": "Состояние RE:Vision",
       "description": "Показывает доступность приложения RE:Vision и Voice Bridge."
     }
   ]
