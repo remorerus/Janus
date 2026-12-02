@@ -23,6 +23,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.ymid.wakeonlan.monitoring.HostReachability;
+import com.ymid.wakeonlan.ui.MainActivity;
 import com.ymid.wakeonlan.persistence.models.Device;
 import com.ymid.wakeonlan.persistence.repository.DeviceRepository;
 import com.ymid.wakeonlan.security.AuthenticatedDeviceActionActivity;
@@ -82,6 +83,52 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     }
 
     /** Open Android's user-controlled Accessibility screen; no permission is changed here. */
+
+    /** Open the full RE:Vision UI only for an authenticated, explicit voice-agent request. */
+    private JsonObject openMainApp(String client, String requestId) throws Exception {
+        final boolean[] opened = new boolean[1];
+        final String[] failure = new String[1];
+        CountDownLatch latch = new CountDownLatch(1);
+        new Handler(Looper.getMainLooper()).post(() -> {
+            try {
+                Intent intent = new Intent(VoiceBridgeAccessibilityService.this, MainActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                                | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                                | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                intent.putExtra("revision_voice_bridge_client", client);
+                intent.putExtra("revision_voice_bridge_request_id", requestId);
+                startActivity(intent);
+                opened[0] = true;
+                Log.i(TAG, "APP_OPEN_STARTED client=" + client + " requestId=" + requestId
+                        + " pid=" + android.os.Process.myPid());
+            } catch (RuntimeException e) {
+                failure[0] = e.getClass().getSimpleName();
+                Log.e(TAG, "APP_OPEN_FAILED client=" + client + " requestId=" + requestId, e);
+            } finally {
+                latch.countDown();
+            }
+        });
+        if (!latch.await(4, TimeUnit.SECONDS)) return error("app_open_timeout");
+        if (!opened[0]) {
+            JsonObject response = error("app_open_failed");
+            if (failure[0] != null) response.addProperty("detail", failure[0]);
+            return response;
+        }
+        JsonObject response = new JsonObject();
+        response.addProperty("ok", true);
+        response.addProperty("opened", true);
+        response.addProperty("client", client);
+        response.addProperty("requestId", requestId);
+        return response;
+    }
+
+    /** Keep untrusted HTTP headers short and single-line before writing them to logcat. */
+    private static String safeLogField(String value) {
+        if (value == null || value.trim().isEmpty()) return "unknown";
+        String safe = value.trim().replaceAll("[^A-Za-z0-9._:@/+\\-]", "_");
+        return safe.length() > 64 ? safe.substring(0, 64) : safe;
+    }
+
     private JsonObject openAccessibilitySettings() throws Exception {
         final boolean[] opened = new boolean[1];
         final String[] failure = new String[1];
@@ -218,6 +265,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     public void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
+        Log.i(TAG, "ACCESSIBILITY_CONNECTED pid=" + android.os.Process.myPid()
+                + " uid=" + android.os.Process.myUid());
         if (isBridgeEnabled(this)) {
             startServer();
             bridgeWatchdogHandler.removeCallbacks(bridgeWatchdog);
@@ -394,6 +443,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     @Override
     public boolean onUnbind(android.content.Intent intent) {
         bridgeWatchdogHandler.removeCallbacks(bridgeWatchdog);
+        Log.w(TAG, "ACCESSIBILITY_UNBIND pid=" + android.os.Process.myPid());
         stopServer();
         if (instance == this) instance = null;
         return super.onUnbind(intent);
@@ -402,6 +452,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     @Override
     public void onDestroy() {
         bridgeWatchdogHandler.removeCallbacks(bridgeWatchdog);
+        Log.w(TAG, "ACCESSIBILITY_DESTROY pid=" + android.os.Process.myPid());
         stopServer();
         if (instance == this) instance = null;
         super.onDestroy();
@@ -510,6 +561,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         }
         int contentLength = 0;
         String suppliedToken = null;
+        String suppliedClient = null;
+        String suppliedRequestId = null;
         for (String line : lines) {
             int separator = line.indexOf(':');
             if (separator <= 0) continue;
@@ -519,6 +572,11 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 contentLength = Integer.parseInt(headerValue);
             } else if ("x-revision-token".equalsIgnoreCase(headerName)) {
                 suppliedToken = headerValue;
+            } else if ("x-revision-client".equalsIgnoreCase(headerName)
+                    || "user-agent".equalsIgnoreCase(headerName)) {
+                suppliedClient = headerValue;
+            } else if ("x-revision-request-id".equalsIgnoreCase(headerName)) {
+                suppliedRequestId = headerValue;
             }
         }
         if (contentLength < 0 || contentLength > 8192) {
@@ -540,13 +598,16 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         String method = request[0];
         String target = request[1];
         String path = target.split("\\?", 2)[0];
-        Log.i(TAG, "HTTP " + method + " " + path);
+        String logClient = safeLogField(suppliedClient);
+        String logRequestId = safeLogField(suppliedRequestId);
+        Log.i(TAG, "HTTP " + method + " " + path + " client=" + logClient
+                + " requestId=" + logRequestId + " pid=" + android.os.Process.myPid());
         boolean protectedEndpoint =
                 ("GET".equals(method) && ("/devices".equals(path) || "/status".equals(path))) ||
                 ("POST".equals(method) && ("/command".equals(path) || "/wifi".equals(path) || "/wifi/toggle".equals(path))) ||
                 ("GET".equals(method) && ("/wifi/status".equals(path) || "/wifi/networks".equals(path) || "/windows/status".equals(path))) ||
                 ("POST".equals(method) && ("/wifi".equals(path) || "/wifi/connect".equals(path) || "/wifi/toggle".equals(path))) ||
-                ("POST".equals(method) && (path.startsWith("/windows/command/") || "/windows/execute".equals(path) || "/windows/ssh/execute".equals(path)));
+                ("POST".equals(method) && ("/app/open".equals(path) || path.startsWith("/windows/command/") || "/windows/execute".equals(path) || "/windows/ssh/execute".equals(path)));
         if (protectedEndpoint && !isAuthorized(suppliedToken)) {
             Log.w(TAG, "HTTP 401 for " + path);
             writeResponse(socket.getOutputStream(), 401, error("unauthorized"));
@@ -563,6 +624,9 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             response.addProperty("mainServerRunning", isBridgeServerActive());
             response.addProperty("recoveryPort", 38762);
             writeResponse(socket.getOutputStream(), 200, response);
+        } else if ("POST".equals(method) && "/app/open".equals(path)) {
+            JsonObject response = openMainApp(logClient, logRequestId);
+            writeResponse(socket.getOutputStream(), response.optBoolean("ok") ? 200 : 500, response);
         } else if ("POST".equals(method) && "/accessibility/settings".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, openAccessibilitySettings());
         } else if ("GET".equals(method) && "/devices".equals(path)) {
