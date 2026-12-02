@@ -146,7 +146,7 @@ public final class DeviceStatusPanelController {
         String sshState;
         switch (snapshot.sshStatus) {
             case 1: sshState = "SSH OK"; break;
-            case 2: sshState = "SSH порт открыт · ключ не принят"; break;
+            case 2: sshState = "SSH порт открыт · вход не подтверждён"; break;
             case 0: sshState = "SSH OFFLINE"; break;
             case -1: sshState = "SSH не настроен"; break;
             default: sshState = "SSH проверка"; break;
