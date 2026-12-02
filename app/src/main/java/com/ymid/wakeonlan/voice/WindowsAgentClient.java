@@ -1030,6 +1030,27 @@ public final class WindowsAgentClient {
         return command(context, device.deviceId, action);
     }
 
+    /**
+     * Resolve the current LAN address for the Windows Agent paired to a saved RE:Vision
+     * device. The resolver checks live discovery and stable Agent identity before returning
+     * an address; it never trusts a hostname or a stale IP by itself.
+     */
+    public static String currentAddressForDevice(Context context,
+            com.ymid.wakeonlan.persistence.models.Device target) {
+        if (target == null || Strings.isNullOrEmpty(target.name)) return "";
+        try {
+            com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity paired =
+                    resolveRegisteredDevice(context, target.name);
+            if (paired != null && paired.enabled) {
+                String address = endpointHost(paired.baseUrl);
+                if (!address.isEmpty()) return address;
+            }
+        } catch (Exception ignored) {
+            // The saved endpoint remains available as a last-known fallback in the caller.
+        }
+        return "";
+    }
+
     public static JSONObject statusForDeviceName(Context context, String deviceName) throws Exception {
         if (deviceName == null || deviceName.trim().isEmpty()) {
             com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity defaultDevice =
