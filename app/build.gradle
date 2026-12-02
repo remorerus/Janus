@@ -12,7 +12,7 @@ if (firebaseConfigured) {
 
 android {
     defaultConfig {
-        versionCode 132 // Device Agent controls and persistent device ordering, based on release 1.9.25 diagnostics
+        versionCode 133 // Persistent Wi-Fi status overlay and RE:Vision branding
         buildConfigField 'boolean', 'FIREBASE_CONFIGURED', firebaseConfigured.toString()
     }
     buildFeatures {
