@@ -79,7 +79,7 @@ function request(path, method, token, data, timeoutMs) {
       reject(error);
       return;
     }
-    const header = { 'content-type': 'application/json' };
+    const header = { 'content-type': 'application/json', 'X-Revision-Client': 'rokid-aiui-revision-voice' };
     if (token) header['X-Revision-Token'] = token;
     wx.request({
       url: BRIDGE + path,
