@@ -7,7 +7,7 @@
 </script>
 
 <script setup>
-const STATUS_URL = 'http://127.0.0.1:38761/dashboard/status';
+const STATUS_URL = 'http://127.0.0.1:38761/wifi/status';
 const TOKEN_KEY = 'revision_bridge_token';
 const REFRESH_MS = 30000;
 
@@ -58,11 +58,11 @@ export default {
         this.refreshing = false;
         const body = res && res.data;
         if (!(res && Number(res.statusCode) >= 200 && Number(res.statusCode) < 300
-              && body && body.ok === true && body.wifi)) {
+              && body && body.ok === true)) {
           this.setData({ network: 'Нет данных о подключении', state: 'offline' });
           return;
         }
-        const wifi = body.wifi;
+        const wifi = body;
         if (wifi.enabled !== true) {
           this.setData({ network: 'Wi-Fi выключен', state: 'offline', updated: new Date().toLocaleTimeString() });
           return;
