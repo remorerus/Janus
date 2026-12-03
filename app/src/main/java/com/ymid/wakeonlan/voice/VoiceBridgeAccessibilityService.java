@@ -687,6 +687,13 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             writeResponse(socket.getOutputStream(), 200, writeCommandRegistry(new String(body, StandardCharsets.UTF_8)));
         } else if ("GET".equals(method) && "/dashboard/status".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, dashboardStatus());
+        } else if ("GET".equals(method) && "/widget/devices".equals(path)) {
+            // Read-only home-widget snapshot from RE:Vision's DeviceRepository.
+            // This loopback endpoint intentionally does not require the app PIN.
+            writeResponse(socket.getOutputStream(), 200, dashboardStatus());
+        } else if ("GET".equals(method) && "/widget/wifi/status".equals(path)) {
+            // Read-only Wi-Fi state for the separate home widget; no PIN required.
+            writeResponse(socket.getOutputStream(), 200, wifiStatus());
         } else if ("GET".equals(method) && "/devices".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, listDevices());
         } else if ("GET".equals(method) && "/status".equals(path)) {
