@@ -12,7 +12,7 @@ if (firebaseConfigured) {
 
 android {
     defaultConfig {
-        versionCode 134 // Persistent Rokid glasses home-screen device widget
+        versionCode 135 // Persistent Rokid glasses home-screen device widget
         buildConfigField 'boolean', 'FIREBASE_CONFIGURED', firebaseConfigured.toString()
     }
     buildFeatures {
