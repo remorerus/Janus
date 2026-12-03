@@ -1501,7 +1501,7 @@ function startSshRequestPolling(){
  window.addEventListener('focus',()=>loadSshRequests());
  window.addEventListener('pageshow',()=>loadSshRequests());
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadSshRequests()});
-}catch(e){el('sshRequestStatus').textContent='Не удалось проверить запросы: '+e.message}}
+}
 async function handleSshRequest(id,action){try{const r=await fetch('/v1/ssh-key-requests/'+encodeURIComponent(id)+'/'+action,{method:'POST'});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);el('sshRequestStatus').textContent=action==='approve'?'Подключение разрешено.':'Запрос отклонён.';await loadSshRequests()}catch(e){el('sshRequestStatus').textContent=e.message}}
 updateFields();loadIdentity();loadPairing();loadCommands();loadSshServerStatus();startSshRequestPolling();
 </script></body></html>
