@@ -984,7 +984,6 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     }
 
 
-    /** Returns the current Wi-Fi connection without attempting to change networks. */
     private int dp(float value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
@@ -1221,6 +1220,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     }
 
 
+    /** Returns the current Wi-Fi connection without attempting to change networks. */
     private JsonObject wifiStatus() {
         JsonObject response = new JsonObject();
         WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
