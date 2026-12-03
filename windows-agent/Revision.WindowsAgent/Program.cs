@@ -333,6 +333,39 @@ app.MapPost("/v1/ssh-key-requests", async (HttpContext context) =>
     return Results.Json(new { requestId = id, status = "pending", message = "Ожидается подтверждение в веб-интерфейсе Windows Agent." });
 });
 
+app.MapGet("/v1/ssh-server/status", (HttpContext context) =>
+{
+    if (!IsLocal(context)) return Results.NotFound();
+    try
+    {
+        var state = GetSshdServiceState();
+        return Results.Json(new { installed = state != "not_installed", running = state == "running", state });
+    }
+    catch (Exception ex) { return Results.Problem("Не удалось проверить службу OpenSSH: " + ex.Message); }
+});
+
+app.MapPost("/v1/ssh-server/disconnect", (HttpContext context) =>
+{
+    if (!IsLocal(context)) return Results.NotFound();
+    try
+    {
+        var state = SetSshdServiceState(start: false);
+        return Results.Json(new { connected = false, state, message = "SSH-сервер остановлен. Активные SSH-сеансы разорваны." });
+    }
+    catch (Exception ex) { return Results.Problem("Не удалось остановить SSH-сервер: " + ex.Message); }
+});
+
+app.MapPost("/v1/ssh-server/connect", (HttpContext context) =>
+{
+    if (!IsLocal(context)) return Results.NotFound();
+    try
+    {
+        var state = SetSshdServiceState(start: true);
+        return Results.Json(new { connected = true, state, message = "SSH-сервер запущен. RE:Vision сможет открыть новое соединение при следующей команде." });
+    }
+    catch (Exception ex) { return Results.Problem("Не удалось запустить SSH-сервер: " + ex.Message); }
+});
+
 app.MapGet("/v1/ssh-key-requests", (HttpContext context) =>
 {
     if (!IsLocal(context)) return Results.NotFound();
@@ -1252,6 +1285,61 @@ static bool IsPrivateLan(HttpContext context)
     return b.Length == 16 && (b[0] & 0xFE) == 0xFC;
 }
 
+static string GetSshdServiceState()
+{
+    var start = new ProcessStartInfo("sc.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+    start.ArgumentList.Add("query");
+    start.ArgumentList.Add("sshd");
+    using var process = Process.Start(start) ?? throw new InvalidOperationException("Не удалось запустить sc.exe.");
+    var output = process.StandardOutput.ReadToEnd();
+    var error = process.StandardError.ReadToEnd();
+    if (!process.WaitForExit(5000)) { process.Kill(true); throw new TimeoutException("Тайм-аут проверки службы sshd."); }
+    if (process.ExitCode != 0)
+    {
+        var combined = output + " " + error;
+        if (combined.Contains("1060", StringComparison.OrdinalIgnoreCase) ||
+            combined.Contains("does not exist", StringComparison.OrdinalIgnoreCase))
+            return "not_installed";
+        throw new InvalidOperationException(string.IsNullOrWhiteSpace(combined) ? "sc.exe query sshd завершился с ошибкой." : combined.Trim());
+    }
+    var match = Regex.Match(output, @"STATE\\s*:\\s*\\d+\\s+([A-Z_]+)", RegexOptions.IgnoreCase);
+    return match.Success ? match.Groups[1].Value.ToLowerInvariant() : "unknown";
+}
+
+static string SetSshdServiceState(bool start)
+{
+    var desired = start ? "running" : "stopped";
+    var current = GetSshdServiceState();
+    if (current == "not_installed")
+        throw new InvalidOperationException("Служба sshd не установлена. Установи компонент Windows OpenSSH Server.");
+    if (current == desired) return current;
+
+    var command = new ProcessStartInfo("sc.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+    command.ArgumentList.Add(start ? "start" : "stop");
+    command.ArgumentList.Add("sshd");
+    using (var process = Process.Start(command) ?? throw new InvalidOperationException("Не удалось запустить sc.exe."))
+    {
+        var output = process.StandardOutput.ReadToEnd();
+        var error = process.StandardError.ReadToEnd();
+        if (!process.WaitForExit(10000)) { process.Kill(true); throw new TimeoutException("Тайм-аут управления службой sshd."); }
+        if (process.ExitCode != 0)
+        {
+            var state = GetSshdServiceState();
+            if (state != desired)
+                throw new InvalidOperationException(string.IsNullOrWhiteSpace(output + error) ? "sc.exe не смог изменить состояние sshd." : (output + " " + error).Trim());
+        }
+    }
+
+    var deadline = DateTime.UtcNow.AddSeconds(15);
+    do
+    {
+        current = GetSshdServiceState();
+        if (current == desired) return current;
+        Thread.Sleep(300);
+    } while (DateTime.UtcNow < deadline);
+    throw new TimeoutException("Служба sshd не перешла в состояние " + desired + ". Текущее состояние: " + current);
+}
+
 static string? GetAuthenticationFailureReason(string secretBase64, string method, string path, string timestamp, string nonce, string body, string signature)
 {
     if (!long.TryParse(timestamp, out var unix)) return "invalid_timestamp";
@@ -1289,6 +1377,11 @@ button{border:0;border-radius:8px;padding:10px 14px;background:#2563eb;color:whi
 <button onclick="saveIdentity()">Сохранить имя</button><button class="secondary" onclick="refreshDeviceState()">Обновить состояние</button><div class="status" id="identityStatus"></div>
 <h2 style="margin-top:22px">Привязка RE:Vision</h2><div id="pairingStatus" class="muted">Проверка привязки…</div><div class="status" id="pairingMessage"></div>
 </section>
+<section class="panel full"><h2>Управление SSH-соединением</h2>
+<div id="sshServerStatus" class="muted">Проверка службы OpenSSH…</div>
+<div class="actions"><button class="danger" onclick="setSshServer(false)">Разорвать соединение</button><button onclick="setSshServer(true)">Подключить заново</button><button class="secondary" onclick="loadSshServerStatus()">Обновить статус</button></div>
+<div class="note">«Разорвать соединение» останавливает Windows OpenSSH Server и завершает активные SSH-сеансы. «Подключить заново» запускает сервер. После запуска следующая команда RE:Vision автоматически создаст новый SSH-сеанс. Привязка и ключи не меняются.</div>
+<div class="status" id="sshServerMessage"></div></section>
 <section class="panel full"><h2>Запросы на SSH-подключение</h2><div id="sshRequests" class="muted">Проверка запросов…</div><div class="status" id="sshRequestStatus"></div></section>
 <section class="panel"><h2 id="formTitle">Добавить команду в каталог</h2>
 <label>Название команды</label><input id="name" maxlength="80" placeholder="Например, Запуск AIMP">
@@ -1352,6 +1445,26 @@ async function saveIdentity(){try{const r=await fetch('/v1/manager/identity',{me
 async function refreshDeviceState(){await loadIdentity();await loadPairing()}
 async function loadPairing(){try{const r=await fetch('/v1/manager/pairing',{cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);el('pairingStatus').textContent=d.paired?'Устройство уже привязано. Повторная привязка не требуется.':d.message;el('pairingMessage').textContent=d.paired?'Привязка активна.':(d.codeAvailable?'Код доступен для первичной привязки.':'Активного кода нет или он истёк.')}catch(e){el('pairingStatus').textContent='Не удалось проверить привязку: '+e.message}}
 let sshRequestPollTimer=null,sshRequestPollInFlight=false;
+async function loadSshServerStatus(){
+ try{
+  const r=await fetch('/v1/ssh-server/status',{cache:'no-store'});
+  const d=await r.json();
+  if(!r.ok)throw Error(d.detail||d.error||'HTTP '+r.status);
+  el('sshServerStatus').textContent=!d.installed?'Служба Windows OpenSSH Server (sshd) не установлена.':(d.running?'SSH-сервер запущен — новые подключения доступны.':'SSH-сервер остановлен — подключения недоступны.');
+ }catch(e){el('sshServerStatus').textContent='Не удалось проверить SSH-сервер: '+e.message}
+}
+async function setSshServer(connect){
+ if(!connect&&!confirm('Остановить SSH-сервер? Все активные SSH-сеансы будут разорваны.'))return;
+ const message=el('sshServerMessage');
+ message.textContent=connect?'Запускаю SSH-сервер…':'Останавливаю SSH-сервер…';
+ try{
+  const r=await fetch(connect?'/v1/ssh-server/connect':'/v1/ssh-server/disconnect',{method:'POST'});
+  const d=await r.json();
+  if(!r.ok)throw Error(d.detail||d.error||'HTTP '+r.status);
+  message.textContent=d.message||'Готово.';
+  await loadSshServerStatus();
+ }catch(e){message.textContent='Ошибка: '+e.message;await loadSshServerStatus()}
+}
 async function loadSshRequests(){
  if(sshRequestPollInFlight)return;
  sshRequestPollInFlight=true;
@@ -1390,7 +1503,7 @@ function startSshRequestPolling(){
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadSshRequests()});
 }catch(e){el('sshRequestStatus').textContent='Не удалось проверить запросы: '+e.message}}
 async function handleSshRequest(id,action){try{const r=await fetch('/v1/ssh-key-requests/'+encodeURIComponent(id)+'/'+action,{method:'POST'});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);el('sshRequestStatus').textContent=action==='approve'?'Подключение разрешено.':'Запрос отклонён.';await loadSshRequests()}catch(e){el('sshRequestStatus').textContent=e.message}}
-updateFields();loadIdentity();loadPairing();loadCommands();startSshRequestPolling();
+updateFields();loadIdentity();loadPairing();loadCommands();loadSshServerStatus();startSshRequestPolling();
 </script></body></html>
 """;
 
