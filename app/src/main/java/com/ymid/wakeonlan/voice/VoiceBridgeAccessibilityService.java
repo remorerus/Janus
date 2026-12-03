@@ -266,6 +266,20 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     private WifiLockView wifiOverlayLock;
     private boolean wifiOverlayReceiverRegistered;
 
+    // The Wi-Fi HUD is visible only while the device's configured HOME activity
+    // is the foreground window. Wi-Fi monitoring and refresh continue while hidden.
+    private String homeLauncherPackage;
+    private String lastForegroundPackage;
+    private final Handler wifiOverlayVisibilityHandler = new Handler(Looper.getMainLooper());
+    private final Runnable wifiOverlayVisibilityRefresh = () -> {
+        String foregroundPackage = lastForegroundPackage;
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root != null && root.getPackageName() != null) {
+            foregroundPackage = root.getPackageName().toString();
+        }
+        updateWifiOverlayVisibility(foregroundPackage);
+    };
+
     private final Runnable wifiOverlayRefresh = new Runnable() {
         @Override public void run() {
             updateWifiOverlay();
@@ -302,7 +316,9 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     public void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
+        resolveHomeLauncherPackage();
         startWifiOverlay();
+        scheduleWifiOverlayVisibility(null);
 
         if (isBridgeEnabled(this)) {
             startServer();
@@ -398,6 +414,11 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (event != null && (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                || event.getEventType() == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)) {
+            scheduleWifiOverlayVisibility(event.getPackageName());
+        }
+
         long now = System.currentTimeMillis();
         final Boolean desiredWifiEnabled = pendingWifiEnabled;
         if (desiredWifiEnabled != null && now <= pendingWifiSelectionUntilMs) {
@@ -1045,6 +1066,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             try {
                 wifiOverlayWindowManager.addView(panel, params);
                 wifiOverlayView = panel;
+                // Start hidden; show only after the active HOME window is confirmed.
+                panel.setVisibility(View.GONE);
             } catch (RuntimeException e) {
                 Log.w(TAG, "Could not create persistent Wi-Fi status overlay", e);
                 wifiOverlayWindowManager = null;
@@ -1078,6 +1101,44 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         wifiOverlayHandler.post(wifiOverlayRefresh);
     }
 
+    private void resolveHomeLauncherPackage() {
+        homeLauncherPackage = null;
+        try {
+            Intent homeIntent = new Intent(Intent.ACTION_MAIN);
+            homeIntent.addCategory(Intent.CATEGORY_HOME);
+            android.content.pm.ResolveInfo home =
+                    getPackageManager().resolveActivity(homeIntent,
+                            android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+            if (home != null && home.activityInfo != null) {
+                homeLauncherPackage = home.activityInfo.packageName;
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Could not resolve the configured HOME launcher", e);
+        }
+        Log.i(TAG, "Wi-Fi HUD HOME package: "
+                + (homeLauncherPackage == null ? "<unresolved>" : homeLauncherPackage));
+    }
+
+    private void scheduleWifiOverlayVisibility(CharSequence eventPackage) {
+        if (eventPackage != null && eventPackage.length() > 0) {
+            lastForegroundPackage = eventPackage.toString();
+        }
+        wifiOverlayVisibilityHandler.removeCallbacks(wifiOverlayVisibilityRefresh);
+        wifiOverlayVisibilityHandler.postDelayed(wifiOverlayVisibilityRefresh, 180L);
+    }
+
+    private void updateWifiOverlayVisibility(String foregroundPackage) {
+        if (wifiOverlayView == null) return;
+        boolean show = homeLauncherPackage != null
+                && homeLauncherPackage.equals(foregroundPackage);
+        int visibility = show ? View.VISIBLE : View.GONE;
+        if (wifiOverlayView.getVisibility() != visibility) {
+            wifiOverlayView.setVisibility(visibility);
+            Log.i(TAG, "Wi-Fi HUD visibility=" + (show ? "visible" : "hidden")
+                    + ", foreground=" + (foregroundPackage == null ? "<unknown>" : foregroundPackage));
+        }
+    }
+
     private GradientDrawable createWifiOverlayBackground() {
         GradientDrawable background = new GradientDrawable();
         background.setColor(0xD9001905);
@@ -1088,6 +1149,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
 
     private void stopWifiOverlay() {
         wifiOverlayHandler.removeCallbacks(wifiOverlayRefresh);
+        wifiOverlayVisibilityHandler.removeCallbacks(wifiOverlayVisibilityRefresh);
+        lastForegroundPackage = null;
         if (wifiOverlayReceiverRegistered) {
             try { unregisterReceiver(wifiOverlayReceiver); } catch (RuntimeException ignored) { }
             wifiOverlayReceiverRegistered = false;
