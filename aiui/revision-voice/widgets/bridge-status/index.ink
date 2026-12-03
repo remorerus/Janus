@@ -206,7 +206,6 @@ export default {
       <text class="title">{{title}}</text>
       <view class="indicator {{state}}"></view>
     </view>
-    <text class="wifi">{{wifi}}</text>
     <view class="devices">
       <view class="device-row" ink:for="{{devices}}" ink:key="id">
         <view class="device-heading">
@@ -253,11 +252,6 @@ export default {
 .online { background-color: #40ff5e; }
 .offline { background-color: #ff5a5a; }
 .loading { background-color: #e4c45c; }
-.wifi {
-  font-size: 10px;
-  font-weight: 700;
-  margin-bottom: 2px;
-}
 .devices {
   display: flex;
   flex-direction: column;
