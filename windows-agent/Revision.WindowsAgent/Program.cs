@@ -1351,9 +1351,46 @@ async function loadIdentity(){try{const r=await fetch('/v1/manager/identity',{ca
 async function saveIdentity(){try{const r=await fetch('/v1/manager/identity',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:el('deviceName').value.trim()})});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);el('deviceId').value=d.deviceId;el('identityStatus').textContent='Отображаемое имя сохранено: '+d.name}catch(e){el('identityStatus').textContent='Ошибка: '+e.message}}
 async function refreshDeviceState(){await loadIdentity();await loadPairing()}
 async function loadPairing(){try{const r=await fetch('/v1/manager/pairing',{cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);el('pairingStatus').textContent=d.paired?'Устройство уже привязано. Повторная привязка не требуется.':d.message;el('pairingMessage').textContent=d.paired?'Привязка активна.':(d.codeAvailable?'Код доступен для первичной привязки.':'Активного кода нет или он истёк.')}catch(e){el('pairingStatus').textContent='Не удалось проверить привязку: '+e.message}}
-async function loadSshRequests(){try{const r=await fetch('/v1/ssh-key-requests',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const items=await r.json(),root=el('sshRequests');root.replaceChildren();if(!items.length){root.textContent='Новых запросов нет.';return}items.forEach(x=>{const card=document.createElement('div');card.className='item';const info=document.createElement('div');const title=document.createElement('b');title.textContent=x.deviceName+' просит SSH-доступ';const details=document.createElement('small');details.textContent='Пользователь Windows: '+x.username+' · IP: '+x.remoteAddress+'\\nОтпечаток: '+x.fingerprint;info.append(title,details);const actions=document.createElement('div');actions.className='actions';const yes=document.createElement('button');yes.textContent='Разрешить';yes.onclick=()=>handleSshRequest(x.id,'approve');const no=document.createElement('button');no.className='danger';no.textContent='Отклонить';no.onclick=()=>handleSshRequest(x.id,'reject');actions.append(yes,no);card.append(info,actions);root.append(card)})}catch(e){el('sshRequestStatus').textContent='Не удалось проверить запросы: '+e.message}}
+let sshRequestPollTimer=null,sshRequestPollInFlight=false;
+async function loadSshRequests(){
+ if(sshRequestPollInFlight)return;
+ sshRequestPollInFlight=true;
+ try{
+  const r=await fetch('/v1/ssh-key-requests',{cache:'no-store'});
+  if(!r.ok)throw Error('HTTP '+r.status);
+  const items=await r.json(),root=el('sshRequests');
+  root.replaceChildren();
+  if(!items.length){root.textContent='Новых запросов нет.';el('sshRequestStatus').textContent='Проверено: ожидающих запросов нет.';return}
+  items.forEach(x=>{
+   const card=document.createElement('div');card.className='item';
+   const info=document.createElement('div');
+   const title=document.createElement('b');title.textContent=x.deviceName+' просит SSH-доступ';
+   const details=document.createElement('small');details.textContent='Пользователь Windows: '+x.username+' · IP: '+x.remoteAddress+'\\nОтпечаток: '+x.fingerprint;
+   info.append(title,details);
+   const actions=document.createElement('div');actions.className='actions';
+   const yes=document.createElement('button');yes.textContent='Разрешить';yes.onclick=()=>handleSshRequest(x.id,'approve');
+   const no=document.createElement('button');no.className='danger';no.textContent='Отклонить';no.onclick=()=>handleSshRequest(x.id,'reject');
+   actions.append(yes,no);card.append(info,actions);root.append(card);
+  });
+  el('sshRequestStatus').textContent='Ожидают подтверждения: '+items.length;
+ }catch(e){
+  const root=el('sshRequests');
+  if(root)root.textContent='Не удалось загрузить запросы: '+e.message;
+  el('sshRequestStatus').textContent='Повторная проверка будет выполнена автоматически.';
+ }finally{sshRequestPollInFlight=false}
+}
+function scheduleSshRequestPoll(){
+ if(sshRequestPollTimer!==null)clearTimeout(sshRequestPollTimer);
+ sshRequestPollTimer=setTimeout(async()=>{await loadSshRequests();scheduleSshRequestPoll()},1500);
+}
+function startSshRequestPolling(){
+ loadSshRequests().finally(scheduleSshRequestPoll);
+ window.addEventListener('focus',()=>loadSshRequests());
+ window.addEventListener('pageshow',()=>loadSshRequests());
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadSshRequests()});
+}catch(e){el('sshRequestStatus').textContent='Не удалось проверить запросы: '+e.message}}
 async function handleSshRequest(id,action){try{const r=await fetch('/v1/ssh-key-requests/'+encodeURIComponent(id)+'/'+action,{method:'POST'});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);el('sshRequestStatus').textContent=action==='approve'?'Подключение разрешено.':'Запрос отклонён.';await loadSshRequests()}catch(e){el('sshRequestStatus').textContent=e.message}}
-updateFields();loadIdentity();loadPairing();loadCommands();loadSshRequests();setInterval(loadSshRequests,2500);
+updateFields();loadIdentity();loadPairing();loadCommands();startSshRequestPolling();
 </script></body></html>
 """;
 
