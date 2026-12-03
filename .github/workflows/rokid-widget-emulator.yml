@@ -1,0 +1,32 @@
+name: RE:Vision PR14 Widget Command Model
+
+on:
+  push:
+    branches:
+      - revision-pr14-widget-emulator-2026-12-03
+    paths:
+      - "tools/rokid_widget_emulator/**"
+      - "tests/rokid_widget_emulator/**"
+      - "aiui/revision-voice/app.json"
+      - ".github/workflows/rokid-widget-emulator.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  widget-command-model:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run offline widget command model tests
+        run: python -m unittest discover -s tests/rokid_widget_emulator -v
+      - name: Replay observed PR14 bridge widget command
+        run: |
+          python -m tools.rokid_widget_emulator.emulator --state /tmp/rokid-widget-state.json launch-widget aiui/revision-voice widgets/bridge-status/index --position 0
+          python -m tools.rokid_widget_emulator.emulator --state /tmp/rokid-widget-state.json widget-layout show
+          python -m tools.rokid_widget_emulator.emulator --state /tmp/rokid-widget-state.json launch-widget aiui/revision-voice widgets/wifi-connection/index --position 1
+          python -m tools.rokid_widget_emulator.emulator --state /tmp/rokid-widget-state.json widget-layout show
