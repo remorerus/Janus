@@ -491,6 +491,27 @@ app.MapGet("/v1/manager/pairing", (HttpContext context) =>
     });
 });
 
+app.MapPost("/v1/manager/pairing/unpair", (HttpContext context) =>
+{
+    if (!IsLocal(context)) return Results.NotFound();
+    if (config.ClientSecret is null)
+        return Results.Ok(new { paired = false, message = "Привязка уже отсутствует." });
+
+    config.ClientSecret = null;
+    config.PairingCode = "";
+    config.PairingExpiresUtc = DateTimeOffset.MinValue;
+    config.Save(configPath);
+
+    var codePath = Path.ChangeExtension(configPath, ".pairing-code.txt");
+    if (File.Exists(codePath)) File.Delete(codePath);
+
+    return Results.Ok(new
+    {
+        paired = false,
+        message = "Привязка RE:Vision сброшена. Теперь можно создать новый код."
+    });
+});
+
 app.MapPost("/v1/manager/pairing/generate", (HttpContext context) =>
 {
     if (!IsLocal(context)) return Results.NotFound();
@@ -1375,7 +1396,7 @@ button{border:0;border-radius:8px;padding:10px 14px;background:#2563eb;color:whi
 <section class="panel full"><h2>Имя компьютера в сети</h2>
 <div class="grid2"><div><label>Постоянный ID</label><input id="deviceId" readonly></div><div><label>Отображаемое имя</label><input id="deviceName" maxlength="64" placeholder="Например, Студио Локал"></div></div>
 <button onclick="saveIdentity()">Сохранить имя</button><button class="secondary" onclick="refreshDeviceState()">Обновить состояние</button><div class="status" id="identityStatus"></div>
-<h2 style="margin-top:22px">Привязка RE:Vision</h2><div id="pairingStatus" class="muted">Проверка привязки…</div><div class="status" id="pairingMessage"></div>
+<h2 style="margin-top:22px">Привязка RE:Vision</h2><div id="pairingStatus" class="muted">Проверка привязки…</div><div class="actions"><button class="danger" onclick="unpairRevision()">Разорвать привязку RE:Vision</button><button onclick="generatePairingCode()">Создать код привязки</button><button class="secondary" onclick="loadPairing()">Обновить</button></div><div class="status" id="pairingMessage"></div><div class="note">Сброс привязки не останавливает SSH и не удаляет SSH-ключи. После сброса создай новый код и введи его в RE:Vision для повторного подключения. Код действует 24 часа.</div>
 </section>
 <section class="panel full"><h2>Управление SSH-соединением</h2>
 <div id="sshServerStatus" class="muted">Проверка службы OpenSSH…</div>
@@ -1443,7 +1464,9 @@ async function saveAll(){try{const r=await fetch('/v1/ssh-manager/commands',{met
 async function loadIdentity(){try{const r=await fetch('/v1/manager/identity',{cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);el('deviceId').value=d.deviceId;el('deviceName').value=d.name;el('identityStatus').textContent='Имя и постоянный ID загружены.'}catch(e){el('identityStatus').textContent='Ошибка: '+e.message}}
 async function saveIdentity(){try{const r=await fetch('/v1/manager/identity',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:el('deviceName').value.trim()})});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);el('deviceId').value=d.deviceId;el('identityStatus').textContent='Отображаемое имя сохранено: '+d.name}catch(e){el('identityStatus').textContent='Ошибка: '+e.message}}
 async function refreshDeviceState(){await loadIdentity();await loadPairing()}
-async function loadPairing(){try{const r=await fetch('/v1/manager/pairing',{cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);el('pairingStatus').textContent=d.paired?'Устройство уже привязано. Повторная привязка не требуется.':d.message;el('pairingMessage').textContent=d.paired?'Привязка активна.':(d.codeAvailable?'Код доступен для первичной привязки.':'Активного кода нет или он истёк.')}catch(e){el('pairingStatus').textContent='Не удалось проверить привязку: '+e.message}}
+async function loadPairing(){try{const r=await fetch('/v1/manager/pairing',{cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);el('pairingStatus').textContent=d.paired?'Устройство уже привязано.':d.message;el('pairingMessage').textContent=d.paired?'Привязка активна.':(d.codeAvailable?'Код привязки: '+d.pairingCode+' — действует до '+new Date(d.expiresUtc).toLocaleString():'Активного кода нет или он истёк.')}catch(e){el('pairingStatus').textContent='Не удалось проверить привязку: '+e.message}}
+async function unpairRevision(){if(!confirm('Разорвать привязку RE:Vision с этим компьютером? Старый ключ сопряжения перестанет работать. SSH-сервер и SSH-ключи останутся без изменений.'))return;const m=el('pairingMessage');m.textContent='Сбрасываю привязку…';try{const r=await fetch('/v1/manager/pairing/unpair',{method:'POST'});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);m.textContent=d.message||'Привязка сброшена.';await loadPairing()}catch(e){m.textContent='Ошибка: '+e.message}}
+async function generatePairingCode(){const m=el('pairingMessage');m.textContent='Создаю код привязки…';try{const r=await fetch('/v1/manager/pairing/generate',{method:'POST'});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);m.textContent='Новый код: '+d.pairingCode+' — действует до '+new Date(d.expiresUtc).toLocaleString();await loadPairing()}catch(e){m.textContent='Ошибка: '+e.message}}
 let sshRequestPollTimer=null,sshRequestPollInFlight=false;
 async function loadSshServerStatus(){
  try{
