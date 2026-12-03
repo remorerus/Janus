@@ -1,7 +1,7 @@
 <script def>
 {
   "widget": {
-    "family": "1x2"
+    "family": "1x1"
   }
 }
 </script>
