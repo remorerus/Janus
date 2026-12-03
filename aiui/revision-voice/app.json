@@ -19,11 +19,11 @@
   },
   "widgets": [
     {
-      "path": "widgets/bridge-status/index",
+      "path": "widgets/devices/index",
       "family": "1x2",
       "placement": "persistent",
       "displayName": "Устройства RE:Vision",
-      "description": "Постоянный домашний статус: Wi-Fi, устройства, динамические IP, SSH и Windows Agent."
+      "description": "Показывает зарегистрированные в RE:Vision устройства и индивидуальное состояние их Agent, SSH и IP."
     },
     {
       "path": "widgets/wifi-connection/index",
