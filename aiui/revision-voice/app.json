@@ -27,7 +27,7 @@
     },
     {
       "path": "widgets/wifi-connection/index",
-      "family": "1x2",
+      "family": "1x1",
       "placement": "persistent",
       "displayName": "Подключённая Wi-Fi сеть",
       "description": "Показывает только SSID текущей подключённой точки доступа."
