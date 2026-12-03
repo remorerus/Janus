@@ -1,25 +1,18 @@
-# RE:Vision Voice Agent
+# RE:Vision Voice Assistant
 
-This is the AIUI agent source project. It is separate from the Android RE:Vision app but lives in the same GitHub repository so both can be versioned together.
+This directory builds the Rokid AIUI voice assistant package. It is separate from the Android RE:Vision app and from the Android Voice Bridge / Bridge Lab services.
 
 ## Build
-Install Node.js 20+ and the Rokid AIX CLI:
 
-```bash
-npm install -g @yodaos-pkg/aix-cli
-aix check ./aiui/revision-voice
-aix pack ./aiui/revision-voice -o ./dist/RE-Vision.aix
-```
+The GitHub Actions workflow validates the AIUI project with the Rokid AIX CLI and packages it as `RE-Vision-Voice-Assistant.aix`.
 
-The GitHub Actions workflow packages this directory and publishes the resulting `.aix` as a downloadable workflow artifact.
+## Import
 
-## Import to AIUI Studio
-Import the GitHub subdirectory:
 - Repository: `remorerus/Janus`
-- Branch: `revision-voicebridge-tap-ssh-manager-2026-11-25`
-- Directory: `aiui/revision-voice`
+- Branch: `revision-voice-assistant-2026-11-29`
+- Project: `aiui/revision-voice`
+- Agent ID: `1ed8094566e1419186ef12da523676ba`
 
-Bind the imported project to a new AIUI Agent named RE:Vision, then package/upload it in AIUI Studio. Update the glasses resource package through the Rokid app.
+The `.aix/agent-id` file targets the separately created Voice Assistant agent above. This package does not build or replace Android Voice Bridge or Bridge Lab.
 
-## Current milestone
-The agent uses the authenticated local Android Voice Bridge. Verify localhost routing on the actual Rokid glasses before relying on commands; device actions require the matching four-digit PIN configured in both apps.
+After importing the AIX package, synchronize the AIUI resource to the Rokid glasses.

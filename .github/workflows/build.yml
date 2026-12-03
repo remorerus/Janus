@@ -22,6 +22,7 @@ on:
       - revision-live-device-card-2026-11-27
       - revision-fix-active-ip-agent-status-2026-11-27
       - revision-1.9.25-agent-controls-reorder-2026-11-27
+      - revision-voice-agent-restored-1.9.25-2026-12-01
     paths:
       - "app/**"
       - "*.gradle"

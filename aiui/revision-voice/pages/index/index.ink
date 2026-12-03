@@ -28,6 +28,39 @@ export default {
     });
   },
 
+  // Three consecutive Back presses: intercept the first two; let Rokid's
+  // native default close the root agent window on the third.
+  backPressCount: 0,
+
+  onKeyUp(event) {
+    const code = String(event && event.code || '');
+    if (code !== 'Backspace') {
+      this.backPressCount = 0;
+      return;
+    }
+
+    this.backPressCount = (this.backPressCount || 0) + 1;
+    console.log('[RE:Vision] Back press', {
+      count: this.backPressCount,
+      exitOnThird: this.backPressCount >= 3
+    });
+
+    if (this.backPressCount < 3) {
+      if (event && typeof event.preventDefault === 'function') {
+        event.preventDefault();
+      }
+      this.setData({
+        statusText: 'Выход: ' + this.backPressCount + '/3',
+        detailText: 'Нажми «Назад» ещё ' + (3 - this.backPressCount) + ' раз(а), чтобы закрыть Ревижн.'
+      });
+      return;
+    }
+
+    // Do not preventDefault on the third press. At the root page Rokid's
+    // documented Backspace default requests closing the current agent.
+    this.backPressCount = 0;
+  },
+
   // Не перехватываем событие пробуждения. AIUI должен сам завершить
   // штатное распознавание и вызвать страницу device-action с intent-параметрами.
   onVoiceWakeup(event) {
