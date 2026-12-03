@@ -23,7 +23,7 @@
       "family": "1x2",
       "placement": "persistent",
       "displayName": "Устройства RE:Vision",
-      "description": "Показывает зарегистрированные в RE:Vision устройства и индивидуальное состояние их Agent, SSH и IP."
+      "description": "Показывает зарегистрированные в RE:Vision устройства и индивидуальное состояние Agent, SSH, IP и heartbeat для каждого устройства."
     },
     {
       "path": "widgets/wifi-connection/index",
