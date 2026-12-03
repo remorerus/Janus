@@ -7,77 +7,176 @@
 </script>
 
 <script setup>
-const BRIDGE = 'http://127.0.0.1:38761';
+const BRIDGE_URL = 'http://127.0.0.1:38761/dashboard/status';
+const TOKEN_KEY = 'revision_bridge_token';
 const REFRESH_MS = 30000;
+
+function readToken() {
+  let token = '';
+  try {
+    if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') {
+      token = String(wx.getStorageSync(TOKEN_KEY) || '').trim();
+    }
+  } catch (ignored) {}
+  if (!/^\d{4}$/.test(token)) {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        token = String(localStorage.getItem(TOKEN_KEY) || '').trim();
+      }
+    } catch (ignored) {}
+  }
+  return /^\d{4}$/.test(token) ? token : '';
+}
+
+function formatWifi(wifi) {
+  if (!wifi || wifi.enabled !== true) return 'Wi-Fi: ВЫКЛ';
+  if (wifi.connected !== true) return 'Wi-Fi: включён · нет сети';
+  const ssid = String(wifi.ssid || '').trim();
+  return ssid && ssid !== '<unknown ssid>' ? 'Wi-Fi: ' + ssid : 'Wi-Fi: подключён';
+}
+
+function formatSsh(value) {
+  switch (Number(value)) {
+    case 1: return 'SSH ✓';
+    case 2: return 'SSH · порт открыт, вход не подтверждён';
+    case 0: return 'SSH OFF';
+    case -1: return 'SSH не настроен';
+    default: return 'SSH …';
+  }
+}
+
+function formatAgent(value) {
+  switch (Number(value)) {
+    case 1: return 'Agent ✓';
+    case 2: return 'Agent · нет ключа';
+    case 3: return 'Agent · ключ отклонён';
+    case 0: return 'Agent OFF';
+    case -1: return 'Agent не сопряжён';
+    default: return 'Agent …';
+  }
+}
+
+function formatDevices(devices) {
+  if (!Array.isArray(devices) || devices.length === 0) {
+    return { rows: [], emptyText: 'Устройства не добавлены', moreText: '' };
+  }
+  const visible = devices.slice(0, 3).map((device, index) => {
+    const name = String(device && device.name || 'Устройство').trim();
+    const online = device && device.online === true;
+    const ip = String(device && device.ip || '').trim();
+    const ipLabel = ip
+      ? 'IP ' + ip + (device.ipCurrent === true ? '' : ' · последний')
+      : 'IP —';
+    return {
+      id: String(device && device.id != null ? device.id : (name + '-' + index)),
+      name: name,
+      state: online ? 'В СЕТИ' : 'НЕ В СЕТИ',
+      ip: ipLabel,
+      ssh: formatSsh(device && device.ssh),
+      agent: formatAgent(device && device.agent)
+    };
+  });
+  return {
+    rows: visible,
+    emptyText: '',
+    moreText: devices.length > visible.length ? '+' + (devices.length - visible.length) + ' устройств' : ''
+  };
+}
 
 export default {
   data: {
     title: 'RE:Vision',
-    status: 'Проверяю связь…',
-    detail: 'Voice Bridge',
-    online: false,
-    indicatorClass: 'offline',
-    updated: 'Автопроверка каждые 30 сек.'
+    wifi: 'Wi-Fi: проверка…',
+    devices: [],
+    emptyText: 'Читаю устройства…',
+    moreText: '',
+    updated: 'Автообновление · 30 сек.',
+    state: 'loading',
+    error: ''
   },
 
   refreshStatus() {
+    if (this.refreshing === true) return;
+    const token = readToken();
+    if (!token) {
+      this.setData({
+        wifi: 'RE:Vision · нет ключа связи',
+        devices: [],
+        emptyText: 'Открой агент Ревижн и проверь ключ Voice Bridge',
+        moreText: '',
+        updated: '',
+        state: 'offline',
+        error: ''
+      });
+      return;
+    }
     if (typeof wx === 'undefined' || typeof wx.request !== 'function') {
       this.setData({
-        status: 'Нет доступа к проверке',
-        detail: 'AIUI runtime не предоставил сетевой запрос',
-        online: false,
-        indicatorClass: 'offline'
+        devices: [],
+        emptyText: 'Нет доступа к локальному мосту',
+        moreText: '',
+        state: 'offline',
+        error: 'AIUI runtime не предоставил wx.request'
       });
       return;
     }
 
-    const ports = [38761, 38762];
-    let index = 0;
-    const tryNext = () => {
-      if (index >= ports.length) {
-        this.setData({
-          status: 'Связь потеряна',
-          detail: 'Не отвечает ни основной Voice Bridge, ни канал восстановления',
-          online: false,
-          indicatorClass: 'offline',
-          updated: 'Последняя проверка: ' + new Date().toLocaleTimeString()
-        });
-        return;
-      }
-      const port = ports[index++];
-      wx.request({
-        url: 'http://127.0.0.1:' + port + '/health',
-        method: 'GET',
-        dataType: 'json',
-        timeout: 5000,
-        success: (res) => {
-          const body = res && res.data;
-          if (!(res && Number(res.statusCode) >= 200 && Number(res.statusCode) < 300
-              && body && body.ok === true)) {
-            tryNext();
-            return;
-          }
-          const now = new Date();
-          const mainRunning = body.mainServerRunning === true;
+    this.refreshing = true;
+    wx.request({
+      url: BRIDGE_URL,
+      method: 'GET',
+      dataType: 'json',
+      timeout: 30000,
+      header: { 'x-revision-token': token },
+      success: (res) => {
+        this.refreshing = false;
+        const body = res && res.data;
+        if (!(res && Number(res.statusCode) >= 200 && Number(res.statusCode) < 300
+              && body && body.ok === true && Array.isArray(body.devices))) {
+          const unauthorized = res && Number(res.statusCode) === 401;
           this.setData({
-            status: mainRunning ? 'Основной канал работает' : 'Доступен канал восстановления',
-            detail: mainRunning
-              ? 'Voice Bridge доступен · порт 38761'
-              : 'Основная служба не подключена. Можно открыть системные настройки · порт 38762',
-            online: mainRunning,
-            indicatorClass: mainRunning ? 'online' : 'offline',
-            updated: 'Проверено: ' + now.toLocaleTimeString()
+            wifi: 'RE:Vision · ' + (unauthorized ? 'ключ не принят' : 'нет ответа'),
+            devices: [],
+            emptyText: unauthorized
+              ? 'Проверь ключ Voice Bridge в настройках агента'
+              : 'Не удалось прочитать статусы устройств',
+            moreText: '',
+            updated: 'Проверка: ' + new Date().toLocaleTimeString(),
+            state: 'offline',
+            error: ''
           });
-        },
-        fail: () => tryNext()
-      });
-    };
-    tryNext();
+          return;
+        }
+
+        const wifiLine = formatWifi(body.wifi);
+        const deviceView = formatDevices(body.devices);
+        const anyOnline = body.devices.some(item => item && item.online === true);
+        this.setData({
+          wifi: wifiLine,
+          devices: deviceView.rows,
+          emptyText: deviceView.emptyText,
+          moreText: deviceView.moreText,
+          updated: 'Обновлено ' + new Date().toLocaleTimeString(),
+          state: anyOnline ? 'online' : 'offline',
+          error: ''
+        });
+      },
+      fail: (error) => {
+        this.refreshing = false;
+        this.setData({
+          wifi: 'RE:Vision · нет связи',
+          devices: [],
+          emptyText: 'Локальный Voice Bridge недоступен',
+          moreText: '',
+          updated: 'Последняя проверка: ' + new Date().toLocaleTimeString(),
+          state: 'offline',
+          error: error && error.errMsg ? String(error.errMsg) : ''
+        });
+      }
+    });
   },
 
-  onCreate() {
-    this.refreshStatus();
-  },
+  onCreate() {},
 
   onAttach() {
     if (this.refreshTimer) clearInterval(this.refreshTimer);
@@ -102,17 +201,23 @@ export default {
 </script>
 
 <widget>
-  <view class="panel">
+  <view class="panel" bindtap="refreshStatus">
     <view class="top">
       <text class="title">{{title}}</text>
-      <view class="indicator {{indicatorClass}}"></view>
+      <view class="indicator {{state}}"></view>
     </view>
-    <text class="status">{{status}}</text>
-    <text class="detail">{{detail}}</text>
-    <view class="bottom">
-      <text class="updated">{{updated}}</text>
-      <text class="refresh" bindtap="refreshStatus">Обновить</text>
+    <view class="devices">
+      <view class="device-row" ink:for="{{devices}}" ink:key="id">
+        <view class="device-heading">
+          <text class="device-name">{{item.name}}</text>
+          <text class="device-state">{{item.state}}</text>
+        </view>
+        <text class="device-details">{{item.ip}} · {{item.ssh}} · {{item.agent}}</text>
+      </view>
+      <text class="empty" ink:if="{{emptyText}}">{{emptyText}}</text>
+      <text class="more" ink:if="{{moreText}}">{{moreText}}</text>
     </view>
+    <text class="updated">{{updated}}</text>
   </view>
 </widget>
 
@@ -120,42 +225,66 @@ export default {
 .panel {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: flex-start;
   width: 100%;
   height: 100%;
-  padding: 12px;
+  padding: 3px 4px;
   box-sizing: border-box;
-  border: 2px solid #40ff5e;
-  border-radius: 12px;
-  color: #ffffff;
+  color: #40ff5e;
+  background-color: transparent;
 }
-.top, .bottom {
+.top {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 2px;
+}
+.title {
+  font-size: 10px;
+  font-weight: 700;
+}
+.indicator {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+.online { background-color: #40ff5e; }
+.offline { background-color: #ff5a5a; }
+.loading { background-color: #e4c45c; }
+.devices {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.device-row {
+  display: flex;
+  flex-direction: column;
+}
+.device-heading {
   display: flex;
   flex-direction: row;
   justify-content: space-between;
   align-items: center;
 }
-.title {
-  font-size: 17px;
+.device-name {
+  font-size: 8px;
   font-weight: 700;
 }
-.indicator {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
+.device-state {
+  font-size: 7px;
+  opacity: 0.8;
 }
-.online { background-color: #40ff5e; }
-.offline { background-color: #ff5a5a; }
-.status {
-  font-size: 18px;
-  font-weight: 700;
+.device-details, .empty, .more {
+  font-size: 7px;
+  line-height: 1.2;
 }
-.detail, .updated {
-  font-size: 12px;
-  opacity: 0.85;
+.more, .empty {
+  opacity: 0.75;
 }
-.refresh {
-  font-size: 13px;
-  color: #40ff5e;
+.updated {
+  font-size: 7px;
+  opacity: 0.65;
+  margin-top: 2px;
 }
 </style>

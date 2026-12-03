@@ -5,8 +5,6 @@ import android.view.animation.Animation;
 import android.view.animation.AlphaAnimation;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
-import java.net.Socket;
-import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -14,11 +12,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-import com.ymid.wakeonlan.security.AndroidKeyStoreKeyProvider;
-import com.ymid.wakeonlan.security.KeystoreEcdsaSignature;
-import com.ymid.wakeonlan.security.TofuHostKeyVerifier;
-import net.schmizz.sshj.DefaultConfig;
-import net.schmizz.sshj.SSHClient;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -246,6 +239,7 @@ public class DeviceItemViewHolder extends RecyclerView.ViewHolder {
             int agentResult = probeWindowsAgent(target, activeAddress);
             boolean agentPaired = WindowsAgentClient.hasPairedDeviceForDevice(itemView.getContext(), target);
             itemView.post(() -> {
+                statusBoard.recordConnectionServices(targetId, sshResult, agentResult);
                 if (device == null || device.id != targetId) return;
                 if (sshResult == 1) {
                     setServiceState(sshLed, sshState, "SSH OK", 1);
@@ -299,59 +293,14 @@ public class DeviceItemViewHolder extends RecyclerView.ViewHolder {
         });
     }
 
-    /**
-     * 1=SSH public-key authentication succeeded, 2=TCP port is reachable but SSH
-     * authentication failed, 0=unreachable, -1=SSH credentials/key are not configured.
-     */
     private int probeSsh(Device target, String activeAddress) {
-        String username = target.sshUsername == null ? "" : target.sshUsername.trim();
-        String alias = target.sshKeyAlias == null ? "" : target.sshKeyAlias.trim();
-        if (username.isEmpty() || alias.isEmpty()
-                || com.ymid.wakeonlan.security.SshKeyManager.getOpenSshPublicKey(alias) == null) {
-            return -1;
-        }
-
-        int port = target.sshPort == null || target.sshPort < 1 ? 22 : target.sshPort;
-        LinkedHashSet<String> hosts = new LinkedHashSet<>();
-        if (!Strings.isNullOrEmpty(activeAddress)) hosts.add(activeAddress.trim());
-        if (!Strings.isNullOrEmpty(target.sshAddress)) hosts.add(target.sshAddress.trim());
-        // Every saved status endpoint is also a candidate route for this same PC.
-        hosts.addAll(DeviceNetworkProfiles.statusAddresses(target));
-        if (hosts.isEmpty()) return -1;
-
-        boolean tcpReachable = false;
-        for (String host : hosts) {
-            try (Socket socket = new Socket()) {
-                socket.connect(new InetSocketAddress(host, port), 1000);
-                tcpReachable = true;
-            } catch (Exception ignored) {
-                continue;
-            }
-
-            TofuHostKeyVerifier verifier = new TofuHostKeyVerifier(itemView.getContext());
-            DefaultConfig config = new DefaultConfig();
-            config.setKeyAlgorithms(KeystoreEcdsaSignature.replaceIn(config.getKeyAlgorithms()));
-            try (SSHClient client = new SSHClient(config)) {
-                client.addHostKeyVerifier(verifier);
-                client.setConnectTimeout(1400);
-                client.connect(host, port);
-                client.authPublickey(username, new AndroidKeyStoreKeyProvider(alias));
-                return 1;
-            } catch (Exception ignored) {
-                // A reachable TCP/22 port is not an authenticated SSH session.
-                // Continue to any other explicitly configured route before reporting this.
-            }
-        }
-        return tcpReachable ? 2 : 0;
+        return com.ymid.wakeonlan.voice.DeviceConnectionStatusProbe
+                .probeSsh(itemView.getContext(), target, activeAddress);
     }
 
-    /** 1=HMAC-verified paired agent, 2=PC holds a key but this app lacks it, 3=key rejected. */
     private int probeWindowsAgent(Device target, String activeAddress) {
-        try {
-            return WindowsAgentClient.probeForDevice(itemView.getContext(), target, activeAddress);
-        } catch (Exception ignored) {
-            return 0;
-        }
+        return com.ymid.wakeonlan.voice.DeviceConnectionStatusProbe
+                .probeWindowsAgent(itemView.getContext(), target, activeAddress);
     }
 
     private void setServiceState(View led, TextView label, String value, int state) {

@@ -414,16 +414,52 @@ public final class WindowsAgentClient {
         return status;
     }
 
-    /** True when exactly one saved Windows Agent pairing belongs to this device name. */
+    /** True when a saved Windows Agent pairing is associated with this device name, alias, or saved endpoint. */
     public static boolean hasPairedDeviceForDevice(Context context,
             com.ymid.wakeonlan.persistence.models.Device target) {
         if (target == null || Strings.isNullOrEmpty(target.name)) return false;
         try {
             String wanted = normalizeDeviceName(target.name);
+            java.util.LinkedHashSet<String> targetHosts = new java.util.LinkedHashSet<>();
+            String statusHost = endpointHost(target.statusIp);
+            String sshHost = endpointHost(target.sshAddress);
+            if (!statusHost.isEmpty()) targetHosts.add(statusHost);
+            if (!sshHost.isEmpty()) targetHosts.add(sshHost);
+            for (String host : com.ymid.wakeonlan.network.DeviceNetworkProfiles.statusAddresses(target)) {
+                String value = endpointHost(host);
+                if (!value.isEmpty()) targetHosts.add(value);
+            }
+
             int matches = 0;
             for (com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity item :
                     new com.ymid.wakeonlan.persistence.WindowsAgentDeviceRegistry(context).getAll()) {
-                if (item != null && wanted.equals(normalizeDeviceName(item.displayName))) matches++;
+                if (item == null || !item.enabled) continue;
+                boolean match = wanted.equals(normalizeDeviceName(item.displayName));
+                try {
+                    org.json.JSONArray aliases = new org.json.JSONArray(
+                            item.voiceAliasesJson == null ? "[]" : item.voiceAliasesJson);
+                    for (int i = 0; !match && i < aliases.length(); i++) {
+                        match = wanted.equals(normalizeDeviceName(aliases.optString(i, "")));
+                    }
+                } catch (Exception ignored) { }
+
+                if (!match && !targetHosts.isEmpty()) {
+                    java.util.LinkedHashSet<String> agentHosts = new java.util.LinkedHashSet<>();
+                    String baseHost = endpointHost(item.baseUrl);
+                    if (!baseHost.isEmpty()) agentHosts.add(baseHost);
+                    try {
+                        org.json.JSONArray endpoints = new org.json.JSONArray(
+                                item.endpointUrlsJson == null ? "[]" : item.endpointUrlsJson);
+                        for (int i = 0; i < endpoints.length(); i++) {
+                            String endpoint = endpointHost(endpoints.optString(i, ""));
+                            if (!endpoint.isEmpty()) agentHosts.add(endpoint);
+                        }
+                    } catch (Exception ignored) { }
+                    for (String host : targetHosts) {
+                        if (agentHosts.contains(host)) { match = true; break; }
+                    }
+                }
+                if (match) matches++;
             }
             return matches == 1;
         } catch (Exception ignored) {
@@ -1028,6 +1064,158 @@ public final class WindowsAgentClient {
             throw notFound;
         }
         return command(context, device.deviceId, action);
+    }
+
+    /**
+     * Resolve the current LAN address for the Windows Agent paired to a saved RE:Vision
+     * device. The resolver checks live discovery and stable Agent identity before returning
+     * an address; it never trusts a hostname or a stale IP by itself.
+     */
+    public static String currentAddressForDevice(Context context,
+            com.ymid.wakeonlan.persistence.models.Device target) {
+        if (target == null || Strings.isNullOrEmpty(target.name)) return "";
+        try {
+            com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity paired =
+                    resolveRegisteredDevice(context, target.name);
+            if (paired != null && paired.enabled) {
+                String address = endpointHost(paired.baseUrl);
+                if (!address.isEmpty()) return address;
+            }
+        } catch (Exception ignored) {
+            // The saved endpoint remains available as a last-known fallback in the caller.
+        }
+        return "";
+    }
+
+    /**
+     * Resolve and authenticate the live Windows Agent route for a saved RE:Vision device.
+     * A discovered IP is returned as current only after its stable device ID and HMAC
+     * pairing proof both match the locally stored pairing.
+     */
+    public static JSONObject liveStatusForDevice(Context context,
+            com.ymid.wakeonlan.persistence.models.Device target) {
+        JSONObject result = new JSONObject();
+        try {
+            result.put("status", -1);
+            result.put("address", "");
+            if (context == null || target == null || Strings.isNullOrEmpty(target.name)) return result;
+
+            com.ymid.wakeonlan.persistence.WindowsAgentDeviceRegistry registry =
+                    new com.ymid.wakeonlan.persistence.WindowsAgentDeviceRegistry(context);
+            String wanted = normalizeDeviceName(target.name);
+            java.util.LinkedHashSet<String> targetHosts = new java.util.LinkedHashSet<>();
+            String statusHost = endpointHost(target.statusIp);
+            String sshHost = endpointHost(target.sshAddress);
+            if (!statusHost.isEmpty()) targetHosts.add(statusHost);
+            if (!sshHost.isEmpty()) targetHosts.add(sshHost);
+            for (String host : com.ymid.wakeonlan.network.DeviceNetworkProfiles.statusAddresses(target)) {
+                String normalized = endpointHost(host);
+                if (!normalized.isEmpty()) targetHosts.add(normalized);
+            }
+
+            java.util.List<com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity> matches =
+                    new java.util.ArrayList<>();
+            for (com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity item : registry.getAll()) {
+                if (item == null || !item.enabled) continue;
+                boolean match = wanted.equals(normalizeDeviceName(item.displayName));
+                try {
+                    org.json.JSONArray aliases = new org.json.JSONArray(
+                            item.voiceAliasesJson == null ? "[]" : item.voiceAliasesJson);
+                    for (int i = 0; !match && i < aliases.length(); i++) {
+                        match = wanted.equals(normalizeDeviceName(aliases.optString(i, "")));
+                    }
+                } catch (Exception ignored) { }
+
+                if (!match && !targetHosts.isEmpty()) {
+                    java.util.LinkedHashSet<String> pairedHosts = new java.util.LinkedHashSet<>();
+                    String host = endpointHost(item.baseUrl);
+                    if (!host.isEmpty()) pairedHosts.add(host);
+                    try {
+                        org.json.JSONArray endpoints = new org.json.JSONArray(
+                                item.endpointUrlsJson == null ? "[]" : item.endpointUrlsJson);
+                        for (int i = 0; i < endpoints.length(); i++) {
+                            host = endpointHost(endpoints.optString(i, ""));
+                            if (!host.isEmpty()) pairedHosts.add(host);
+                        }
+                    } catch (Exception ignored) { }
+                    for (String candidate : targetHosts) {
+                        if (pairedHosts.contains(candidate)) { match = true; break; }
+                    }
+                }
+                if (match) matches.add(item);
+            }
+
+            if (matches.isEmpty()) {
+                try {
+                    com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity resolved =
+                            resolveRegisteredDevice(context, target.name);
+                    if (resolved != null && resolved.enabled) matches.add(resolved);
+                } catch (Exception ignored) { }
+            }
+            if (matches.size() != 1) {
+                result.put("status", matches.isEmpty() ? -1 : -2);
+                return result;
+            }
+
+            com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity paired = matches.get(0);
+            JSONObject live = null;
+            try {
+                for (JSONObject item : discover(context)) {
+                    if (paired.deviceId.equals(item.optString("deviceId", ""))) {
+                        live = item;
+                        break;
+                    }
+                }
+            } catch (Exception ignored) { }
+
+            // Some access points suppress UDP broadcast. Search the active Wi-Fi subnet,
+            // and accept a candidate only when its advertised stable ID matches the pairing.
+            if (live == null) live = findAgentOnCurrentWifi(context, paired.deviceId);
+
+            if (live != null) {
+                String base = normalizeBase(live.optString("baseUrl", ""));
+                JSONObject status = request(base, "GET", "/v1/status", "", null);
+                if (!paired.deviceId.equals(status.optString("deviceId", ""))) {
+                    result.put("status", 0);
+                    return result;
+                }
+                if (!status.optBoolean("paired", false)) {
+                    result.put("status", -1);
+                    return result;
+                }
+                if (Strings.isNullOrEmpty(paired.clientSecret)) {
+                    result.put("status", 2);
+                    return result;
+                }
+                if (!verifyPairingAtBase(base, paired.clientSecret, paired.deviceId)) {
+                    result.put("status", 3);
+                    return result;
+                }
+                saveVerifiedRoute(context, live, base, paired.clientSecret);
+                com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity updated =
+                        registry.get(paired.deviceId);
+                String verifiedAddress = updated == null ? endpointHost(base) : endpointHost(updated.baseUrl);
+                result.put("status", 1);
+                result.put("address", verifiedAddress);
+                return result;
+            }
+
+            // If live discovery did not answer, still verify known saved routes.
+            int fallbackState = probeForDevice(context, target, "");
+            result.put("status", fallbackState);
+            if (fallbackState == 1) {
+                com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity updated =
+                        registry.get(paired.deviceId);
+                if (updated != null) result.put("address", endpointHost(updated.baseUrl));
+            }
+            return result;
+        } catch (Exception error) {
+            try {
+                result.put("status", 0);
+                result.put("error", error.getClass().getSimpleName());
+            } catch (Exception ignored) { }
+            return result;
+        }
     }
 
     public static JSONObject statusForDeviceName(Context context, String deviceName) throws Exception {
