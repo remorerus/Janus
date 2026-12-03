@@ -1302,7 +1302,7 @@ static string GetSshdServiceState()
             return "not_installed";
         throw new InvalidOperationException(string.IsNullOrWhiteSpace(combined) ? "sc.exe query sshd завершился с ошибкой." : combined.Trim());
     }
-    var match = Regex.Match(output, @"STATE\\s*:\\s*\\d+\\s+([A-Z_]+)", RegexOptions.IgnoreCase);
+    var match = Regex.Match(output, @"STATE\s*:\s*\d+\s+([A-Z_]+)", RegexOptions.IgnoreCase);
     return match.Success ? match.Groups[1].Value.ToLowerInvariant() : "unknown";
 }
 
