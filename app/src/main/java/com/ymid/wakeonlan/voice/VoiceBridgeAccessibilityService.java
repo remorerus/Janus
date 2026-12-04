@@ -27,6 +27,7 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.LinkAddress;
 import android.net.LinkProperties;
+import android.net.RouteInfo;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
@@ -45,6 +46,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonElement;
 import com.ymid.wakeonlan.monitoring.HostReachability;
+import com.ymid.wakeonlan.ping.Ping;
 import com.ymid.wakeonlan.persistence.models.Device;
 import com.ymid.wakeonlan.persistence.models.DeviceStatus;
 import com.ymid.wakeonlan.persistence.repository.DeviceRepository;
@@ -73,6 +75,7 @@ import com.ymid.wakeonlan.ui.list.status.pool.StatusTestType;
 import com.ymid.wakeonlan.ui.list.status.pool.StatusTesterPool;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Loopback-only bridge used by the Rokid AIUI voice agent. */
 public final class VoiceBridgeAccessibilityService extends AccessibilityService {
@@ -268,6 +271,15 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     private volatile boolean pendingWifiSelectionClicked;
     private volatile int pendingWifiScrollSteps;
     private volatile long lastDiagLogMs;
+
+    // Cached ICMP result for the default IPv4 gateway of the active Wi-Fi network.
+    // The cache is refreshed on demand by existing Wi-Fi status reads, not by a new timer.
+    private static final long WIFI_GATEWAY_PING_CACHE_MS = 10_000L;
+    private final AtomicBoolean wifiGatewayPingRunning = new AtomicBoolean(false);
+    private volatile String wifiGatewayPingAddress;
+    private volatile String wifiGatewayPingState = "unavailable";
+    private volatile Long wifiGatewayPingMs;
+    private volatile long wifiGatewayPingMeasuredAtMs;
 
     // Keep the existing PingStatusTesterPool alive for the persistent Ping History widget.
     // The widget is another subscriber, not a second polling loop.
@@ -1412,6 +1424,84 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     }
 
 
+    /** Finds only the IPv4 default gateway advertised by the active Wi-Fi network. */
+    private static String defaultIpv4Gateway(LinkProperties linkProperties) {
+        if (linkProperties == null) return null;
+        try {
+            for (RouteInfo route : linkProperties.getRoutes()) {
+                if (route == null || !route.isDefaultRoute()) continue;
+                InetAddress gateway = route.getGateway();
+                if (gateway instanceof java.net.Inet4Address
+                        && !gateway.isAnyLocalAddress()
+                        && !gateway.isLoopbackAddress()
+                        && !gateway.isLinkLocalAddress()) {
+                    return gateway.getHostAddress();
+                }
+            }
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Could not read active Wi-Fi IPv4 gateway", error);
+        }
+        return null;
+    }
+
+    /**
+     * Starts one asynchronous ICMP probe when the active Wi-Fi gateway cache expires.
+     * The request path stays non-blocking, and concurrent widget/overlay reads share it.
+     */
+    private void requestWifiGatewayPing(String gatewayAddress, Network wifiNetwork) {
+        if (gatewayAddress == null || gatewayAddress.trim().isEmpty() || wifiNetwork == null) return;
+        long now = System.currentTimeMillis();
+        if (gatewayAddress.equals(wifiGatewayPingAddress)) {
+            if ("checking".equals(wifiGatewayPingState)) return;
+            if (wifiGatewayPingMeasuredAtMs > 0L
+                    && now - wifiGatewayPingMeasuredAtMs < WIFI_GATEWAY_PING_CACHE_MS) return;
+        }
+        if (!wifiGatewayPingRunning.compareAndSet(false, true)) return;
+
+        wifiGatewayPingAddress = gatewayAddress;
+        wifiGatewayPingState = "checking";
+        wifiGatewayPingMs = null;
+        Thread probe = new Thread(() -> {
+            AtomicBoolean callbackReceived = new AtomicBoolean(false);
+            try {
+                InetAddress target = InetAddress.getByName(gatewayAddress);
+                Ping ping = new Ping(target, new Ping.PingListener() {
+                    @Override
+                    public void onPing(long timeMs) {
+                        callbackReceived.set(true);
+                        publishWifiGatewayPing(gatewayAddress, "ok", timeMs);
+                    }
+
+                    @Override
+                    public void onPingException(Exception error) {
+                        callbackReceived.set(true);
+                        publishWifiGatewayPing(gatewayAddress, "timeout", null);
+                    }
+                });
+                ping.setTimeoutMs(1000);
+                ping.setNetwork(wifiNetwork);
+                ping.run();
+                if (!callbackReceived.get()) {
+                    publishWifiGatewayPing(gatewayAddress, "timeout", null);
+                }
+            } catch (Exception error) {
+                Log.w(TAG, "Wi-Fi gateway ping failed for " + gatewayAddress, error);
+                publishWifiGatewayPing(gatewayAddress, "error", null);
+            } finally {
+                wifiGatewayPingRunning.set(false);
+            }
+        }, "revision-wifi-gateway-ping");
+        probe.setDaemon(true);
+        probe.start();
+    }
+
+    private void publishWifiGatewayPing(String gatewayAddress, String state, Long latencyMs) {
+        if (!gatewayAddress.equals(wifiGatewayPingAddress)) return;
+        wifiGatewayPingMs = latencyMs;
+        wifiGatewayPingState = state;
+        wifiGatewayPingMeasuredAtMs = System.currentTimeMillis();
+    }
+
     /** Returns the current Wi-Fi connection without attempting to change networks. */
     private JsonObject wifiStatus() {
         JsonObject response = new JsonObject();
@@ -1423,6 +1513,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         boolean ssidResolvedFromSavedNetworkId = false;
         WifiInfo activeWifiInfo = null;
         String ipAddress = null;
+        String gatewayAddress = null;
+        Network activeWifiNetwork = null;
         Boolean secured = null;
 
         try {
@@ -1440,8 +1532,10 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                     ? null : connectivity.getNetworkCapabilities(active);
             if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
                 connected = true;
+                activeWifiNetwork = active;
                 LinkProperties linkProperties = connectivity.getLinkProperties(active);
                 if (linkProperties != null) {
+                    gatewayAddress = defaultIpv4Gateway(linkProperties);
                     for (LinkAddress linkAddress : linkProperties.getLinkAddresses()) {
                         InetAddress address = linkAddress.getAddress();
                         if (address instanceof java.net.Inet4Address
@@ -1550,6 +1644,12 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             }
         }
 
+        // A successful legacy WifiInfo fallback does not qualify: ping only when Android
+        // explicitly identifies the active default network as Wi-Fi.
+        if (connected && activeWifiNetwork != null && gatewayAddress != null) {
+            requestWifiGatewayPing(gatewayAddress, activeWifiNetwork);
+        }
+
         boolean permissionOk = hasLocationPermission();
         boolean locationOn = isLocationEnabledSafe();
         response.addProperty("locationPermission", permissionOk);
@@ -1565,6 +1665,20 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         response.addProperty("connected", connected);
         if (ssid != null && !ssid.isEmpty()) response.addProperty("ssid", ssid);
         if (ipAddress != null && !ipAddress.isEmpty()) response.addProperty("ipAddress", ipAddress);
+        if (gatewayAddress != null && !gatewayAddress.isEmpty()) {
+            response.addProperty("gatewayAddress", gatewayAddress);
+            String pingState = gatewayAddress.equals(wifiGatewayPingAddress)
+                    ? wifiGatewayPingState : "checking";
+            response.addProperty("gatewayPingState", pingState);
+            if ("ok".equals(pingState) && wifiGatewayPingMs != null) {
+                response.addProperty("gatewayPingMs", wifiGatewayPingMs);
+            }
+            if (gatewayAddress.equals(wifiGatewayPingAddress) && wifiGatewayPingMeasuredAtMs > 0L) {
+                response.addProperty("gatewayPingAt", wifiGatewayPingMeasuredAtMs);
+            }
+        } else {
+            response.addProperty("gatewayPingState", "unavailable");
+        }
         String message = ssid != null && !ssid.isEmpty() ? "Connected to " + ssid
                 : connected ? "Wi-Fi connected; SSID is hidden by Android or firmware."
                 : !enabled ? "Wi-Fi is disabled."
