@@ -16,6 +16,7 @@ $env:REVISION_AGENT_PORT = [string]$port
 $env:REVISION_AGENT_DISCOVERY_PORT = '0'
 $env:REVISION_AGENT_DATA_DIR = $data
 $env:REVISION_SSH_DATA_DIR = $sshData
+$env:REVISION_AGENT_LOOPBACK_ONLY = 'true'
 $process = $null
 
 try {
@@ -151,7 +152,8 @@ finally {
         'REVISION_AGENT_PORT',
         'REVISION_AGENT_DISCOVERY_PORT',
         'REVISION_AGENT_DATA_DIR',
-        'REVISION_SSH_DATA_DIR'
+        'REVISION_SSH_DATA_DIR',
+        'REVISION_AGENT_LOOPBACK_ONLY'
     )) {
         Remove-Item "Env:$name" -ErrorAction SilentlyContinue
     }
