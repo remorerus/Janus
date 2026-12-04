@@ -11,18 +11,34 @@ using Microsoft.Win32;
 using System.Linq;
 using Microsoft.AspNetCore.Http.Json;
 
-const int Port = 47821;
-var dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "RevisionWindowsAgent");
+var port = int.TryParse(Environment.GetEnvironmentVariable("REVISION_AGENT_PORT"), out var configuredPort)
+    && configuredPort is >= 1 and <= 65535 ? configuredPort : 47821;
+var discoveryPort = int.TryParse(Environment.GetEnvironmentVariable("REVISION_AGENT_DISCOVERY_PORT"), out var configuredDiscoveryPort)
+    && configuredDiscoveryPort is >= 0 and <= 65535 ? configuredDiscoveryPort : 47822;
+var commonDataDir = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+var configuredDataDir = Environment.GetEnvironmentVariable("REVISION_AGENT_DATA_DIR");
+var dataDir = Path.GetFullPath(string.IsNullOrWhiteSpace(configuredDataDir)
+    ? Path.Combine(commonDataDir, "RevisionWindowsAgent") : configuredDataDir);
 Directory.CreateDirectory(dataDir);
 var configPath = Path.Combine(dataDir, "agent.json");
 var commandsPath = Path.Combine(dataDir, "commands.json");
-var sshDataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "WinSshAgent");
+var configuredSshDataDir = Environment.GetEnvironmentVariable("REVISION_SSH_DATA_DIR");
+var sshDataDir = Path.GetFullPath(string.IsNullOrWhiteSpace(configuredSshDataDir)
+    ? Path.Combine(commonDataDir, "WinSshAgent") : configuredSshDataDir);
 Directory.CreateDirectory(sshDataDir);
 var sshCommandsPath = Path.Combine(sshDataDir, "commands.json");
 var config = AgentConfig.LoadOrCreate(configPath);
+var serviceName = Environment.GetEnvironmentVariable("REVISION_AGENT_SERVICE_NAME");
+if (string.IsNullOrWhiteSpace(serviceName)) serviceName = "REVisionWindowsAgent";
+var loopbackOnly = bool.TryParse(Environment.GetEnvironmentVariable("REVISION_AGENT_LOOPBACK_ONLY"), out var configuredLoopbackOnly)
+    && configuredLoopbackOnly;
 var builder = WebApplication.CreateBuilder(args);
-builder.Host.UseWindowsService(options => options.ServiceName = "REVisionWindowsAgent");
-builder.WebHost.ConfigureKestrel(options => options.ListenAnyIP(Port));
+builder.Host.UseWindowsService(options => options.ServiceName = serviceName);
+builder.WebHost.ConfigureKestrel(options =>
+{
+    if (loopbackOnly) options.ListenLocalhost(port);
+    else options.ListenAnyIP(port);
+});
 builder.Services.Configure<JsonOptions>(options => options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
 var app = builder.Build();
 var usedNonces = new ConcurrentDictionary<string, DateTimeOffset>();
@@ -187,6 +203,7 @@ app.MapPut("/v1/manager/commands", async (HttpContext context) =>
     var registeredVoicePhrases = new HashSet<string>(StringComparer.Ordinal);
     foreach (var item in request.Commands)
     {
+        var id = string.IsNullOrWhiteSpace(item.Id) ? Guid.NewGuid().ToString("N") : item.Id.Trim();
         var name = (item.Name ?? "").Trim();
         var phrase = (item.Phrase ?? "").Trim();
         var kind = (item.Kind ?? "").Trim().ToLowerInvariant();
@@ -197,7 +214,8 @@ app.MapPut("/v1/manager/commands", async (HttpContext context) =>
             .Where(x => x.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
-        if (name.Length is < 1 or > 80 || phrase.Length is < 1 or > 160 ||
+        if (id.Length is < 1 or > 128 ||
+            name.Length is < 1 or > 80 || phrase.Length is < 1 or > 160 ||
             aliases.Count > 12 || aliases.Any(x => x.Length > 160) ||
             target.Length > 500 || arguments.Length > 500 ||
             kind is not ("app" or "bat" or "close" or "restart" or "media" or "hotkey" or "window"))
@@ -217,7 +235,7 @@ app.MapPut("/v1/manager/commands", async (HttpContext context) =>
         {
             var globalMediaActions = new[] { "GLOBAL_PLAYPAUSE", "GLOBAL_NEXT", "GLOBAL_PREV", "GLOBAL_STOP", "GLOBAL_MUTE", "GLOBAL_VOLUP", "GLOBAL_VOLDWN" };
             var legacyMediaActions = new[] { "/PLAY", "/PAUSE", "/PLAYPAUSE", "/NEXT", "/PREV", "/STOP", "/MUTE", "/VOLUP", "/VOLDWN" };
-            var isGlobal = target.Length == 0 && globalMediaActions.Contains(arguments, StringComparer.Ordinal);
+            var isGlobal = globalMediaActions.Contains(arguments, StringComparer.Ordinal);
             var isLegacyAppCommand = string.Equals(Path.GetExtension(target), ".exe", StringComparison.OrdinalIgnoreCase) && legacyMediaActions.Contains(arguments, StringComparer.Ordinal);
             if (!isGlobal && !isLegacyAppCommand)
                 return Results.BadRequest(new { error = "Выбери системное мультимедиа-действие или укажи EXE и старую команду плеера." });
@@ -242,11 +260,11 @@ app.MapPut("/v1/manager/commands", async (HttpContext context) =>
             var normalizedPhrase = NormalizeVoicePhrase(spokenPhrase);
             if (normalizedPhrase.Length > 0) registeredVoicePhrases.Add(normalizedPhrase);
         }
-        normalized.Add(new AgentCommand(Guid.NewGuid().ToString("N"), name, phrase, kind, target, arguments, aliases));
+        normalized.Add(new AgentCommand(id, name, phrase, kind, target, arguments, aliases));
     }
 
-    CommandCatalog.Save(commandsPath, normalized);
-    return Results.Json(new { saved = true, count = normalized.Count });
+    var backupCreated = CommandCatalog.Save(commandsPath, normalized);
+    return Results.Json(new { saved = true, count = normalized.Count, backupCreated });
 });
 
 
@@ -423,7 +441,7 @@ app.MapGet("/v1/discovery", () => Results.Json(new {
     protocol = "revision-discovery-v1",
     deviceId = config.DeviceId,
     name = config.DeviceName,
-    port = Port,
+    port = port,
     capabilities = new[] { "windows-agent", "ssh" }
 }));
 
@@ -581,7 +599,7 @@ app.MapPost("/v1/pair", async (HttpContext context) =>
     config.ClientSecret = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
     config.PairingCode = "";
     config.Save(configPath);
-    return Results.Json(new PairResponse(config.ClientSecret, "HMAC-SHA256", Port));
+    return Results.Json(new PairResponse(config.ClientSecret, "HMAC-SHA256", port));
 });
 
 app.MapPost("/v1/command/{action}", async (HttpContext context, string action) =>
@@ -756,9 +774,11 @@ app.MapPost("/v1/unpair", (HttpContext context) =>
 
 // UDP broadcast discovery listener. The advertisement is intentionally public
 // and contains only a stable ID, display name, port and capability list.
-_ = Task.Run(async () =>
+if (discoveryPort > 0)
 {
-    using var udp = new UdpClient(new IPEndPoint(IPAddress.Any, 47822));
+    _ = Task.Run(async () =>
+    {
+    using var udp = new UdpClient(new IPEndPoint(IPAddress.Any, discoveryPort));
     app.Lifetime.ApplicationStopping.Register(() => udp.Close());
     while (true)
     {
@@ -773,7 +793,7 @@ _ = Task.Run(async () =>
                 protocol = "revision-discovery-v1",
                 deviceId = config.DeviceId,
                 name = config.DeviceName,
-                port = Port,
+                port = port,
                 capabilities = new[] { "windows-agent", "ssh" }
             }));
             await udp.SendAsync(responseBytes, responseBytes.Length, remote);
@@ -782,9 +802,10 @@ _ = Task.Run(async () =>
         catch (SocketException) { if (app.Lifetime.ApplicationStopping.IsCancellationRequested) break; }
         catch (Exception ex) { Console.Error.WriteLine("LAN discovery responder: " + ex.Message); }
     }
-});
+    });
+}
 
-app.Run($"http://0.0.0.0:{Port}");
+app.Run();
 
 
 static bool StopCatalogProcess(string target, uint sessionId)
@@ -1192,7 +1213,10 @@ static bool LaunchCatalogCommand(AgentCommand command)
         if (sessionId == InvalidSessionId) return false;
         if (string.Equals(command.Kind, "hotkey", StringComparison.OrdinalIgnoreCase))
             return RunPowerShellInSession(sessionId, BuildHotkeyScript(command.Target));
-        if (string.Equals(command.Kind, "media", StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(command.Target))
+        if (string.Equals(command.Kind, "media", StringComparison.OrdinalIgnoreCase) &&
+            (string.IsNullOrWhiteSpace(command.Target) ||
+             new[] { "GLOBAL_PLAYPAUSE", "GLOBAL_NEXT", "GLOBAL_PREV", "GLOBAL_STOP", "GLOBAL_MUTE", "GLOBAL_VOLUP", "GLOBAL_VOLDWN" }
+                 .Contains(command.Arguments, StringComparer.Ordinal)))
             return RunPowerShellInSession(sessionId, BuildMediaKeyScript(command.Arguments));
         if (string.Equals(command.Kind, "window", StringComparison.OrdinalIgnoreCase))
             return RunPowerShellInSession(sessionId, BuildWindowScript(command.Target, command.Arguments));
@@ -1638,7 +1662,7 @@ function removeCommand(i){commands.splice(i,1);if(editingIndex===i)clearForm();e
 function render(){const select=el('correctionCommand');if(select){const chosen=select.value;select.innerHTML='';const empty=document.createElement('option');empty.value='';empty.textContent='Выбери команду';select.append(empty);commands.forEach(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.name+' — '+c.phrase;select.append(o)});if(commands.some(c=>c.id===chosen))select.value=chosen}const root=el('commands');if(!commands.length){root.textContent='Пока команд нет. Добавь первую слева.';return}
 root.innerHTML='';commands.forEach((c,i)=>{const d=document.createElement('div');d.className='item';const info=document.createElement('div');const b=document.createElement('b');b.textContent=c.name;const s=document.createElement('small');const kindLabel={media:'Мультимедиа',hotkey:'Горячие клавиши',window:'Управление окнами',bat:'BAT',close:'Закрытие EXE',restart:'Перезапуск EXE',app:'Запуск EXE'}[c.kind]||c.kind;s.textContent=c.phrase+' · '+kindLabel+' · '+(c.kind==='hotkey'?c.target:(c.kind==='window'?(c.target==='*'?'':c.target+' · ')+c.arguments:c.target+(c.kind==='media'?' · '+c.arguments:'')))+((c.aliases&&c.aliases.length)?' · Варианты: '+c.aliases.join(', '):'');info.append(b,s);const actions=document.createElement('div');actions.className='actions';const edit=document.createElement('button');edit.className='secondary';edit.textContent='Изменить';edit.onclick=()=>editCommand(i);const btn=document.createElement('button');btn.className='danger';btn.textContent='Удалить';btn.onclick=()=>removeCommand(i);actions.append(edit,btn);d.append(info,actions);root.append(d)})}
 async function loadCommands(){try{const r=await fetch('/v1/manager/commands');if(!r.ok)throw Error();commands=await r.json();render();msg('Каталог загружен.')}catch(e){msg('Не удалось загрузить каталог. Открой панель локально на STUDIO PC.')}}
-async function saveAll(){try{const r=await fetch('/v1/manager/commands',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({commands})});const data=await r.json();if(!r.ok)throw Error(data.error||'Ошибка сохранения');msg('Сохранено. Команд в каталоге: '+data.count)}catch(e){msg(e.message)}}
+async function saveAll(){const expectedCount=commands.length;try{const r=await fetch('/v1/manager/commands',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({commands})});const data=await r.json();if(!r.ok)throw Error(data.error||'Ошибка сохранения');const verify=await fetch('/v1/manager/commands',{cache:'no-store'});if(!verify.ok)throw Error('Контрольное чтение завершилось с HTTP '+verify.status);const saved=await verify.json();if(data.count!==expectedCount||saved.length!==expectedCount)throw Error('Количество команд после сохранения не совпало с отправленным.');commands=saved;render();msg('Сохранено и проверено: '+saved.length+' команд.'+(data.backupCreated?' Предыдущая версия сохранена в резервной копии.':''))}catch(e){msg('Не удалось сохранить каталог: '+e.message)}}
 async function saveCorrection(){const status=el('correctionStatus');try{const heardPhrase=el('correctionPhrase').value.trim(),commandId=el('correctionCommand').value;if(!heardPhrase||!commandId)throw Error('Заполни фразу и выбери правильную команду.');const r=await fetch('/v1/manager/voice-corrections',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({heardPhrase,commandId})});const data=await r.json();if(!r.ok)throw Error(data.error||'Не удалось сохранить исправление');el('correctionPhrase').value='';await loadCommands();status.textContent=data.alreadyKnown?'Этот вариант уже известен.':'Запомнил вариант для команды «'+data.command+'». Теперь его можно произнести.'}catch(e){status.textContent=e.message}}
 loadCommands();
 loadIdentity();
@@ -1710,10 +1734,41 @@ sealed class SshCommandCatalog
     }
     public static void Save(string path, List<SshCommandEntry> commands)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(commands, new JsonSerializerOptions { WriteIndented = true }));
-        File.Move(temp, path, true);
+        var directory = Path.GetDirectoryName(path);
+        if (string.IsNullOrWhiteSpace(directory))
+            throw new InvalidOperationException("Не удалось определить каталог SSH-команд.");
+        Directory.CreateDirectory(directory);
+
+        var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var json = JsonSerializer.Serialize(commands, new JsonSerializerOptions { WriteIndented = true });
+        var bytes = new UTF8Encoding(false).GetBytes(json);
+        try
+        {
+            using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write,
+                       FileShare.None, 4096, FileOptions.WriteThrough))
+            {
+                stream.Write(bytes, 0, bytes.Length);
+                stream.Flush(true);
+            }
+
+            if (File.Exists(path))
+            {
+                var backupPath = path + ".backup-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff") +
+                    "-" + Guid.NewGuid().ToString("N")[..8];
+                File.Replace(temporaryPath, path, backupPath);
+            }
+            else
+            {
+                File.Move(temporaryPath, path);
+            }
+        }
+        finally
+        {
+            if (File.Exists(temporaryPath))
+            {
+                try { File.Delete(temporaryPath); } catch { }
+            }
+        }
     }
 }
 
@@ -1722,7 +1777,7 @@ sealed record PairRequest(string Code);
 sealed record PairResponse(string ClientSecret, string Authentication, int Port);
 sealed record CommandCatalogRequest(List<AgentCommandInput>? Commands);
 sealed record AgentCommandInput(string? Name, string? Phrase, string? Kind, string? Target, string? Arguments,
-    List<string>? Aliases = null);
+    List<string>? Aliases = null, string? Id = null);
 sealed record AgentCommand(string Id, string Name, string Phrase, string Kind, string Target, string Arguments,
     List<string>? Aliases = null);
 
@@ -1731,14 +1786,64 @@ sealed class CommandCatalog
     public static List<AgentCommand> Load(string path)
     {
         if (!File.Exists(path)) return new List<AgentCommand>();
-        try { return JsonSerializer.Deserialize<List<AgentCommand>>(File.ReadAllText(path)) ?? new(); }
-        catch { return new(); }
+        try
+        {
+            return JsonSerializer.Deserialize<List<AgentCommand>>(File.ReadAllText(path))
+                ?? throw new InvalidDataException("Каталог Windows Agent содержит пустое значение вместо массива команд.");
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidDataException(
+                "Не удалось прочитать commands.json. Файл оставлен без изменений; проверь его резервную копию.",
+                ex);
+        }
     }
-    public static void Save(string path, List<AgentCommand> commands)
+
+    public static bool Save(string path, List<AgentCommand> commands)
     {
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(commands, new JsonSerializerOptions { WriteIndented = true }));
-        File.Move(temp, path, true);
+        var directory = Path.GetDirectoryName(path);
+        if (string.IsNullOrWhiteSpace(directory))
+            throw new InvalidOperationException("Не удалось определить каталог для commands.json.");
+        Directory.CreateDirectory(directory);
+
+        var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var json = JsonSerializer.Serialize(commands, new JsonSerializerOptions { WriteIndented = true });
+        var bytes = new UTF8Encoding(false).GetBytes(json);
+        var backupCreated = false;
+
+        try
+        {
+            using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write,
+                       FileShare.None, 4096, FileOptions.WriteThrough))
+            {
+                stream.Write(bytes, 0, bytes.Length);
+                stream.Flush(true);
+            }
+
+            if (File.Exists(path))
+            {
+                var backupPath = path + ".backup-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff") +
+                    "-" + Guid.NewGuid().ToString("N")[..8];
+                File.Replace(temporaryPath, path, backupPath);
+                backupCreated = true;
+            }
+            else
+            {
+                File.Move(temporaryPath, path);
+            }
+
+            var persisted = JsonSerializer.Deserialize<List<AgentCommand>>(File.ReadAllText(path));
+            if (persisted is null || persisted.Count != commands.Count)
+                throw new IOException("Контрольное чтение commands.json не подтвердило сохранённый список.");
+            return backupCreated;
+        }
+        finally
+        {
+            if (File.Exists(temporaryPath))
+            {
+                try { File.Delete(temporaryPath); } catch { }
+            }
+        }
     }
 }
 
