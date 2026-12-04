@@ -30,7 +30,7 @@
       "family": "1x1",
       "placement": "persistent",
       "displayName": "Подключённая Wi-Fi сеть",
-      "description": "Показывает только SSID текущей подключённой точки доступа."
+      "description": "Показывает IPv4-адрес текущей подключённой сети Wi-Fi."
     }
   ]
 }
