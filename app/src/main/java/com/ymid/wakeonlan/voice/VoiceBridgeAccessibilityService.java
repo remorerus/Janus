@@ -1462,26 +1462,26 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         wifiGatewayPingState = "checking";
         wifiGatewayPingMs = null;
         Thread probe = new Thread(() -> {
-            AtomicBoolean callbackReceived = new AtomicBoolean(false);
+            CountDownLatch pingFinished = new CountDownLatch(1);
             try {
                 InetAddress target = InetAddress.getByName(gatewayAddress);
                 Ping ping = new Ping(target, new Ping.PingListener() {
                     @Override
                     public void onPing(long timeMs) {
-                        callbackReceived.set(true);
                         publishWifiGatewayPing(gatewayAddress, "ok", timeMs);
+                        pingFinished.countDown();
                     }
 
                     @Override
                     public void onPingException(Exception error) {
-                        callbackReceived.set(true);
                         publishWifiGatewayPing(gatewayAddress, "timeout", null);
+                        pingFinished.countDown();
                     }
                 });
                 ping.setTimeoutMs(1000);
                 ping.setNetwork(wifiNetwork);
                 ping.run();
-                if (!callbackReceived.get()) {
+                if (!pingFinished.await(1300L, TimeUnit.MILLISECONDS)) {
                     publishWifiGatewayPing(gatewayAddress, "timeout", null);
                 }
             } catch (Exception error) {
