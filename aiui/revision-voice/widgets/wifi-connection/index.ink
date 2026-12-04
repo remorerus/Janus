@@ -8,25 +8,7 @@
 
 <script setup>
 const STATUS_URL = 'http://127.0.0.1:38761/wifi/status';
-const TOKEN_KEY = 'revision_bridge_token';
 const REFRESH_MS = 30000;
-
-function readToken() {
-  let token = '';
-  try {
-    if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') {
-      token = String(wx.getStorageSync(TOKEN_KEY) || '').trim();
-    }
-  } catch (ignored) {}
-  if (!/^\d{4}$/.test(token)) {
-    try {
-      if (typeof localStorage !== 'undefined') {
-        token = String(localStorage.getItem(TOKEN_KEY) || '').trim();
-      }
-    } catch (ignored) {}
-  }
-  return /^\d{4}$/.test(token) ? token : '';
-}
 
 export default {
   data: {
@@ -38,12 +20,8 @@ export default {
 
   refreshStatus() {
     if (this.refreshing === true) return;
-    const token = readToken();
-    if (!token || typeof wx === 'undefined' || typeof wx.request !== 'function') {
-      this.setData({
-        network: 'Нет данных о подключении',
-        state: 'offline'
-      });
+    if (typeof wx === 'undefined' || typeof wx.request !== 'function') {
+      this.setData({ network: 'Нет данных о подключении', state: 'offline' });
       return;
     }
 
@@ -53,8 +31,7 @@ export default {
       method: 'GET',
       dataType: 'json',
       timeout: 15000,
-      header: { 'x-revision-token': token },
-      success: (res) => {
+            success: (res) => {
         this.refreshing = false;
         const body = res && res.data;
         if (!(res && Number(res.statusCode) >= 200 && Number(res.statusCode) < 300
@@ -131,7 +108,7 @@ export default {
   border-radius: 0;
 }
 .network {
-  font-size: 11px;
+  font-size: 36px;
   font-weight: 700;
 }
 </style>
