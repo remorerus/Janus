@@ -85,9 +85,14 @@ try {
     if ($stagedHash -ne $payloadHash) { throw 'New EXE hash mismatch. Installation cancelled.' }
 
     if (Test-Path -LiteralPath $installedExe) {
-        [IO.File]::Replace($stageExe, $installedExe, $null, $true)
+        # The previous EXE is already preserved in $backupExe. File.Replace with a
+        # null backup path is rejected by .NET Framework on Windows PowerShell 5.1.
+        # Move the staged binary into place while the service is stopped; the catch
+        # block restores $backupExe if this operation or service startup fails.
+        Remove-Item -LiteralPath $installedExe -Force -ErrorAction Stop
+        Move-Item -LiteralPath $stageExe -Destination $installedExe -ErrorAction Stop
     } else {
-        Move-Item -LiteralPath $stageExe -Destination $installedExe
+        Move-Item -LiteralPath $stageExe -Destination $installedExe -ErrorAction Stop
     }
     $newExePlaced = $true
 
