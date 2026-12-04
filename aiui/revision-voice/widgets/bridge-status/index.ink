@@ -7,7 +7,7 @@
 </script>
 
 <script setup>
-const BRIDGE_URL = 'http://127.0.0.1:38761/dashboard/status';
+const BRIDGE_URL = 'http://127.0.0.1:38763/dashboard/status';
 const REFRESH_MS = 30000;
 
 function formatWifi(wifi) {
