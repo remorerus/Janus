@@ -52,9 +52,21 @@ function Convert-DevelopResult {
 function Invoke-Adb {
     param([string[]]$Arguments)
 
-    $output = & adb @Arguments 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        throw "ADB завершился с кодом $LASTEXITCODE:" + [Environment]::NewLine + ($output -join [Environment]::NewLine)
+    # Windows PowerShell 5.1 can promote native stderr text to a terminating
+    # NativeCommandError when ErrorActionPreference is Stop. Capture the process
+    # exit code explicitly and restore the caller's preference afterwards.
+    $previousPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = "Continue"
+        $output = & adb @Arguments 2>&1
+        $exitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousPreference
+    }
+
+    if ($exitCode -ne 0) {
+        throw "ADB завершился с кодом ${exitCode}:" + [Environment]::NewLine + ($output -join [Environment]::NewLine)
     }
     return ,$output
 }
