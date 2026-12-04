@@ -44,7 +44,7 @@ begin
       RaiseException('Не удалось запустить установку службы RE:Vision Windows Agent.');
     if ResultCode <> 0 then
       RaiseException('Установка Windows Agent завершилась с ошибкой. Код PowerShell: ' +
-        IntToStr(ResultCode) + '. Проверь резервную копию в ProgramData\RevisionWindowsAgent\updates.');
+        IntToStr(ResultCode) + '. Журнал ошибки: %TEMP%\REVision-WindowsAgent-vNext-install.log');
     ShellExec('', 'http://127.0.0.1:47821/manager', '', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
   end;
 end;
