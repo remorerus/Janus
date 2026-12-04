@@ -13,7 +13,7 @@ const REFRESH_MS = 30000;
 export default {
   data: {
     label: 'Wi-Fi',
-    network: 'Проверка подключения…',
+    network: 'Получение IP…',
     state: 'loading',
     updated: ''
   },
@@ -21,7 +21,7 @@ export default {
   refreshStatus() {
     if (this.refreshing === true) return;
     if (typeof wx === 'undefined' || typeof wx.request !== 'function') {
-      this.setData({ network: 'Нет данных о подключении', state: 'offline' });
+      this.setData({ network: 'IP недоступен', state: 'offline' });
       return;
     }
 
@@ -36,7 +36,7 @@ export default {
         const body = res && res.data;
         if (!(res && Number(res.statusCode) >= 200 && Number(res.statusCode) < 300
               && body && body.ok === true)) {
-          this.setData({ network: 'Нет данных о подключении', state: 'offline' });
+          this.setData({ network: 'IP недоступен', state: 'offline' });
           return;
         }
         const wifi = body;
@@ -48,11 +48,10 @@ export default {
           this.setData({ network: 'Нет подключения', state: 'offline', updated: new Date().toLocaleTimeString() });
           return;
         }
-        const ssid = String(wifi.ssid || '').trim();
-        const validSsid = ssid && ssid !== '<unknown ssid>';
+        const ipAddress = String(wifi.ipAddress || '').trim();
         this.setData({
-          network: validSsid ? ssid : 'Подключено · SSID недоступен',
-          state: 'online',
+          network: ipAddress ? 'IP ' + ipAddress : 'IP недоступен',
+          state: ipAddress ? 'online' : 'offline',
           updated: new Date().toLocaleTimeString()
         });
       },
@@ -108,7 +107,7 @@ export default {
   border-radius: 0;
 }
 .network {
-  font-size: 36px;
+  font-size: 25px;
   font-weight: 700;
 }
 </style>
