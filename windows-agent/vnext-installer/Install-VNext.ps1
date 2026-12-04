@@ -25,10 +25,10 @@ Write-Host "Expected rollback directory: $rollbackDir"
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = New-Object Security.Principal.WindowsPrincipal($identity)
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    throw 'Запусти установщик от имени администратора.'
+    throw 'Run the installer as Administrator.'
 }
 if (-not (Test-Path -LiteralPath $PayloadPath -PathType Leaf)) {
-    throw "Не найден payload нового агента: $PayloadPath"
+    throw "New agent payload not found: $PayloadPath"
 }
 
 $existingService = Get-CimInstance Win32_Service -Filter "Name='$serviceName'" -ErrorAction SilentlyContinue
@@ -39,10 +39,10 @@ if ($existingService) {
     Write-Host "Normalized service path: [$normalizedServicePath]"
     Write-Host "Expected service path: [$([IO.Path]::GetFullPath($installedExe))]"
     if ($normalizedServicePath -ine [IO.Path]::GetFullPath($installedExe)) {
-        throw "Служба $serviceName указывает на другой EXE: $servicePath. Установка отменена, чтобы не подменить неизвестную службу."
+        throw "Service $serviceName points to a different EXE: $servicePath. Installation cancelled to avoid replacing an unknown service."
     }
     if (-not (Test-Path -LiteralPath $installedExe -PathType Leaf)) {
-        throw "Служба существует, но установленный EXE не найден: $installedExe. Автоматическая замена отменена."
+        throw "Service exists, but installed EXE was not found: $installedExe. Automatic replacement cancelled."
     }
 }
 
@@ -65,7 +65,7 @@ try {
                 Start-Sleep -Milliseconds 400
                 $svc = Get-Service -Name $serviceName
             } while ($svc.Status -ne 'Stopped' -and (Get-Date) -lt $deadline)
-            if ($svc.Status -ne 'Stopped') { throw "Не удалось остановить службу $serviceName. Файлы не заменены." }
+            if ($svc.Status -ne 'Stopped') { throw "Could not stop service $serviceName. Files were not replaced." }
         }
         $oldPid = [int]$existingService.ProcessId
         if ($oldPid -gt 0 -and (Get-Process -Id $oldPid -ErrorAction SilentlyContinue)) {
@@ -82,7 +82,7 @@ try {
     if (Test-Path -LiteralPath $stageExe) { Remove-Item -LiteralPath $stageExe -Force }
     Copy-Item -LiteralPath $PayloadPath -Destination $stageExe
     $stagedHash = (Get-FileHash -LiteralPath $stageExe -Algorithm SHA256).Hash
-    if ($stagedHash -ne $payloadHash) { throw 'Контрольная сумма нового EXE не совпала. Установка отменена.' }
+    if ($stagedHash -ne $payloadHash) { throw 'New EXE hash mismatch. Installation cancelled.' }
 
     if (Test-Path -LiteralPath $installedExe) {
         [IO.File]::Replace($stageExe, $installedExe, $null, $true)
@@ -94,7 +94,7 @@ try {
     if (-not $existingService) {
         $binPath = '"' + $installedExe + '"'
         & sc.exe create $serviceName binPath= $binPath start= auto DisplayName= $displayName | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "Не удалось создать службу Windows Agent (sc.exe $LASTEXITCODE)." }
+        if ($LASTEXITCODE -ne 0) { throw "Could not create Windows Agent service (sc.exe $LASTEXITCODE)." }
         $serviceCreated = $true
         & sc.exe description $serviceName 'RE:Vision Windows Agent' | Out-Null
     }
@@ -105,7 +105,7 @@ try {
         Start-Sleep -Milliseconds 500
         $status = (Get-Service -Name $serviceName).Status
     } while ($status -ne 'Running' -and (Get-Date) -lt $deadline)
-    if ($status -ne 'Running') { throw "Служба не перешла в состояние Running (состояние: $status)." }
+    if ($status -ne 'Running') { throw "Service did not reach Running state (status: $status)." }
 
     # Add only missing agent firewall rules; existing rules are not modified.
     if (-not (Get-NetFirewallRule -DisplayName 'RE:Vision Windows Agent (Private LAN)' -ErrorAction SilentlyContinue)) {
@@ -115,11 +115,11 @@ try {
         New-NetFirewallRule -DisplayName 'RE:Vision LAN Discovery (Private LAN)' -Direction Inbound -Action Allow -Protocol UDP -LocalPort 47822 -Profile Private -Service $serviceName | Out-Null
     }
 
-    Write-Host 'RE:Vision Windows Agent vNext установлен.' -ForegroundColor Green
-    Write-Host "Служба: $serviceName"
-    Write-Host "Панель: http://127.0.0.1:47821/manager"
-    if ($oldExeBackedUp) { Write-Host "Резервная копия предыдущего EXE: $backupExe" }
-    Write-Host 'Каталог команд, pairing/config, SSH Agent, SSH-ключи и SSH-каталоги не изменялись.'
+    Write-Host 'RE:Vision Windows Agent vNext installed.' -ForegroundColor Green
+    Write-Host "Service: $serviceName"
+    Write-Host "Manager: http://127.0.0.1:47821/manager"
+    if ($oldExeBackedUp) { Write-Host "Previous EXE backup: $backupExe" }
+    Write-Host 'Command catalog, pairing/config, SSH Agent, SSH keys, and SSH directories were not modified.'
 }
 catch {
     $failure = $_
@@ -141,9 +141,9 @@ catch {
             Start-Service -Name $serviceName -ErrorAction SilentlyContinue
         }
     } catch {
-        Write-Warning "Автоматический откат потребовал внимания: $($_.Exception.Message)"
+        Write-Warning "Automatic rollback needs attention: $($_.Exception.Message)"
     }
-    throw "Установка не завершена; выполнена попытка отката. Причина: $($failure.Exception.Message)"
+    throw "Installation did not complete; rollback was attempted. Reason: $($failure.Exception.Message)"
 }
 finally {
     if (Test-Path -LiteralPath $stageExe) {
