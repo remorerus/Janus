@@ -1,0 +1,137 @@
+param(
+    [Parameter(Mandatory = $true)]
+    [string]$ExePath
+)
+
+$ErrorActionPreference = 'Stop'
+$root = Join-Path $env:RUNNER_TEMP 'revision-agent-vnext-smoke'
+$data = Join-Path $root 'data'
+$sshData = Join-Path $root 'ssh'
+New-Item -ItemType Directory -Path $data, $sshData -Force | Out-Null
+
+$port = 47831
+$stdout = Join-Path $root 'stdout.log'
+$stderr = Join-Path $root 'stderr.log'
+$env:REVISION_AGENT_PORT = [string]$port
+$env:REVISION_AGENT_DISCOVERY_PORT = '0'
+$env:REVISION_AGENT_DATA_DIR = $data
+$env:REVISION_SSH_DATA_DIR = $sshData
+$process = $null
+
+try {
+    $process = Start-Process -FilePath $ExePath -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+
+    $ready = $false
+    for ($i = 0; $i -lt 40; $i++) {
+        if ($process.HasExited) { break }
+        try {
+            $null = Invoke-RestMethod -Uri "http://127.0.0.1:$port/v1/status" -TimeoutSec 2
+            $ready = $true
+            break
+        }
+        catch { Start-Sleep -Milliseconds 500 }
+    }
+    if (-not $ready) {
+        $logs = if (Test-Path $stderr) { Get-Content $stderr -Raw } else { '' }
+        throw ("Agent failed to start. " + $logs)
+    }
+
+    $commands = @(
+        @{
+            id = 'vnext-smoke-app-id'
+            name = 'Smoke app'
+            phrase = 'smoke app'
+            kind = 'app'
+            target = 'C:\Program Files\AIMP\AIMP.exe'
+            arguments = ''
+            aliases = @()
+        },
+        @{
+            id = 'vnext-smoke-global-media-id'
+            name = 'Smoke global media'
+            phrase = 'smoke global media'
+            kind = 'media'
+            target = 'C:\Program Files\AIMP\AIMP.exe'
+            arguments = 'GLOBAL_PLAYPAUSE'
+            aliases = @()
+        },
+        @{
+            id = 'vnext-smoke-window-id'
+            name = 'Smoke window focus'
+            phrase = 'smoke window focus'
+            kind = 'window'
+            target = 'AIMP.exe'
+            arguments = 'focus'
+            aliases = @()
+        }
+    )
+
+    $body = @{ commands = $commands } | ConvertTo-Json -Depth 8 -Compress
+    $saved = Invoke-RestMethod -Uri "http://127.0.0.1:$port/v1/manager/commands" -Method Put -ContentType 'application/json' -Body $body
+    if ($saved.count -ne 3 -or -not $saved.saved -or $saved.backupCreated) {
+        throw 'First PUT response did not match the expected new catalog.'
+    }
+
+    $loaded = @(Invoke-RestMethod -Uri "http://127.0.0.1:$port/v1/manager/commands" -Method Get)
+    if ($loaded.Count -ne 3) { throw "Expected 3 commands after first save; got $($loaded.Count)." }
+    if ($loaded[1].id -ne 'vnext-smoke-global-media-id') {
+        throw 'Command ID was not preserved during save.'
+    }
+
+    $reduced = @($commands[0], $commands[1])
+    $body2 = @{ commands = $reduced } | ConvertTo-Json -Depth 8 -Compress
+    $saved2 = Invoke-RestMethod -Uri "http://127.0.0.1:$port/v1/manager/commands" -Method Put -ContentType 'application/json' -Body $body2
+    if ($saved2.count -ne 2 -or -not $saved2.backupCreated) {
+        throw 'Second save did not create a backup of the prior catalog.'
+    }
+
+    $backup = Get-ChildItem -LiteralPath $data -Filter 'commands.json.backup-*' -File |
+        Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+    if (-not $backup) { throw 'No previous catalog backup was created.' }
+    $backupEntries = @(Get-Content -LiteralPath $backup.FullName -Raw | ConvertFrom-Json)
+    if ($backupEntries.Count -ne 3) {
+        throw "Backup should contain the previous 3 commands; got $($backupEntries.Count)."
+    }
+
+    $invalid = @{ commands = @(@{
+        name = 'Invalid'
+        phrase = 'invalid smoke command'
+        kind = 'unknown'
+        target = ''
+        arguments = ''
+        aliases = @()
+    }) } | ConvertTo-Json -Depth 8 -Compress
+    $rejected = $false
+    try {
+        $null = Invoke-RestMethod -Uri "http://127.0.0.1:$port/v1/manager/commands" -Method Put -ContentType 'application/json' -Body $invalid
+    }
+    catch {
+        $statusCode = 0
+        if ($_.Exception.Response) { $statusCode = [int]$_.Exception.Response.StatusCode }
+        if ($statusCode -eq 400) { $rejected = $true } else { throw }
+    }
+    if (-not $rejected) { throw 'Invalid catalog was not rejected with HTTP 400.' }
+
+    $afterInvalid = @(Invoke-RestMethod -Uri "http://127.0.0.1:$port/v1/manager/commands" -Method Get)
+    if ($afterInvalid.Count -ne 2) { throw 'Rejected PUT changed the saved catalog.' }
+
+    if (Test-Path (Join-Path $sshData 'commands.json')) {
+        throw 'Smoke test unexpectedly wrote to the isolated SSH catalog.'
+    }
+
+    Write-Host 'PASS: HTTP startup, media/window compatibility, stable IDs, verified writes, backups and rejection safety.' -ForegroundColor Green
+}
+finally {
+    if ($process -and -not $process.HasExited) {
+        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        Wait-Process -Id $process.Id -Timeout 10 -ErrorAction SilentlyContinue
+    }
+    foreach ($name in @(
+        'REVISION_AGENT_PORT',
+        'REVISION_AGENT_DISCOVERY_PORT',
+        'REVISION_AGENT_DATA_DIR',
+        'REVISION_SSH_DATA_DIR'
+    )) {
+        Remove-Item "Env:$name" -ErrorAction SilentlyContinue
+    }
+}
