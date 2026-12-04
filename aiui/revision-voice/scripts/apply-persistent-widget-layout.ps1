@@ -94,7 +94,7 @@ $bridgeModule = [ordered]@{
 }
 $wifiModule = [ordered]@{
     name = "custom_2"
-    startIndex = 3
+    startIndex = 2
     columnSize = 1
     rowSize = 1
     agentId = $AgentId
@@ -131,7 +131,7 @@ try {
 
     $permanent = @($verified.permanentModules)
     $bridgeOk = @($permanent | Where-Object { $_.agentId -eq $AgentId -and $_.path -eq $BridgePath -and [int]$_.startIndex -eq 0 -and [int]$_.columnSize -eq 2 -and [int]$_.rowSize -eq 1 }).Count -eq 1
-    $wifiOk = @($permanent | Where-Object { $_.agentId -eq $AgentId -and $_.path -eq $WifiPath -and [int]$_.startIndex -eq 3 -and [int]$_.columnSize -eq 1 -and [int]$_.rowSize -eq 1 }).Count -eq 1
+    $wifiOk = @($permanent | Where-Object { $_.agentId -eq $AgentId -and $_.path -eq $WifiPath -and [int]$_.startIndex -eq 2 -and [int]$_.columnSize -eq 1 -and [int]$_.rowSize -eq 1 }).Count -eq 1
     $overlayCount = @($verified.overlayModules).Count
 
     if (-not $bridgeOk -or -not $wifiOk -or $overlayCount -ne 0) {
@@ -141,7 +141,7 @@ try {
     Write-Host ""
     Write-Host "ГОТОВО: оба виджета находятся в Permanent Widgets."
     Write-Host "bridge-status : position 0, size 2x1"
-    Write-Host "wifi-connection: position 3, size 1x1"
+    Write-Host "wifi-connection: position 2, size 1x1"
     Write-Host "Dynamic Widget Placements: 0"
     Write-Host "Теперь проверь одновременно оба виджета на очках и выполни: aix.cmd device"
 }
