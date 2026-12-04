@@ -1,5 +1,7 @@
 package com.ymid.wakeonlan.voice;
 
+import com.ymid.wakeonlan.BuildConfig;
+
 import android.accessibilityservice.AccessibilityService;
 import android.content.Context;
 import android.content.BroadcastReceiver;
