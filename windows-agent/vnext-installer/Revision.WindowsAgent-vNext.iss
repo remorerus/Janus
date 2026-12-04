@@ -24,6 +24,7 @@ SetupLogging=yes
 ; Stage the payload in TEMP. The live EXE is replaced only after the service is stopped.
 Source: "..\publish\Revision.WindowsAgent.exe"; DestDir: "{tmp}"; Flags: ignoreversion
 Source: "Install-VNext.ps1"; DestDir: "{tmp}"; Flags: ignoreversion
+Source: "Run-Install-VNext.ps1"; DestDir: "{tmp}"; Flags: ignoreversion
 
 [Code]
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -38,9 +39,10 @@ begin
     ScriptPath := ExpandConstant('{tmp}\Install-VNext.ps1');
     PayloadPath := ExpandConstant('{tmp}\Revision.WindowsAgent.exe');
     Params := '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
-      ScriptPath + '" -PayloadPath "' + PayloadPath + '"';
+      ScriptPath + '" -InstallScriptPath "' + ExpandConstant('{tmp}\\Install-VNext.ps1') +
+      '" -PayloadPath "' + PayloadPath + '"';
     if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-      Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      Params, '', SW_SHOW, ewWaitUntilTerminated, ResultCode) then
       RaiseException('Не удалось запустить установку службы RE:Vision Windows Agent.');
     if ResultCode <> 0 then
       RaiseException('Установка Windows Agent завершилась с ошибкой. Код PowerShell: ' +
