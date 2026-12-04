@@ -88,10 +88,10 @@ public final class DeviceStatusBoard {
                 }
             }
         } else if (status == DeviceStatus.OFFLINE) {
-            latencyHistory.remove(deviceId);
-            lastLatencySnapshotAtMs.remove(deviceId);
-            // Keep the last confirmed address while the PC is asleep or temporarily offline.
-            // It is rendered as the last-known address until a newer successful probe arrives.
+            // Keep the last 24 successful samples while a device is temporarily offline.
+            // The graph is history, not a live-only indicator, so do not clear it here.
+            // Keep the last measured timestamp as well to avoid duplicate delivery.
+            // The last confirmed address is retained until a newer successful probe arrives.
         }
 
         DeviceStatus previous = lastStatus.put(deviceId, status);
