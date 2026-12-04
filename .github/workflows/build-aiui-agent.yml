@@ -25,6 +25,7 @@ on:
       - revision-wifi-status-overlay-2026-12-03
       - revision-glasses-home-widget-2026-12-03
       - revision-pr17-aix-widget-package-2026-12-04
+      - revision-pr18-widget-data-test-2026-12-04
     paths:
       - "aiui/revision-voice/**"
       - ".github/workflows/build-aiui-agent.yml"
