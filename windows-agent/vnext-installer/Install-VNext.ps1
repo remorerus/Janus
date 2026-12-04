@@ -29,9 +29,8 @@ if (-not (Test-Path -LiteralPath $PayloadPath -PathType Leaf)) {
 $existingService = Get-CimInstance Win32_Service -Filter "Name='$serviceName'" -ErrorAction SilentlyContinue
 if ($existingService) {
     $servicePath = [Environment]::ExpandEnvironmentVariables($existingService.PathName).Trim()
-    $expectedPath = '"' + [IO.Path]::GetFullPath($installedExe) + '"'
     $normalizedServicePath = $servicePath.Trim('"')
-    if ($normalizedServicePath -notlike (([IO.Path]::GetFullPath($installedExe)) + '*')) {
+    if ($normalizedServicePath -ine [IO.Path]::GetFullPath($installedExe)) {
         throw "Служба $serviceName указывает на другой EXE: $servicePath. Установка отменена, чтобы не подменить неизвестную службу."
     }
     if (-not (Test-Path -LiteralPath $installedExe -PathType Leaf)) {
@@ -59,8 +58,9 @@ try {
             } while ($svc.Status -ne 'Stopped' -and (Get-Date) -lt $deadline)
             if ($svc.Status -ne 'Stopped') { throw "Не удалось остановить службу $serviceName. Файлы не заменены." }
         }
-        if ($existingService.ProcessId -gt 0) {
-            Wait-Process -Id $existingService.ProcessId -Timeout 20 -ErrorAction Stop
+        $oldPid = [int]$existingService.ProcessId
+        if ($oldPid -gt 0 -and (Get-Process -Id $oldPid -ErrorAction SilentlyContinue)) {
+            Wait-Process -Id $oldPid -Timeout 20 -ErrorAction Stop
         }
     }
 
