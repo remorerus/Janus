@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 
 $AgentId = "develop.rokid.agent.1ed8094566e1419186ef12da523676ba"
 $BridgePath = "widgets/bridge-status/index"
@@ -201,7 +201,7 @@ try {
     Write-Host "wifi-connection: position 2, size 1x1"
     Write-Host "ping-history   : position 3, size 1x1"
     Write-Host "Dynamic Widget Placements: 0"
-    Write-Host "Теперь проверь одновременно оба виджета на очках и выполни: aix.cmd device"
+    Write-Host "Проверь все три виджета на очках и выполни: aix.cmd device"
 }
 finally {
     Remove-Item $TempConfig -Force -ErrorAction SilentlyContinue
