@@ -25,6 +25,8 @@ import android.provider.Settings;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
@@ -1300,6 +1302,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         boolean permissionError = false;
         boolean ssidResolvedFromSavedNetworkId = false;
         WifiInfo activeWifiInfo = null;
+        String ipAddress = null;
         Boolean secured = null;
 
         try {
@@ -1317,6 +1320,17 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                     ? null : connectivity.getNetworkCapabilities(active);
             if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
                 connected = true;
+                LinkProperties linkProperties = connectivity.getLinkProperties(active);
+                if (linkProperties != null) {
+                    for (LinkAddress linkAddress : linkProperties.getLinkAddresses()) {
+                        InetAddress address = linkAddress.getAddress();
+                        if (address instanceof java.net.Inet4Address
+                                && !address.isLoopbackAddress() && !address.isLinkLocalAddress()) {
+                            ipAddress = address.getHostAddress();
+                            break;
+                        }
+                    }
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                         && caps.getTransportInfo() instanceof WifiInfo) {
                     activeWifiInfo = (WifiInfo) caps.getTransportInfo();
@@ -1357,6 +1371,16 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 permissionError = true;
             } catch (Exception e) {
                 Log.w(TAG, "Could not read legacy Wi-Fi connection info", e);
+            }
+        }
+
+        // Some firmware exposes the active IPv4 address through WifiInfo even when
+        // ConnectivityManager does not return LinkProperties for the Wi-Fi network.
+        if ((ipAddress == null || ipAddress.isEmpty()) && activeWifiInfo != null) {
+            int legacyIp = activeWifiInfo.getIpAddress();
+            if (legacyIp != 0) {
+                ipAddress = (legacyIp & 0xff) + "." + ((legacyIp >> 8) & 0xff) + "."
+                        + ((legacyIp >> 16) & 0xff) + "." + ((legacyIp >> 24) & 0xff);
             }
         }
 
@@ -1420,6 +1444,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         response.addProperty("enabled", enabled);
         response.addProperty("connected", connected);
         if (ssid != null && !ssid.isEmpty()) response.addProperty("ssid", ssid);
+        if (ipAddress != null && !ipAddress.isEmpty()) response.addProperty("ipAddress", ipAddress);
         String message = ssid != null && !ssid.isEmpty() ? "Connected to " + ssid
                 : connected ? "Wi-Fi connected; SSID is hidden by Android or firmware."
                 : !enabled ? "Wi-Fi is disabled."
