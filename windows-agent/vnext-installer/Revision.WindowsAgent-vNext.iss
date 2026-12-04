@@ -21,8 +21,9 @@ RestartApplications=no
 SetupLogging=yes
 
 [Files]
-Source: "..\publish\Revision.WindowsAgent.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "Install-VNext.ps1"; DestDir: "{tmp}"; Flags: deleteafterinstall
+; Stage the payload in TEMP. The live EXE is replaced only after the service is stopped.
+Source: "..\publish\Revision.WindowsAgent.exe"; DestDir: "{tmp}"; Flags: ignoreversion
+Source: "Install-VNext.ps1"; DestDir: "{tmp}"; Flags: ignoreversion
 
 [Code]
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -30,12 +31,14 @@ var
   ResultCode: Integer;
   Params: String;
   ScriptPath: String;
+  PayloadPath: String;
 begin
   if CurStep = ssPostInstall then
   begin
     ScriptPath := ExpandConstant('{tmp}\Install-VNext.ps1');
+    PayloadPath := ExpandConstant('{tmp}\Revision.WindowsAgent.exe');
     Params := '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
-      ScriptPath + '" -PayloadPath "' + ExpandConstant('{app}\Revision.WindowsAgent.exe') + '"';
+      ScriptPath + '" -PayloadPath "' + PayloadPath + '"';
     if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
       Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
       RaiseException('Не удалось запустить установку службы RE:Vision Windows Agent.');
