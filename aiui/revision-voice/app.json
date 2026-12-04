@@ -30,7 +30,7 @@
       "family": "1x1",
       "placement": "persistent",
       "displayName": "Подключённая Wi-Fi сеть",
-      "description": "Показывает IPv4-адрес текущей подключённой сети Wi-Fi."
+      "description": "Показывает IPv4 очков, IPv4-шлюз активной Wi-Fi-сети и ICMP-задержку до него."
     },
     {
       "path": "widgets/ping-history/index",
