@@ -6,6 +6,12 @@ on:
       - 'windows-agent/**'
       - 'ssh-agent/run-ssh-command.ps1'
       - '.github/workflows/windows-agent.yml'
+  pull_request:
+    branches:
+      - revision-windows-agent-vnext-ci-base-2026-12-04
+    paths:
+      - 'windows-agent/**'
+      - '.github/workflows/windows-agent.yml'
   workflow_dispatch:
 jobs:
   build:
