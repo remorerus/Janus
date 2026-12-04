@@ -1728,10 +1728,41 @@ sealed class SshCommandCatalog
     }
     public static void Save(string path, List<SshCommandEntry> commands)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(commands, new JsonSerializerOptions { WriteIndented = true }));
-        File.Move(temp, path, true);
+        var directory = Path.GetDirectoryName(path);
+        if (string.IsNullOrWhiteSpace(directory))
+            throw new InvalidOperationException("Не удалось определить каталог SSH-команд.");
+        Directory.CreateDirectory(directory);
+
+        var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var json = JsonSerializer.Serialize(commands, new JsonSerializerOptions { WriteIndented = true });
+        var bytes = new UTF8Encoding(false).GetBytes(json);
+        try
+        {
+            using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write,
+                       FileShare.None, 4096, FileOptions.WriteThrough))
+            {
+                stream.Write(bytes, 0, bytes.Length);
+                stream.Flush(true);
+            }
+
+            if (File.Exists(path))
+            {
+                var backupPath = path + ".backup-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff") +
+                    "-" + Guid.NewGuid().ToString("N")[..8];
+                File.Replace(temporaryPath, path, backupPath);
+            }
+            else
+            {
+                File.Move(temporaryPath, path);
+            }
+        }
+        finally
+        {
+            if (File.Exists(temporaryPath))
+            {
+                try { File.Delete(temporaryPath); } catch { }
+            }
+        }
     }
 }
 
