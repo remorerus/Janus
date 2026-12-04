@@ -60,7 +60,8 @@ $names = @(
     'REVISION_AGENT_DISCOVERY_PORT',
     'REVISION_AGENT_DATA_DIR',
     'REVISION_SSH_DATA_DIR',
-    'REVISION_AGENT_SERVICE_NAME'
+    'REVISION_AGENT_SERVICE_NAME',
+    'REVISION_AGENT_LOOPBACK_ONLY'
 )
 $oldValues = @{}
 foreach ($name in $names) { $oldValues[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
@@ -71,6 +72,7 @@ try {
     $env:REVISION_AGENT_DATA_DIR = $testData
     $env:REVISION_SSH_DATA_DIR = $testSshData
     $env:REVISION_AGENT_SERVICE_NAME = 'REVisionWindowsAgentVNextTest'
+    $env:REVISION_AGENT_LOOPBACK_ONLY = 'true'
     $process = Start-Process -FilePath $exe -WorkingDirectory $PSScriptRoot -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr
 }
 finally {
