@@ -8,25 +8,7 @@
 
 <script setup>
 const BRIDGE_URL = 'http://127.0.0.1:38761/dashboard/status';
-const TOKEN_KEY = 'revision_bridge_token';
 const REFRESH_MS = 30000;
-
-function readToken() {
-  let token = '';
-  try {
-    if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') {
-      token = String(wx.getStorageSync(TOKEN_KEY) || '').trim();
-    }
-  } catch (ignored) {}
-  if (!/^\d{4}$/.test(token)) {
-    try {
-      if (typeof localStorage !== 'undefined') {
-        token = String(localStorage.getItem(TOKEN_KEY) || '').trim();
-      }
-    } catch (ignored) {}
-  }
-  return /^\d{4}$/.test(token) ? token : '';
-}
 
 function formatWifi(wifi) {
   if (!wifi || wifi.enabled !== true) return 'Wi-Fi: ВЫКЛ';
@@ -97,19 +79,6 @@ export default {
 
   refreshStatus() {
     if (this.refreshing === true) return;
-    const token = readToken();
-    if (!token) {
-      this.setData({
-        wifi: 'RE:Vision · нет ключа связи',
-        devices: [],
-        emptyText: 'Открой агент Ревижн и проверь ключ Voice Bridge',
-        moreText: '',
-        updated: '',
-        state: 'offline',
-        error: ''
-      });
-      return;
-    }
     if (typeof wx === 'undefined' || typeof wx.request !== 'function') {
       this.setData({
         devices: [],
@@ -127,8 +96,7 @@ export default {
       method: 'GET',
       dataType: 'json',
       timeout: 30000,
-      header: { 'x-revision-token': token },
-      success: (res) => {
+            success: (res) => {
         this.refreshing = false;
         const body = res && res.data;
         if (!(res && Number(res.statusCode) >= 200 && Number(res.statusCode) < 300
@@ -241,12 +209,12 @@ export default {
   margin-bottom: 2px;
 }
 .title {
-  font-size: 10px;
+  font-size: 30px;
   font-weight: 700;
 }
 .indicator {
-  width: 5px;
-  height: 5px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
 }
 .online { background-color: #40ff5e; }
@@ -268,22 +236,22 @@ export default {
   align-items: center;
 }
 .device-name {
-  font-size: 8px;
+  font-size: 24px;
   font-weight: 700;
 }
 .device-state {
-  font-size: 7px;
+  font-size: 21px;
   opacity: 0.8;
 }
 .device-details, .empty, .more {
-  font-size: 7px;
+  font-size: 21px;
   line-height: 1.2;
 }
 .more, .empty {
   opacity: 0.75;
 }
 .updated {
-  font-size: 7px;
+  font-size: 21px;
   opacity: 0.65;
   margin-top: 2px;
 }
