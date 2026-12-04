@@ -48,7 +48,7 @@ jobs:
         run: |
           $exe = Join-Path $env:GITHUB_WORKSPACE 'windows-agent/publish/Revision.WindowsAgent.exe'
           & (Join-Path $env:GITHUB_WORKSPACE 'windows-agent/vnext-test/Smoke-Test.ps1') -ExePath $exe
-          if ($LASTEXITCODE -ne 0) { throw "Smoke test failed: $LASTEXITCODE" }
+          if (-not $?) { throw "Smoke test failed." }
 
       - name: Build Windows installer
         shell: pwsh
