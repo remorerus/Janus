@@ -15,11 +15,37 @@ function Convert-DevelopResult {
         return ($trimmed | ConvertFrom-Json)
     }
 
-    $match = [regex]::Match($raw, '(?s)result_data\s*=\s*(\{.*\})')
-    if (-not $match.Success) {
-        throw "Не удалось извлечь result_data из ответа Android:" + [Environment]::NewLine + $raw
+    $matches = [regex]::Matches($raw, 'result_data\s*=')
+    if ($matches.Count -ne 1) {
+        throw "Ожидалось ровно одно поле result_data в ответе Android:" + [Environment]::NewLine + $raw
     }
-    return ($match.Groups[1].Value | ConvertFrom-Json)
+
+    $start = $matches[0].Index + $matches[0].Length
+    $tail = $raw.Substring($start).TrimStart()
+    if (-not $tail.StartsWith("{")) {
+        throw "result_data не содержит JSON-объект:" + [Environment]::NewLine + $raw
+    }
+
+    $depth = 0
+    $quoted = $false
+    $escaped = $false
+    for ($i = 0; $i -lt $tail.Length; $i++) {
+        $character = $tail[$i]
+        if ($quoted) {
+            if ($escaped) { $escaped = $false }
+            elseif ($character -eq '\') { $escaped = $true }
+            elseif ($character -eq '"') { $quoted = $false }
+        }
+        elseif ($character -eq '"') { $quoted = $true }
+        elseif ($character -eq '{') { $depth++ }
+        elseif ($character -eq '}') {
+            $depth--
+            if ($depth -eq 0) {
+                return ($tail.Substring(0, $i + 1) | ConvertFrom-Json)
+            }
+        }
+    }
+    throw "Неполный JSON в result_data:" + [Environment]::NewLine + $raw
 }
 
 function Invoke-Adb {
@@ -65,6 +91,9 @@ function Get-WidgetConfig {
 
 Write-Host "Читаю текущую раскладку Rokid..."
 $snapshot = Invoke-DevelopCall "widget-snapshot" ""
+if ($snapshot.ok -ne $true -or $snapshot.ready -ne $true -or $snapshot.environment -ne "dev") {
+    throw "Widget Runtime должен быть ready в Developer Mode. Ничего не изменено."
+}
 $config = Get-WidgetConfig $snapshot
 
 if ([int]$config.totalColumnCount -ne 2 -or [int]$config.totalGridCount -lt 4) {
@@ -111,6 +140,9 @@ $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 try {
     Write-Host "Подготавливаю приёмник AIX..."
     $prepare = Invoke-DevelopCall "prepare" ""
+    if ($prepare.ready -ne $true) {
+        throw "prepare не подтвердил ready=true."
+    }
     $inbox = [string]$prepare.inboxPath
     if ([string]::IsNullOrWhiteSpace($inbox)) {
         $inbox = "/sdcard/aiui/package/.staging/adb"
@@ -127,6 +159,9 @@ try {
 
     Write-Host "Проверяю итоговую раскладку..."
     $verifiedSnapshot = Invoke-DevelopCall "widget-snapshot" ""
+    if ($verifiedSnapshot.ok -ne $true -or $verifiedSnapshot.ready -ne $true -or $verifiedSnapshot.environment -ne "dev") {
+        throw "Повторное чтение раскладки не подтвердило готовый Widget Runtime в Developer Mode."
+    }
     $verified = Get-WidgetConfig $verifiedSnapshot
 
     $permanent = @($verified.permanentModules)
