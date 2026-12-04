@@ -72,11 +72,20 @@ try {
         throw 'First PUT response did not match the expected new catalog.'
     }
 
-    $loaded = @(Invoke-RestMethod -Uri "http://127.0.0.1:$port/v1/manager/commands" -Method Get)
-    if ($loaded.Count -ne 3) { throw "Expected 3 commands after first save; got $($loaded.Count)." }
-    if ($loaded[1].id -ne 'vnext-smoke-global-media-id') {
-        throw 'Command ID was not preserved during save.'
+    $loadedResponse = Invoke-WebRequest -Uri "http://127.0.0.1:$port/v1/manager/commands" -Method Get
+    $loadedDocument = [System.Text.Json.JsonDocument]::Parse($loadedResponse.Content)
+    try {
+        if ($loadedDocument.RootElement.ValueKind -ne [System.Text.Json.JsonValueKind]::Array) {
+            throw 'GET did not return a JSON array.'
+        }
+        if ($loadedDocument.RootElement.GetArrayLength() -ne 3) {
+            throw "Expected 3 commands after first save; got $($loadedDocument.RootElement.GetArrayLength())."
+        }
+        if ($loadedDocument.RootElement[1].GetProperty('id').GetString() -ne 'vnext-smoke-global-media-id') {
+            throw 'Command ID was not preserved during save.'
+        }
     }
+    finally { $loadedDocument.Dispose() }
 
     $reduced = @($commands[0], $commands[1])
     $body2 = @{ commands = $reduced } | ConvertTo-Json -Depth 8 -Compress
@@ -88,10 +97,15 @@ try {
     $backup = Get-ChildItem -LiteralPath $data -Filter 'commands.json.backup-*' -File |
         Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
     if (-not $backup) { throw 'No previous catalog backup was created.' }
-    $backupEntries = @(Get-Content -LiteralPath $backup.FullName -Raw | ConvertFrom-Json)
-    if ($backupEntries.Count -ne 3) {
-        throw "Backup should contain the previous 3 commands; got $($backupEntries.Count)."
+    $backupJson = Get-Content -LiteralPath $backup.FullName -Raw
+    $backupDocument = [System.Text.Json.JsonDocument]::Parse($backupJson)
+    try {
+        if ($backupDocument.RootElement.ValueKind -ne [System.Text.Json.JsonValueKind]::Array -or
+            $backupDocument.RootElement.GetArrayLength() -ne 3) {
+            throw 'Backup should contain the previous 3 commands.'
+        }
     }
+    finally { $backupDocument.Dispose() }
 
     $invalid = @{ commands = @(@{
         name = 'Invalid'
@@ -112,8 +126,15 @@ try {
     }
     if (-not $rejected) { throw 'Invalid catalog was not rejected with HTTP 400.' }
 
-    $afterInvalid = @(Invoke-RestMethod -Uri "http://127.0.0.1:$port/v1/manager/commands" -Method Get)
-    if ($afterInvalid.Count -ne 2) { throw 'Rejected PUT changed the saved catalog.' }
+    $afterInvalidResponse = Invoke-WebRequest -Uri "http://127.0.0.1:$port/v1/manager/commands" -Method Get
+    $afterInvalidDocument = [System.Text.Json.JsonDocument]::Parse($afterInvalidResponse.Content)
+    try {
+        if ($afterInvalidDocument.RootElement.ValueKind -ne [System.Text.Json.JsonValueKind]::Array -or
+            $afterInvalidDocument.RootElement.GetArrayLength() -ne 2) {
+            throw 'Rejected PUT changed the saved catalog.'
+        }
+    }
+    finally { $afterInvalidDocument.Dispose() }
 
     if (Test-Path (Join-Path $sshData 'commands.json')) {
         throw 'Smoke test unexpectedly wrote to the isolated SSH catalog.'
