@@ -209,7 +209,7 @@ export default {
   margin-bottom: 2px;
 }
 .title {
-  font-size: 30px;
+  font-size: 25px;
   font-weight: 700;
 }
 .indicator {
@@ -236,22 +236,22 @@ export default {
   align-items: center;
 }
 .device-name {
-  font-size: 24px;
+  font-size: 20px;
   font-weight: 700;
 }
 .device-state {
-  font-size: 21px;
+  font-size: 16px;
   opacity: 0.8;
 }
 .device-details, .empty, .more {
-  font-size: 21px;
+  font-size: 16px;
   line-height: 1.2;
 }
 .more, .empty {
   opacity: 0.75;
 }
 .updated {
-  font-size: 21px;
+  font-size: 16px;
   opacity: 0.65;
   margin-top: 2px;
 }
