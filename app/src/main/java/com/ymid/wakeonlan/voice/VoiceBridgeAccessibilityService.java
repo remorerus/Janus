@@ -654,9 +654,9 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         String target = request[1];
         String path = target.split("\\?", 2)[0];
         Log.i(TAG, "HTTP " + method + " " + path);
-        // Read-only dashboard endpoints are PIN-free for Rokid widgets.
-        if ("OPTIONS".equals(method)
-                && ("/dashboard/status".equals(path) || "/wifi/status".equals(path))) {
+        // CORS preflight is not an application action and does not bypass
+        // authentication on the actual request.
+        if ("OPTIONS".equals(method)) {
             writeResponse(socket.getOutputStream(), 200, new JsonObject());
             return;
         }
