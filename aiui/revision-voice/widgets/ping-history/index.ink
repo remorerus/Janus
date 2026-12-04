@@ -16,7 +16,7 @@ function formatDevices(devices) {
     return { rows: [], emptyText: 'Устройства не добавлены' };
   }
 
-  const rows = devices.slice(0, 3).map((device, index) => {
+  const rows = devices.slice(0, 2).map((device, index) => {
     const rawName = String(device && device.name || 'Устройство').trim();
     const name = rawName.length > 15 ? rawName.slice(0, 14) + '…' : rawName;
     const samples = Array.isArray(device && device.samplesMs)
@@ -167,7 +167,7 @@ export default {
   margin-bottom: 3px;
 }
 .title {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
 }
 .indicator {
@@ -181,7 +181,7 @@ export default {
 .devices {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 .device-row {
   display: flex;
@@ -194,22 +194,22 @@ export default {
   align-items: center;
 }
 .device-name {
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 700;
 }
 .device-latest {
-  font-size: 14px;
+  font-size: 12px;
   opacity: 0.9;
 }
 .graph {
-  font-size: 14px;
+  font-size: 12px;
   line-height: 1.0;
   letter-spacing: 0px;
   font-family: monospace;
   white-space: nowrap;
 }
 .empty, .updated {
-  font-size: 13px;
+  font-size: 11px;
   opacity: 0.7;
 }
 .updated {
