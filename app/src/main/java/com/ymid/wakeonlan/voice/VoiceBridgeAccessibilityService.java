@@ -65,7 +65,7 @@ import java.util.concurrent.TimeUnit;
 /** Loopback-only bridge used by the Rokid AIUI voice agent. */
 public final class VoiceBridgeAccessibilityService extends AccessibilityService {
     private static final String TAG = "RevisionVoiceBridge";
-    private static final int PORT = 38761;
+    private static final int PORT = "diagnostic".equals(BuildConfig.BUILD_TYPE) ? 38763 : 38761;
     private static final String BRIDGE_PREFS = "revision_voice_bridge";
     private static final String TOKEN_KEY = "access_token";
     private static final int MAX_AUTH_FAILURES = 5;
@@ -652,6 +652,12 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         String target = request[1];
         String path = target.split("\\?", 2)[0];
         Log.i(TAG, "HTTP " + method + " " + path);
+        // Read-only dashboard endpoints are PIN-free for Rokid widgets.
+        if ("OPTIONS".equals(method)
+                && ("/dashboard/status".equals(path) || "/wifi/status".equals(path))) {
+            writeResponse(socket.getOutputStream(), 200, new JsonObject());
+            return;
+        }
         boolean protectedEndpoint =
                 ("GET".equals(method) && ("/devices".equals(path) || "/status".equals(path) || "/commands/registry".equals(path))) ||
                 ("PUT".equals(method) && "/commands/registry".equals(path)) ||
@@ -2232,6 +2238,11 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 status == 413 ? "Payload Too Large" : "Bad Request";
         String headers = "HTTP/1.1 " + status + " " + reason + "\r\n" +
                 "Content-Type: application/json; charset=utf-8\r\n" +
+                "Access-Control-Allow-Origin: *\r\n" +
+                "Access-Control-Allow-Methods: GET, OPTIONS\r\n" +
+                "Access-Control-Allow-Headers: Accept, Content-Type, X-Revision-Token\r\n" +
+                "Access-Control-Max-Age: 600\r\n" +
+                "Vary: Origin\r\n" +
                 "Content-Length: " + bytes.length + "\r\n" +
                 "Connection: close\r\n\r\n";
         output.write(headers.getBytes(StandardCharsets.US_ASCII));
