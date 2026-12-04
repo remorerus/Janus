@@ -54,7 +54,7 @@ export default {
     if (this.data.busy) return;
     this.setData({ busy: true, statusText: 'Проверяю каналы RE:Vision…' });
     let lastError = null;
-    for (const port of [38761, 38762]) {
+    for (const port of [38763, 38762]) {
       try {
         const health = await bridgeRequest(port, '/health', 'GET', '');
         const opened = await bridgeRequest(port, '/accessibility/settings', 'POST', '');
