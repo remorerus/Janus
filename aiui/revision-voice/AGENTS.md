@@ -58,7 +58,7 @@ Windows Agent на STUDIO PC подключается через Android Voice B
 - Не выдумывай имя STUDIO PC и не запускай произвольные команды.
 
 ### Контракт Android-моста
-Адрес: `http://127.0.0.1:38761`.
+Адрес: `http://127.0.0.1:38763`.
 - `GET /health`
 - `POST /wifi/toggle` с `{ "enabled": true | false }` — внутренний вызов для изменения состояния Wi-Fi.
 - `GET /wifi/status`
@@ -77,10 +77,10 @@ Windows Agent на STUDIO PC подключается через Android Voice B
 Короткие русские формулировки, крупный читаемый текст, высокий контраст, монохромное оформление Rokid.
 
 ## Capabilities
-- `network.http`: запросы к локальному Android Voice Bridge по адресу `http://127.0.0.1:38761`.
+- `network.http`: запросы к локальному Android Voice Bridge по адресу `http://127.0.0.1:38763`.
 - Голосовой ввод через штатный голосовой канал Rokid AIUI; агент не запускает самостоятельное распознавание микрофона.
 
 ## Configuration
-- **Android bridge**: `http://127.0.0.1:38761`
+- **Android bridge**: `http://127.0.0.1:38763`
 - **Agent language**: `ru`
 - **Android companion app**: RE:Vision
