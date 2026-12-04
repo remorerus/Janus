@@ -7,22 +7,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$diagnosticLog = Join-Path $env:TEMP 'REVision-WindowsAgent-vNext-install.log'
-try { Start-Transcript -Path $diagnosticLog -Force | Out-Null }
-catch { Write-Host "Cannot create diagnostic log: $($_.Exception.Message)"; exit 1 }
-trap {
-    $failure = $_
-    Write-Host '=== INSTALLER FAILURE ===' -ForegroundColor Red
-    Write-Host ("Message: " + $failure.Exception.Message) -ForegroundColor Red
-    Write-Host ("Category: " + $failure.CategoryInfo.ToString())
-    Write-Host ("Script: " + $failure.InvocationInfo.ScriptName)
-    Write-Host ("Line: " + $failure.InvocationInfo.ScriptLineNumber)
-    Write-Host ("Command: " + $failure.InvocationInfo.Line)
-    Write-Host ("Stack: " + $failure.ScriptStackTrace)
-    Write-Host ("Diagnostic log: " + $diagnosticLog)
-    try { Stop-Transcript | Out-Null } catch {}
-    exit 1
-}
+$diagnosticLog = Join-Path (Join-Path $env:ProgramData 'RevisionWindowsAgent\updates') 'Install-VNext-diagnostic.log'
 $serviceName = 'REVisionWindowsAgent'
 $displayName = 'RE:Vision Windows Agent'
 $installDir = Join-Path $env:ProgramFiles 'REVision Windows Agent'
