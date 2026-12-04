@@ -7,6 +7,22 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$diagnosticLog = Join-Path $env:TEMP 'REVision-WindowsAgent-vNext-install.log'
+try { Start-Transcript -Path $diagnosticLog -Force | Out-Null }
+catch { Write-Host "Cannot create diagnostic log: $($_.Exception.Message)"; exit 1 }
+trap {
+    $failure = $_
+    Write-Host '=== INSTALLER FAILURE ===' -ForegroundColor Red
+    Write-Host ("Message: " + $failure.Exception.Message) -ForegroundColor Red
+    Write-Host ("Category: " + $failure.CategoryInfo.ToString())
+    Write-Host ("Script: " + $failure.InvocationInfo.ScriptName)
+    Write-Host ("Line: " + $failure.InvocationInfo.ScriptLineNumber)
+    Write-Host ("Command: " + $failure.InvocationInfo.Line)
+    Write-Host ("Stack: " + $failure.ScriptStackTrace)
+    Write-Host ("Diagnostic log: " + $diagnosticLog)
+    try { Stop-Transcript | Out-Null } catch {}
+    exit 1
+}
 $serviceName = 'REVisionWindowsAgent'
 $displayName = 'RE:Vision Windows Agent'
 $installDir = Join-Path $env:ProgramFiles 'REVision Windows Agent'
@@ -16,6 +32,10 @@ $rollbackDir = Join-Path $dataDir 'updates'
 $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $backupExe = Join-Path $rollbackDir "Revision.WindowsAgent.exe.before-vnext-$timestamp"
 $stageExe = Join-Path $installDir "Revision.WindowsAgent.exe.new"
+Write-Host "Diagnostic log: $diagnosticLog"
+Write-Host "Payload: $PayloadPath"
+Write-Host "Expected installed EXE: $installedExe"
+Write-Host "Expected rollback directory: $rollbackDir"
 
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = New-Object Security.Principal.WindowsPrincipal($identity)
@@ -28,8 +48,11 @@ if (-not (Test-Path -LiteralPath $PayloadPath -PathType Leaf)) {
 
 $existingService = Get-CimInstance Win32_Service -Filter "Name='$serviceName'" -ErrorAction SilentlyContinue
 if ($existingService) {
+    Write-Host "Existing service PathName: [$($existingService.PathName)]"
     $servicePath = [Environment]::ExpandEnvironmentVariables($existingService.PathName).Trim()
     $normalizedServicePath = $servicePath.Trim('"')
+    Write-Host "Normalized service path: [$normalizedServicePath]"
+    Write-Host "Expected service path: [$([IO.Path]::GetFullPath($installedExe))]"
     if ($normalizedServicePath -ine [IO.Path]::GetFullPath($installedExe)) {
         throw "Служба $serviceName указывает на другой EXE: $servicePath. Установка отменена, чтобы не подменить неизвестную службу."
     }
@@ -39,6 +62,7 @@ if ($existingService) {
 }
 
 New-Item -ItemType Directory -Path $installDir, $rollbackDir -Force | Out-Null
+Write-Host "Rollback directory ready: $(Test-Path -LiteralPath $rollbackDir)"
 $payloadHash = (Get-FileHash -LiteralPath $PayloadPath -Algorithm SHA256).Hash
 $serviceWasRunning = $false
 $serviceCreated = $false
@@ -67,6 +91,7 @@ try {
     if (Test-Path -LiteralPath $installedExe) {
         Copy-Item -LiteralPath $installedExe -Destination $backupExe -ErrorAction Stop
         $oldExeBackedUp = $true
+        Write-Host "Previous EXE backed up: $backupExe"
     }
 
     if (Test-Path -LiteralPath $stageExe) { Remove-Item -LiteralPath $stageExe -Force }
