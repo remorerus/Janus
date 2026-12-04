@@ -30,9 +30,15 @@ var sshCommandsPath = Path.Combine(sshDataDir, "commands.json");
 var config = AgentConfig.LoadOrCreate(configPath);
 var serviceName = Environment.GetEnvironmentVariable("REVISION_AGENT_SERVICE_NAME");
 if (string.IsNullOrWhiteSpace(serviceName)) serviceName = "REVisionWindowsAgent";
+var loopbackOnly = bool.TryParse(Environment.GetEnvironmentVariable("REVISION_AGENT_LOOPBACK_ONLY"), out var configuredLoopbackOnly)
+    && configuredLoopbackOnly;
 var builder = WebApplication.CreateBuilder(args);
 builder.Host.UseWindowsService(options => options.ServiceName = serviceName);
-builder.WebHost.ConfigureKestrel(options => options.ListenAnyIP(port));
+builder.WebHost.ConfigureKestrel(options =>
+{
+    if (loopbackOnly) options.ListenLocalhost(port);
+    else options.ListenAnyIP(port);
+});
 builder.Services.Configure<JsonOptions>(options => options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
 var app = builder.Build();
 var usedNonces = new ConcurrentDictionary<string, DateTimeOffset>();
@@ -799,7 +805,7 @@ if (discoveryPort > 0)
     });
 }
 
-app.Run($"http://0.0.0.0:{port}");
+app.Run();
 
 
 static bool StopCatalogProcess(string target, uint sessionId)
