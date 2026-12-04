@@ -2,7 +2,7 @@ name: Build RE:Vision AIUI Agent
 # Agent bridge diagnostics rebuild
 # AIX artifact packaging retry
 # Wi-Fi location diagnostics rebuild
-# Home Wi-Fi badge and RE:Vision display-name rebuild
+# Home Wi-Fi badge, Ping History, and Wi-Fi gateway ping rebuild
 
 on:
   push:
