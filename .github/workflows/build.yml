@@ -30,6 +30,7 @@ on:
       - revision-pr16-home-only-wifi-overlay-2026-12-04
       - revision-pr18-widget-data-test-2026-12-04
       - revision-two-persistent-widgets-ip-2026-12-04
+      - revision-wifi-gateway-ping-2026-12-04
     paths:
       - "app/**"
       - "command-manager/**"
