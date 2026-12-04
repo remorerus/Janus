@@ -18,8 +18,8 @@ import com.ymid.wakeonlan.persistence.models.DeviceStatus;
 
 /**
  * Shared in-memory status cache for the device list and the local AIUI bridge.
- * Latency and wake history remain UI-owned; SSH and Windows Agent probe snapshots
- * are synchronized because both the UI card probes and the bridge may refresh them.
+ * Ping history is shared by the Android cards and the persistent Rokid widget.
+ * SSH and Windows Agent probe snapshots are synchronized because both the UI and bridge refresh them.
  */
 public final class DeviceStatusBoard {
 
@@ -29,6 +29,9 @@ public final class DeviceStatusBoard {
     private static final DeviceStatusBoard INSTANCE = new DeviceStatusBoard();
 
     private final Map<Integer, Deque<Long>> latencyHistory = new HashMap<>();
+    // A single ping snapshot can be delivered to both LIST and WIDGET listeners.
+    // Keep it once in the shared 24-sample history.
+    private final Map<Integer, Long> lastLatencySnapshotAtMs = new HashMap<>();
     private final Map<Integer, DeviceStatus> lastStatus = new HashMap<>();
     private final Map<Integer, Integer> sshStatus = new HashMap<>();
     private final Map<Integer, Integer> agentStatus = new HashMap<>();
@@ -59,10 +62,15 @@ public final class DeviceStatusBoard {
             wakeSentAt.remove(deviceId);
             Long latency = snapshot.getLatencyMs();
             if (latency != null) {
-                Deque<Long> history = latencyHistory.computeIfAbsent(deviceId, id -> new ArrayDeque<>());
-                history.addLast(latency);
-                while (history.size() > HISTORY_SIZE) {
-                    history.removeFirst();
+                long measuredAt = snapshot.getMeasuredAtMs();
+                Long previousSampleAt = lastLatencySnapshotAtMs.get(deviceId);
+                if (previousSampleAt == null || previousSampleAt.longValue() != measuredAt) {
+                    Deque<Long> history = latencyHistory.computeIfAbsent(deviceId, id -> new ArrayDeque<>());
+                    history.addLast(latency);
+                    while (history.size() > HISTORY_SIZE) {
+                        history.removeFirst();
+                    }
+                    lastLatencySnapshotAtMs.put(deviceId, measuredAt);
                 }
             }
             String address = snapshot.getActiveAddress();
@@ -81,6 +89,7 @@ public final class DeviceStatusBoard {
             }
         } else if (status == DeviceStatus.OFFLINE) {
             latencyHistory.remove(deviceId);
+            lastLatencySnapshotAtMs.remove(deviceId);
             // Keep the last confirmed address while the PC is asleep or temporarily offline.
             // It is rendered as the last-known address until a newer successful probe arrives.
         }
@@ -152,8 +161,8 @@ public final class DeviceStatusBoard {
         return lastStatus.get(deviceId) != DeviceStatus.ONLINE;
     }
 
-    @MainThread
-    public List<Long> getLatencyHistory(int deviceId) {
+    /** Thread-safe snapshot for the loopback bridge and the Android device cards. */
+    public synchronized List<Long> getLatencyHistory(int deviceId) {
         Deque<Long> history = latencyHistory.get(deviceId);
         return history == null ? new ArrayList<>() : new ArrayList<>(history);
     }
