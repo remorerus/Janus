@@ -7,7 +7,7 @@
 </script>
 
 <script setup>
-const STATUS_URL = 'http://127.0.0.1:38761/wifi/status';
+const STATUS_URL = 'http://127.0.0.1:38763/wifi/status';
 const REFRESH_MS = 30000;
 
 export default {
