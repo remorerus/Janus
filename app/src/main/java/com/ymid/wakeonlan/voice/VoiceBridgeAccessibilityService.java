@@ -32,6 +32,8 @@ import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.content.SharedPreferences;
 import androidx.preference.PreferenceManager;
+import androidx.lifecycle.LiveData;
+import androidx.lifecycle.Observer;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -44,6 +46,7 @@ import com.google.gson.JsonParser;
 import com.google.gson.JsonElement;
 import com.ymid.wakeonlan.monitoring.HostReachability;
 import com.ymid.wakeonlan.persistence.models.Device;
+import com.ymid.wakeonlan.persistence.models.DeviceStatus;
 import com.ymid.wakeonlan.persistence.repository.DeviceRepository;
 import com.ymid.wakeonlan.security.AuthenticatedDeviceActionActivity;
 import com.ymid.wakeonlan.security.DeviceActionExecutor;
@@ -63,6 +66,11 @@ import java.security.SecureRandom;
 import java.util.List;
 import java.util.LinkedHashSet;
 import com.ymid.wakeonlan.ui.list.status.DeviceStatusBoard;
+import com.ymid.wakeonlan.ui.list.status.DeviceStatusListener;
+import com.ymid.wakeonlan.ui.list.status.DeviceStatusSnapshot;
+import com.ymid.wakeonlan.ui.list.status.pool.PingStatusTesterPool;
+import com.ymid.wakeonlan.ui.list.status.pool.StatusTestType;
+import com.ymid.wakeonlan.ui.list.status.pool.StatusTesterPool;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -191,11 +199,13 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         VoiceBridgeAccessibilityService service = instance;
         if (service != null) {
             if (enabled) {
+                service.startWidgetPingMonitoring();
                 service.startServer();
                 service.bridgeWatchdogHandler.removeCallbacks(service.bridgeWatchdog);
                 service.bridgeWatchdogHandler.postDelayed(service.bridgeWatchdog, 8_000L);
             } else {
                 service.bridgeWatchdogHandler.removeCallbacks(service.bridgeWatchdog);
+                service.stopWidgetPingMonitoring();
                 service.stopServer();
             }
         }
@@ -259,6 +269,14 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     private volatile int pendingWifiScrollSteps;
     private volatile long lastDiagLogMs;
 
+    // Keep the existing PingStatusTesterPool alive for the persistent Ping History widget.
+    // The widget is another subscriber, not a second polling loop.
+    private final Handler widgetPingHandler = new Handler(Looper.getMainLooper());
+    private LiveData<List<Device>> widgetDevicesLiveData;
+    private Observer<List<Device>> widgetDevicesObserver;
+    private volatile boolean widgetPingMonitoringEnabled;
+    private int widgetPingDeviceCount;
+
     // Persistent, low-cost Wi-Fi status HUD. Accessibility overlay avoids
     // requesting the separate "display over other apps" permission.
     private final Handler wifiOverlayHandler = new Handler(Looper.getMainLooper());
@@ -316,6 +334,76 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         }
     };
 
+    /**
+     * Subscribe the persistent widget to the same one-second ping pool used by device cards.
+     * No extra ping scheduler is created; the pool shares one StatusTestItem per device.
+     */
+    private void startWidgetPingMonitoring() {
+        if (!isBridgeEnabled(this) || widgetDevicesObserver != null) return;
+        widgetPingMonitoringEnabled = true;
+        try {
+            widgetDevicesLiveData = DeviceRepository.getInstance(this).getAllAsObservable();
+            widgetDevicesObserver = this::syncWidgetPingDevices;
+            widgetDevicesLiveData.observeForever(widgetDevicesObserver);
+            Log.i(TAG, "Ping History widget subscriber attached to shared ping pool");
+        } catch (RuntimeException error) {
+            widgetPingMonitoringEnabled = false;
+            widgetDevicesObserver = null;
+            widgetDevicesLiveData = null;
+            Log.e(TAG, "Could not start Ping History widget subscriber", error);
+        }
+    }
+
+    private void syncWidgetPingDevices(List<Device> devices) {
+        if (!widgetPingMonitoringEnabled || !isBridgeEnabled(this)) return;
+        StatusTesterPool pool = PingStatusTesterPool.getInstance(getApplicationContext());
+        // Device edits can change their network profiles. Replace only this subscriber;
+        // other consumers continue using their existing shared status items.
+        pool.stopAllForType(StatusTestType.WIDGET);
+        widgetPingDeviceCount = 0;
+        if (devices == null) return;
+
+        for (Device device : devices) {
+            if (device == null) continue;
+            final int deviceId = device.id;
+            pool.schedule(device, new DeviceStatusListener() {
+                @Override
+                public void onStatusAvailable(DeviceStatus status) {
+                    recordWidgetPingSnapshot(deviceId, new DeviceStatusSnapshot(status, null));
+                }
+
+                @Override
+                public void onStatusSnapshotAvailable(DeviceStatusSnapshot snapshot) {
+                    recordWidgetPingSnapshot(deviceId, snapshot);
+                }
+            }, StatusTestType.WIDGET);
+            widgetPingDeviceCount++;
+        }
+        Log.i(TAG, "Ping History widget monitoring " + widgetPingDeviceCount + " saved device(s)");
+    }
+
+    private void recordWidgetPingSnapshot(int deviceId, DeviceStatusSnapshot snapshot) {
+        if (snapshot == null || !widgetPingMonitoringEnabled) return;
+        widgetPingHandler.post(() -> {
+            if (widgetPingMonitoringEnabled) {
+                DeviceStatusBoard.getInstance().record(deviceId, snapshot);
+            }
+        });
+    }
+
+    private void stopWidgetPingMonitoring() {
+        widgetPingMonitoringEnabled = false;
+        LiveData<List<Device>> source = widgetDevicesLiveData;
+        Observer<List<Device>> observer = widgetDevicesObserver;
+        if (source != null && observer != null) {
+            source.removeObserver(observer);
+        }
+        widgetDevicesLiveData = null;
+        widgetDevicesObserver = null;
+        PingStatusTesterPool.getInstance(getApplicationContext()).stopAllForType(StatusTestType.WIDGET);
+        widgetPingDeviceCount = 0;
+    }
+
     @Override
     public void onServiceConnected() {
         super.onServiceConnected();
@@ -325,6 +413,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         scheduleWifiOverlayVisibility(null);
 
         if (isBridgeEnabled(this)) {
+            startWidgetPingMonitoring();
             startServer();
             bridgeWatchdogHandler.removeCallbacks(bridgeWatchdog);
             bridgeWatchdogHandler.postDelayed(bridgeWatchdog, 8_000L);
@@ -506,6 +595,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     public boolean onUnbind(android.content.Intent intent) {
         bridgeWatchdogHandler.removeCallbacks(bridgeWatchdog);
         stopWifiOverlay();
+        stopWidgetPingMonitoring();
 
         stopServer();
         if (instance == this) instance = null;
@@ -516,6 +606,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     public void onDestroy() {
         bridgeWatchdogHandler.removeCallbacks(bridgeWatchdog);
         stopWifiOverlay();
+        stopWidgetPingMonitoring();
 
         stopServer();
         if (instance == this) instance = null;
@@ -696,6 +787,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             writeResponse(socket.getOutputStream(), 200, writeCommandRegistry(new String(body, StandardCharsets.UTF_8)));
         } else if ("GET".equals(method) && "/dashboard/status".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, dashboardStatus());
+        } else if ("GET".equals(method) && "/ping/history".equals(path)) {
+            writeResponse(socket.getOutputStream(), 200, pingHistoryStatus());
         } else if ("GET".equals(method) && "/devices".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, listDevices());
         } else if ("GET".equals(method) && "/status".equals(path)) {
@@ -914,6 +1007,33 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             row.addProperty("ipCurrent", ipCurrent);
             row.addProperty("ssh", sshState);
             row.addProperty("agent", agentState);
+            rows.add(row);
+        }
+        response.add("devices", rows);
+        return response;
+    }
+
+    /** Lightweight read-only snapshot for the Ping History widget; it performs no network probes. */
+    private JsonObject pingHistoryStatus() {
+        JsonObject response = new JsonObject();
+        response.addProperty("ok", true);
+        response.addProperty("checkedAt", System.currentTimeMillis());
+        JsonArray rows = new JsonArray();
+        DeviceStatusBoard board = DeviceStatusBoard.getInstance();
+
+        for (Device device : DeviceRepository.getInstance(this).getAll()) {
+            JsonObject row = new JsonObject();
+            row.addProperty("id", device.id);
+            row.addProperty("name", device.name == null ? "" : device.name);
+            row.addProperty("state", board.getStatus(device.id).name().toLowerCase(java.util.Locale.ROOT));
+
+            List<Long> history = board.getLatencyHistory(device.id);
+            JsonArray samples = new JsonArray();
+            for (Long sample : history) {
+                if (sample != null) samples.add(sample);
+            }
+            row.add("samplesMs", samples);
+            if (!history.isEmpty()) row.addProperty("latestMs", history.get(history.size() - 1));
             rows.add(row);
         }
         response.add("devices", rows);
