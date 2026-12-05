@@ -12,7 +12,7 @@ if (firebaseConfigured) {
 
 android {
     defaultConfig {
-        versionCode 135 // Persistent Rokid glasses home-screen device widget
+        versionCode 136 // Legacy PIN export for standalone Voice Bridge migration
         buildConfigField 'boolean', 'FIREBASE_CONFIGURED', firebaseConfigured.toString()
         buildConfigField 'boolean', 'VOICE_BRIDGE_STANDALONE', 'false'
     }
