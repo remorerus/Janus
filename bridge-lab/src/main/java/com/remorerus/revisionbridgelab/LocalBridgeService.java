@@ -404,7 +404,12 @@ public final class LocalBridgeService extends Service {
         }
         HttpURLConnection connection = null;
         try {
-            connection = (HttpURLConnection) new URL("http://127.0.0.1:38766" + path).openConnection();
+            String upstreamPath = dashboard
+                    ? "/widget-data/dashboard"
+                    : "/widget-data/ping-history";
+            // Voice Bridge owns the imported device data; Bridge Lab only serves
+            // the widget-facing HTTP facade and keeps its existing short cache.
+            connection = (HttpURLConnection) new URL("http://127.0.0.1:38768" + upstreamPath).openConnection();
             connection.setRequestMethod("GET");
             connection.setConnectTimeout(1500);
             connection.setReadTimeout(dashboard ? 6500 : 3000);
