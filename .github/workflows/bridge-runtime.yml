@@ -5,6 +5,10 @@ on:
       - fix/bridge-runtime-isolation-dashboard-2026-12-05
     paths:
       - "bridge-runtime/**"
+      - "voice-bridge/**"
+      - "app/src/main/java/**"
+      - "app/src/main/res/**"
+      - "app/build.gradle"
       - "settings.gradle"
       - ".github/workflows/bridge-runtime.yml"
   workflow_dispatch:
@@ -19,13 +23,15 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Build independent Runtime APK
+      - name: Build independent Runtime and Voice Bridge APKs
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon :bridge-runtime:assembleDebug
+          ./gradlew --no-daemon :bridge-runtime:assembleDebug :voice-bridge:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: RE-Vision-Bridge-Runtime-APK
-          path: bridge-runtime/build/outputs/apk/debug/*.apk
+          name: RE-Vision-Bridge-Runtime-and-Voice-Bridge-APKs
+          path: |
+            bridge-runtime/build/outputs/apk/debug/*.apk
+            voice-bridge/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
