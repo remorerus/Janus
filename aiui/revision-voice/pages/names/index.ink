@@ -6,7 +6,7 @@
 </script>
 
 <script setup>
-const BRIDGE = 'http://127.0.0.1:38763';
+const BRIDGE = 'http://127.0.0.1:38766';
 const TOKEN_KEY = 'revision_bridge_token';
 const COMMANDS_KEY = 'revision_wifi_command_names';
 
