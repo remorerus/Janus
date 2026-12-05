@@ -23,15 +23,16 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Build independent Runtime and Voice Bridge APKs
+      - name: Build Bridge Runtime, Voice Bridge, and Widget Gateway APKs
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon :bridge-runtime:assembleDebug :voice-bridge:assembleDebug
+          ./gradlew --no-daemon :bridge-runtime:assembleDebug :voice-bridge:assembleDebug :bridge-lab:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: RE-Vision-Bridge-Runtime-and-Voice-Bridge-APKs
+          name: RE-Vision-Widget-Data-Fix-APKs
           path: |
             bridge-runtime/build/outputs/apk/debug/*.apk
             voice-bridge/build/outputs/apk/debug/*.apk
+            bridge-lab/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
