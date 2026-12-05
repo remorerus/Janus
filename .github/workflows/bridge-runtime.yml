@@ -1,0 +1,31 @@
+name: Bridge Runtime Wi-Fi HUD
+on:
+  push:
+    branches:
+      - fix/bridge-runtime-isolation-dashboard-2026-12-05
+    paths:
+      - "bridge-runtime/**"
+      - "settings.gradle"
+      - ".github/workflows/bridge-runtime.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Build independent Runtime APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon :bridge-runtime:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RE-Vision-Bridge-Runtime-APK
+          path: bridge-runtime/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
