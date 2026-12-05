@@ -114,7 +114,7 @@
 
         <service
             android:name=".voice.VoiceBridgeAccessibilityService"
-            android:label="@string/voice_bridge_service_name"
+            android:label="RE:Vision — Voice Bridge (Legacy)"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
             android:exported="true">
             <intent-filter>

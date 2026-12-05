@@ -730,6 +730,56 @@ public final class WindowsAgentClient {
      * Sends a public SSH key to a discovered Windows Agent for owner approval in its local web manager.
      * No pairing secret or private key is transmitted.
      */
+    /**
+     * Submit a new Android Keystore public key directly to a pairing already
+     * imported into this standalone package. Avoids UDP discovery and does not
+     * export or copy the old app's private key.
+     */
+    public static JSONObject requestSshKeyApprovalForImportedPairing(Context context,
+            com.ymid.wakeonlan.persistence.models.Device device, String username, String keyAlias) throws Exception {
+        if (device == null) throw new IllegalArgumentException("Карточка устройства не загружена.");
+        if (username == null || !username.trim().matches("[A-Za-z0-9._-]{1,64}"))
+            throw new IllegalArgumentException("Укажи корректное имя пользователя Windows.");
+        String publicKey = com.ymid.wakeonlan.security.SshKeyManager.getOpenSshPublicKey(keyAlias);
+        if (publicKey == null || publicKey.trim().isEmpty())
+            throw new IllegalStateException("Не удалось прочитать открытый ключ из Android Keystore.");
+
+        com.ymid.wakeonlan.persistence.WindowsAgentDeviceRegistry registry =
+                new com.ymid.wakeonlan.persistence.WindowsAgentDeviceRegistry(context);
+        List<com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity> paired = registry.getAll();
+        String wanted = normalizeDeviceName(device.name);
+        String savedHost = endpointHost(device.sshAddress);
+        if (savedHost.isEmpty()) savedHost = endpointHost(device.statusIp);
+        List<com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity> matches = new ArrayList<>();
+        for (com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity candidate : paired) {
+            if (candidate == null || !candidate.enabled) continue;
+            String pairedName = normalizeDeviceName(candidate.displayName);
+            boolean sameName = !wanted.isEmpty() && wanted.equals(pairedName);
+            boolean sameAddress = !savedHost.isEmpty()
+                    && savedHost.equalsIgnoreCase(endpointHost(candidate.baseUrl));
+            if (sameName || sameAddress) matches.add(candidate);
+        }
+        if (matches.isEmpty() && paired.size() == 1 && paired.get(0).enabled) matches.add(paired.get(0));
+        if (matches.size() != 1)
+            throw new IllegalStateException(matches.isEmpty()
+                    ? "Для устройства не найдено сохранённое сопряжение Windows Agent."
+                    : "Найдено несколько сопряжений Windows Agent; нельзя выбрать компьютер автоматически.");
+
+        com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity target = matches.get(0);
+        String base = normalizeBase(target.baseUrl);
+        JSONObject body = new JSONObject();
+        body.put("deviceName", device.name == null || device.name.trim().isEmpty()
+                ? target.displayName : device.name.trim());
+        body.put("deviceId", "revision-device-" + Integer.toHexString(
+                ((device.name == null ? "" : device.name) + "|" + savedHost).hashCode()));
+        body.put("username", username.trim());
+        body.put("publicKey", publicKey.trim());
+        JSONObject response = request(base, "POST", "/v1/ssh-key-requests", body.toString(), null);
+        response.put("agentName", target.displayName);
+        response.put("agentAddress", base);
+        return response;
+    }
+
     public static JSONObject requestSshKeyApproval(Context context,
             com.ymid.wakeonlan.persistence.models.Device device, String username, String keyAlias) throws Exception {
         if (device == null) throw new IllegalArgumentException("Карточка устройства не загружена.");

@@ -6,7 +6,8 @@
 </script>
 
 <script setup>
-const BRIDGE = 'http://127.0.0.1:38766';
+const BRIDGE = 'http://127.0.0.1:38768';
+const LEGACY_BRIDGE = 'http://127.0.0.1:38766';
 const TOKEN_KEY = 'revision_bridge_token';
 const COMMANDS_KEY = 'revision_wifi_command_names';
 
@@ -44,6 +45,42 @@ function readMappings() {
         commandName: row.commandName, phrases: Array.isArray(row.phrases) ? row.phrases : [],
         phrasesLabel: Array.isArray(row.phrases) && row.phrases.length ? row.phrases.join(', ') : 'нет' }));
   } catch (e) { console.warn('[RE:Vision] cannot parse legacy Wi-Fi mappings', e); return []; }
+}
+
+function syncLegacyConfig(token) {
+  return new Promise(resolve => {
+    wx.request({
+      url: LEGACY_BRIDGE + '/bridge/export',
+      method: 'GET',
+      header: { 'content-type': 'application/json', 'X-Revision-Token': token },
+      dataType: 'json',
+      timeout: 5000,
+      success: result => {
+        let snapshot = result && result.data;
+        if (typeof snapshot === 'string') { try { snapshot = JSON.parse(snapshot); } catch (e) {} }
+        if (!(snapshot && snapshot.ok !== false && Number(snapshot.schemaVersion) === 1)) {
+          resolve(false);
+          return;
+        }
+        wx.request({
+          url: BRIDGE + '/bridge/import',
+          method: 'POST',
+          header: { 'content-type': 'application/json', 'X-Revision-Token': token },
+          data: snapshot,
+          dataType: 'json',
+          timeout: 10000,
+          success: imported => {
+            const body = imported && imported.data;
+            resolve(Number(imported && imported.statusCode || 0) >= 200
+              && Number(imported && imported.statusCode || 0) < 300
+              && body && body.ok === true && body.imported === true);
+          },
+          fail: () => resolve(false)
+        });
+      },
+      fail: () => resolve(false)
+    });
+  });
 }
 
 function requestMappings(token, method, rows) {
@@ -131,8 +168,9 @@ export default {
       });
       return;
     }
-    this.setData({ loading: true, statusText: 'Читаю RE:Vision → Доверенные сети…' });
+    this.setData({ loading: true, statusText: 'Синхронизирую Voice Bridge и читаю доверенные сети…' });
     try {
+      await syncLegacyConfig(token);
       const result = await requestTrustedNetworks(token);
       let storedMappings = await requestMappings(token, 'GET');
       let rows = Array.isArray(storedMappings.mappings) ? storedMappings.mappings : [];

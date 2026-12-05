@@ -41,6 +41,7 @@ import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -207,13 +208,13 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         VoiceBridgeAccessibilityService service = instance;
         if (service != null) {
             if (enabled) {
-                service.startWidgetPingMonitoring();
+                if (!BuildConfig.VOICE_BRIDGE_STANDALONE) service.startWidgetPingMonitoring();
                 service.startServer();
                 service.bridgeWatchdogHandler.removeCallbacks(service.bridgeWatchdog);
                 service.bridgeWatchdogHandler.postDelayed(service.bridgeWatchdog, 8_000L);
             } else {
                 service.bridgeWatchdogHandler.removeCallbacks(service.bridgeWatchdog);
-                service.stopWidgetPingMonitoring();
+                if (!BuildConfig.VOICE_BRIDGE_STANDALONE) service.stopWidgetPingMonitoring();
                 service.stopServer();
             }
         }
@@ -389,7 +390,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         if (BuildConfig.VOICE_BRIDGE_STANDALONE) VoiceBridgeRecoveryService.start(this);
 
         if (isBridgeEnabled(this)) {
-            startWidgetPingMonitoring();
+            if (!BuildConfig.VOICE_BRIDGE_STANDALONE) startWidgetPingMonitoring();
             startServer();
             bridgeWatchdogHandler.removeCallbacks(bridgeWatchdog);
             bridgeWatchdogHandler.postDelayed(bridgeWatchdog, 8_000L);
@@ -700,7 +701,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 suppliedToken = headerValue;
             }
         }
-        if (contentLength < 0 || contentLength > 65536) {
+        if (contentLength < 0 || contentLength > 262144) {
             writeResponse(socket.getOutputStream(), 413, error("body_too_large"));
             return;
         }
@@ -733,8 +734,28 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 ("GET".equals(method) && ("/wifi/networks".equals(path) || "/wifi/trusted".equals(path) || "/wifi/command-names".equals(path) || "/windows/status".equals(path))) ||
                 ("PUT".equals(method) && "/wifi/command-names".equals(path)) ||
                 ("POST".equals(method) && ("/app/open".equals(path) || "/wifi".equals(path) || "/wifi/connect".equals(path) || "/wifi/toggle".equals(path))) ||
-                ("POST".equals(method) && (path.startsWith("/windows/command/") || "/windows/execute".equals(path) || "/windows/ssh/execute".equals(path)));
-        if (protectedEndpoint && !isAuthorized(suppliedToken)) {
+                ("POST".equals(method) && (path.startsWith("/windows/command/") || "/windows/execute".equals(path) || "/windows/ssh/execute".equals(path))) ||
+                ("GET".equals(method) && "/bridge/export".equals(path)) ||
+                ("POST".equals(method) && "/bridge/import".equals(path));
+        boolean initialVoiceImport = BuildConfig.VOICE_BRIDGE_STANDALONE
+                && "POST".equals(method) && "/bridge/import".equals(path)
+                && !getSharedPreferences(BRIDGE_PREFS, MODE_PRIVATE).getBoolean("voice_config_imported", false);
+        boolean authorized = !protectedEndpoint;
+        if (protectedEndpoint && initialVoiceImport) {
+            try {
+                JsonObject initialSnapshot = JsonParser.parseString(
+                        new String(body, StandardCharsets.UTF_8)).getAsJsonObject();
+                String initialToken = initialSnapshot.has("accessToken")
+                        ? initialSnapshot.get("accessToken").getAsString() : "";
+                authorized = suppliedToken != null && suppliedToken.matches("\\d{4}")
+                        && suppliedToken.equals(initialToken);
+            } catch (RuntimeException invalidSnapshot) {
+                authorized = false;
+            }
+        } else if (protectedEndpoint) {
+            authorized = isAuthorized(suppliedToken);
+        }
+        if (protectedEndpoint && !authorized) {
             Log.w(TAG, "HTTP 401 for " + path);
             writeResponse(socket.getOutputStream(), 401, error("unauthorized"));
             return;
@@ -745,10 +766,15 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             response.addProperty("service", "RE:Vision");
             response.addProperty("port", PORT);
             response.addProperty("wifiRoute", true);
+            response.addProperty("standaloneVoiceBridge", BuildConfig.VOICE_BRIDGE_STANDALONE);
+            response.addProperty("configImported", getSharedPreferences(BRIDGE_PREFS, MODE_PRIVATE)
+                    .getBoolean("voice_config_imported", false));
+            response.addProperty("configImportedAt", getSharedPreferences(BRIDGE_PREFS, MODE_PRIVATE)
+                    .getLong("voice_config_imported_at", 0L));
             response.addProperty("accessibilityEnabled", isAccessibilityEnabled(this));
             response.addProperty("accessibilityConnected", instance != null);
             response.addProperty("mainServerRunning", isBridgeServerActive());
-            response.addProperty("recoveryPort", "diagnostic".equals(BuildConfig.BUILD_TYPE) ? 38767 : 38762);
+            response.addProperty("recoveryPort", BuildConfig.VOICE_BRIDGE_STANDALONE ? 38769 : ("diagnostic".equals(BuildConfig.BUILD_TYPE) ? 38767 : 38762));
             writeResponse(socket.getOutputStream(), 200, response);
         } else if ("POST".equals(method) && "/accessibility/settings".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, openAccessibilitySettings());
@@ -758,6 +784,29 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             writeResponse(socket.getOutputStream(), 200, readCommandRegistry());
         } else if ("PUT".equals(method) && "/commands/registry".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, writeCommandRegistry(new String(body, StandardCharsets.UTF_8)));
+        } else if ("GET".equals(method) && "/bridge/export".equals(path)) {
+            if (BuildConfig.VOICE_BRIDGE_STANDALONE) {
+                writeResponse(socket.getOutputStream(), 404, error("export_not_available_on_standalone_bridge"));
+            } else {
+                writeResponse(socket.getOutputStream(), 200, exportVoiceBridgeSnapshot());
+            }
+        } else if ("POST".equals(method) && "/bridge/import".equals(path)) {
+            if (!BuildConfig.VOICE_BRIDGE_STANDALONE) {
+                writeResponse(socket.getOutputStream(), 404, error("import_not_available_on_legacy_bridge"));
+            } else {
+                try {
+                    JsonObject imported = importVoiceBridgeSnapshot(new String(body, StandardCharsets.UTF_8), suppliedToken);
+                    writeResponse(socket.getOutputStream(), imported.has("ok") && imported.get("ok").getAsBoolean()
+                            ? 200 : 400, imported);
+                } catch (Exception importError) {
+                    JsonObject response = error("voice_bridge_import_failed");
+                    response.addProperty("detail", safeError(importError));
+                    writeResponse(socket.getOutputStream(), 400, response);
+                }
+            }
+        } else if (BuildConfig.VOICE_BRIDGE_STANDALONE
+                && "GET".equals(method) && ("/dashboard/status".equals(path) || "/ping/history".equals(path))) {
+            writeResponse(socket.getOutputStream(), 404, error("visual_routes_owned_by_bridge_lab"));
         } else if ("GET".equals(method) && "/dashboard/status".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, dashboardStatus());
         } else if ("GET".equals(method) && "/ping/history".equals(path)) {
@@ -898,6 +947,159 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
      * It reuses current device-card probe results when fresh and runs the same
      * key-authentication checks when the full RE:Vision app is not open.
      */
+    /**
+     * PIN-authenticated loopback export for first-run migration into the
+     * independent Voice Bridge app. Private Android Keystore keys are excluded.
+     */
+    private JsonObject exportVoiceBridgeSnapshot() {
+        JsonObject snapshot = new JsonObject();
+        try {
+            snapshot.addProperty("ok", true);
+            snapshot.addProperty("schemaVersion", 1);
+            snapshot.addProperty("exportedAt", System.currentTimeMillis());
+            snapshot.addProperty("accessToken", getOrCreateAccessToken(this));
+            snapshot.add("devices", new Gson().toJsonTree(DeviceRepository.getInstance(this).getAll()));
+            snapshot.add("windowsAgents", new Gson().toJsonTree(
+                    new com.ymid.wakeonlan.persistence.WindowsAgentDeviceRegistry(this).getAll()));
+            snapshot.add("commandRegistry", readCommandRegistryLocal(this));
+            snapshot.add("wifiCommandNames", readWifiCommandNamesLocal(this));
+            snapshot.add("trustedWifiNetworks", trustedWifiNetworksLocal(this));
+            snapshot.addProperty("sshPrivateKeysExported", false);
+            snapshot.addProperty("sshKeyMigrationRequired", true);
+            return snapshot;
+        } catch (RuntimeException failure) {
+            JsonObject response = error("voice_bridge_export_failed");
+            response.addProperty("detail", safeError(failure));
+            return response;
+        }
+    }
+
+    /**
+     * Imports data into this package's own SQLCipher database and preferences.
+     * The only non-transferable credentials are SSH private keys: fresh keys
+     * are generated locally and their public halves are submitted to Windows Agent.
+     */
+    private JsonObject importVoiceBridgeSnapshot(String raw, String suppliedToken) throws Exception {
+        if (!BuildConfig.VOICE_BRIDGE_STANDALONE) return error("standalone_voice_bridge_only");
+        if (raw == null || raw.getBytes(StandardCharsets.UTF_8).length > 262144)
+            return error("voice_bridge_snapshot_too_large");
+        JsonObject snapshot = JsonParser.parseString(raw).getAsJsonObject();
+        if (!snapshot.has("schemaVersion") || snapshot.get("schemaVersion").getAsInt() != 1
+                || !snapshot.has("accessToken") || !snapshot.has("devices")
+                || !snapshot.get("devices").isJsonArray()
+                || !snapshot.has("windowsAgents") || !snapshot.get("windowsAgents").isJsonArray())
+            return error("voice_bridge_snapshot_schema_invalid");
+        JsonObject stableSnapshot = snapshot.deepCopy();
+        stableSnapshot.remove("exportedAt");
+        String snapshotFingerprint = android.util.Base64.encodeToString(
+                MessageDigest.getInstance("SHA-256").digest(
+                        stableSnapshot.toString().getBytes(StandardCharsets.UTF_8)),
+                android.util.Base64.NO_WRAP);
+        android.content.SharedPreferences bridgePrefs =
+                getSharedPreferences(BRIDGE_PREFS, MODE_PRIVATE);
+        if (snapshotFingerprint.equals(bridgePrefs.getString("voice_config_fingerprint", ""))) {
+            JsonObject unchanged = new JsonObject();
+            unchanged.addProperty("ok", true);
+            unchanged.addProperty("imported", true);
+            unchanged.addProperty("unchanged", true);
+            unchanged.addProperty("message", "Конфигурация Voice Bridge уже актуальна.");
+            return unchanged;
+        }
+        String sourceToken = snapshot.get("accessToken").getAsString().trim();
+        if (!sourceToken.matches("\\d{4}") || suppliedToken == null || !sourceToken.equals(suppliedToken))
+            return error("voice_bridge_snapshot_auth_invalid");
+        if (snapshot.getAsJsonArray("devices").size() > 100
+                || snapshot.getAsJsonArray("windowsAgents").size() > 100)
+            return error("voice_bridge_snapshot_limit_exceeded");
+
+        Device[] devices = new Gson().fromJson(snapshot.getAsJsonArray("devices"), Device[].class);
+        if (devices == null) devices = new Device[0];
+        int sshKeysCreated = 0;
+        for (Device device : devices) {
+            if (device == null || device.sshKeyAlias == null || device.sshKeyAlias.trim().isEmpty()) continue;
+            String newAlias = com.ymid.wakeonlan.security.SshKeyManager.aliasFor(device.id);
+            if (com.ymid.wakeonlan.security.SshKeyManager.getOpenSshPublicKey(newAlias) == null) {
+                com.ymid.wakeonlan.security.SshKeyManager.generateKeyPair(newAlias);
+                sshKeysCreated++;
+            }
+            device.sshKeyAlias = newAlias;
+        }
+        DeviceRepository.getInstance(this).replaceAllDevices(devices);
+
+        com.ymid.wakeonlan.persistence.WindowsAgentDeviceRegistry agentRegistry =
+                new com.ymid.wakeonlan.persistence.WindowsAgentDeviceRegistry(this);
+        for (com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity existing : agentRegistry.getAll())
+            agentRegistry.remove(existing.deviceId);
+        com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity[] agents =
+                new Gson().fromJson(snapshot.getAsJsonArray("windowsAgents"),
+                        com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity[].class);
+        if (agents != null) {
+            for (com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity agent : agents) {
+                if (agent == null || agent.deviceId == null || agent.deviceId.trim().isEmpty()) continue;
+                agentRegistry.addPairedDevice(agent, agent.isDefault);
+            }
+        }
+
+        android.content.SharedPreferences defaultPrefs =
+                PreferenceManager.getDefaultSharedPreferences(getApplicationContext());
+        java.util.HashSet<String> trusted = new java.util.HashSet<>();
+        JsonObject trustedResponse = snapshot.has("trustedWifiNetworks")
+                && snapshot.get("trustedWifiNetworks").isJsonObject()
+                ? snapshot.getAsJsonObject("trustedWifiNetworks") : new JsonObject();
+        if (trustedResponse.has("networks") && trustedResponse.get("networks").isJsonArray()) {
+            for (JsonElement element : trustedResponse.getAsJsonArray("networks")) {
+                if (element != null && element.isJsonObject()) {
+                    String ssid = element.getAsJsonObject().has("ssid")
+                            ? element.getAsJsonObject().get("ssid").getAsString().trim() : "";
+                    if (!ssid.isEmpty()) trusted.add(ssid);
+                }
+            }
+        }
+        defaultPrefs.edit().putStringSet("pref_trusted_ssids", trusted).commit();
+        if (snapshot.has("commandRegistry") && snapshot.get("commandRegistry").isJsonObject())
+            writeCommandRegistryLocal(this, snapshot.getAsJsonObject("commandRegistry").toString());
+        if (snapshot.has("wifiCommandNames") && snapshot.get("wifiCommandNames").isJsonObject())
+            writeWifiCommandNamesLocal(this, snapshot.getAsJsonObject("wifiCommandNames").toString());
+
+        getSharedPreferences(BRIDGE_PREFS, MODE_PRIVATE).edit()
+                .putString("voice_config_fingerprint", snapshotFingerprint)
+                .putString(TOKEN_KEY, sourceToken)
+                .putBoolean("voice_config_imported", true)
+                .putLong("voice_config_imported_at", System.currentTimeMillis())
+                .commit();
+
+        if (sshKeysCreated > 0) requestSshKeyApprovalAsync(devices);
+        JsonObject response = new JsonObject();
+        response.addProperty("ok", true);
+        response.addProperty("imported", true);
+        response.addProperty("deviceCount", devices.length);
+        response.addProperty("windowsAgentCount", agents == null ? 0 : agents.length);
+        response.addProperty("trustedWifiCount", trusted.size());
+        response.addProperty("sshKeysCreated", sshKeysCreated);
+        response.addProperty("sshKeyApprovalRequired", sshKeysCreated > 0);
+        response.addProperty("message", sshKeysCreated > 0
+                ? "Настройки перенесены. Для новых SSH-ключей требуется подтверждение на Windows Agent."
+                : "Настройки Voice Bridge перенесены.");
+        return response;
+    }
+
+    private void requestSshKeyApprovalAsync(Device[] devices) {
+        new Thread(() -> {
+            for (Device device : devices) {
+                if (device == null || device.sshKeyAlias == null || device.sshKeyAlias.isEmpty()
+                        || device.sshUsername == null || device.sshUsername.trim().isEmpty()) continue;
+                try {
+                    WindowsAgentClient.requestSshKeyApprovalForImportedPairing(this,
+                            device, device.sshUsername, device.sshKeyAlias);
+                    Log.i(TAG, "SSH public-key approval submitted for device id=" + device.id);
+                } catch (Exception failure) {
+                    Log.w(TAG, "SSH public-key approval could not be submitted for device id=" + device.id
+                            + ": " + safeError(failure));
+                }
+            }
+        }, "voice-bridge-ssh-key-migration").start();
+    }
+
     private JsonObject dashboardStatus() {
         JsonObject response = new JsonObject();
         response.addProperty("ok", true);
@@ -1106,6 +1308,73 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         return opened;
     }
 
+
+    /** Finds only the IPv4 default gateway advertised by the active Wi-Fi network. */
+    private static String defaultIpv4Gateway(LinkProperties linkProperties) {
+        if (linkProperties == null) return null;
+        try {
+            for (RouteInfo route : linkProperties.getRoutes()) {
+                if (route == null || !route.isDefaultRoute()) continue;
+                InetAddress gateway = route.getGateway();
+                if (gateway instanceof java.net.Inet4Address
+                        && !gateway.isAnyLocalAddress()
+                        && !gateway.isLoopbackAddress()
+                        && !gateway.isLinkLocalAddress()) return gateway.getHostAddress();
+            }
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Could not read active Wi-Fi IPv4 gateway", error);
+        }
+        return null;
+    }
+
+    /** Runs one asynchronous ICMP probe for the active Wi-Fi gateway. */
+    private void requestWifiGatewayPing(String gatewayAddress, Network wifiNetwork) {
+        if (gatewayAddress == null || gatewayAddress.trim().isEmpty() || wifiNetwork == null) return;
+        long now = System.currentTimeMillis();
+        if (gatewayAddress.equals(wifiGatewayPingAddress)) {
+            if ("checking".equals(wifiGatewayPingState)) return;
+            if (wifiGatewayPingMeasuredAtMs > 0L
+                    && now - wifiGatewayPingMeasuredAtMs < WIFI_GATEWAY_PING_CACHE_MS) return;
+        }
+        if (!wifiGatewayPingRunning.compareAndSet(false, true)) return;
+        wifiGatewayPingAddress = gatewayAddress;
+        wifiGatewayPingState = "checking";
+        wifiGatewayPingMs = null;
+        Thread probe = new Thread(() -> {
+            CountDownLatch finished = new CountDownLatch(1);
+            try {
+                Ping ping = new Ping(InetAddress.getByName(gatewayAddress), new Ping.PingListener() {
+                    @Override public void onPing(long timeMs) {
+                        publishWifiGatewayPing(gatewayAddress, "ok", timeMs);
+                        finished.countDown();
+                    }
+                    @Override public void onPingException(Exception error) {
+                        publishWifiGatewayPing(gatewayAddress, "timeout", null);
+                        finished.countDown();
+                    }
+                });
+                ping.setTimeoutMs(1000);
+                ping.setNetwork(wifiNetwork);
+                ping.run();
+                if (!finished.await(1300L, TimeUnit.MILLISECONDS))
+                    publishWifiGatewayPing(gatewayAddress, "timeout", null);
+            } catch (Exception error) {
+                Log.w(TAG, "Wi-Fi gateway ping failed for " + gatewayAddress, error);
+                publishWifiGatewayPing(gatewayAddress, "error", null);
+            } finally {
+                wifiGatewayPingRunning.set(false);
+            }
+        }, "revision-wifi-gateway-ping");
+        probe.setDaemon(true);
+        probe.start();
+    }
+
+    private void publishWifiGatewayPing(String gatewayAddress, String state, Long latencyMs) {
+        if (!gatewayAddress.equals(wifiGatewayPingAddress)) return;
+        wifiGatewayPingMs = latencyMs;
+        wifiGatewayPingState = state;
+        wifiGatewayPingMeasuredAtMs = System.currentTimeMillis();
+    }
 
     private JsonObject wifiStatus() {
         JsonObject response = new JsonObject();

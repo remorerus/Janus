@@ -29,6 +29,7 @@ on:
       - revision-pr18-widget-data-test-2026-12-04
       - revision-two-persistent-widgets-ip-2026-12-04
       - revision-widget-bridge-split-exp-2026-12-05
+      - fix/bridge-runtime-isolation-dashboard-2026-12-05
     paths:
       - "aiui/revision-voice/**"
       - ".github/workflows/build-aiui-agent.yml"
