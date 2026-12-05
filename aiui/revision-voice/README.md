@@ -2,7 +2,7 @@
 
 This is the voice-only AIX project. The three persistent widgets have been moved to `aiui/re-widget`.
 
-- Agent ID remains: `1ed8094566e1419186ef12da523676ba`
+- Agent ID remains: `2aec20a7f5fb470f852d47a3b6db8ca2`
 - Voice command pages remain in this project.
 - Diagnostic Voice Bridge: `127.0.0.1:38766`
 - Recovery Service: `127.0.0.1:38767`
