@@ -60,8 +60,8 @@ Windows Agent на STUDIO PC подключается через Android Voice B
 ### Контракт Android-моста
 Адрес автономного голосового моста: `http://127.0.0.1:38768`.
 - `GET /health`
-- Старое основное Android-приложение RE:Vision (источник миграции настроек и PIN) слушает `http://127.0.0.1:38761` и предоставляет `GET /bridge/export`.
-- Новый автономный Voice Bridge получает снимок через `POST /bridge/import` на порту `38768`; после успешного импорта `configImported=true`.
+- Автономный Voice Bridge на порту `38768` автоматически переносит сохранённую конфигурацию при первом защищённом запросе: использует тот же PIN из заголовка `X-Revision-Token` и запрашивает `GET /bridge/export` у старого RE:Vision Diagnostic на порту `38766`, затем у Release на `38761`; порт `38763` проверяется только для совместимости со старыми установками.
+- После успешного переноса `GET /health` показывает `configImported=true` и `configImportedFromPort`. Если источник не отвечает или его версия не поддерживает `/bridge/export`, мост возвращает `voice_config_migration_required`, а не маскирует эту проблему под неверный PIN. Самостоятельно вызывать `POST /bridge/import` из AIUI больше не требуется.
 - `POST /wifi/toggle` с `{ "enabled": true | false }` — внутренний вызов для изменения состояния Wi-Fi.
 - `GET /wifi/status`
 - `GET /wifi/networks`
@@ -79,7 +79,7 @@ Windows Agent на STUDIO PC подключается через Android Voice B
 Короткие русские формулировки, крупный читаемый текст, высокий контраст, монохромное оформление Rokid.
 
 ## Capabilities
-- `network.http`: запросы к локальному Android Voice Bridge по адресу `http://127.0.0.1:38763`.
+- `network.http`: запросы к локальному Android Voice Bridge по адресу `http://127.0.0.1:38768`.
 - Голосовой ввод через штатный голосовой канал Rokid AIUI; агент не запускает самостоятельное распознавание микрофона.
 
 ## Configuration
