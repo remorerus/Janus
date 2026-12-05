@@ -260,7 +260,6 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         if (prefs.getBoolean("voice_config_imported", false)) return "already_imported";
 
         int[] legacyPorts = {38766, 38761, 38763};
-        boolean pinRejected = false;
         boolean exportRouteMissing = false;
         for (int legacyPort : legacyPorts) {
             HttpURLConnection connection = null;
@@ -280,9 +279,10 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                     continue;
                 }
                 if (status == 401) {
-                    pinRejected = true;
                     Log.w(TAG, "Legacy bridge on port " + legacyPort + " rejected the supplied PIN");
-                    continue;
+                    // A live legacy service rejected this PIN. Do not probe other
+                    // installations with repeated guesses and trigger their lockout.
+                    return "source_pin_rejected";
                 }
                 if (status != 200) {
                     Log.w(TAG, "Legacy export on port " + legacyPort + " returned HTTP " + status);
@@ -327,7 +327,6 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 if (connection != null) connection.disconnect();
             }
         }
-        if (pinRejected) return "source_pin_rejected";
         if (exportRouteMissing) return "legacy_export_route_missing";
         return "legacy_bridge_unavailable";
     }
@@ -2503,7 +2502,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         String headers = "HTTP/1.1 " + status + " " + reason + "\r\n" +
                 "Content-Type: application/json; charset=utf-8\r\n" +
                 "Access-Control-Allow-Origin: *\r\n" +
-                "Access-Control-Allow-Methods: GET, OPTIONS\r\n" +
+                "Access-Control-Allow-Methods: GET, POST, PUT, OPTIONS\r\n" +
                 "Access-Control-Allow-Headers: Accept, Content-Type, X-Revision-Token\r\n" +
                 "Access-Control-Max-Age: 600\r\n" +
                 "Vary: Origin\r\n" +
