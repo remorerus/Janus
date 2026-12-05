@@ -6,8 +6,8 @@ apply from: "$rootProject.projectDir/shared-build.gradle"
 android {
     defaultConfig {
         applicationId 'com.remorerus.revisionvoicebridge'
-        versionCode 2
-        versionName '1.0.1-standalone-voice'
+        versionCode 3
+        versionName '1.0.2-standalone-widget-data'
         targetSdk 28
         buildConfigField 'boolean', 'VOICE_BRIDGE_STANDALONE', 'true'
         buildConfigField 'boolean', 'FIREBASE_CONFIGURED', 'false'
