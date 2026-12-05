@@ -404,7 +404,7 @@ public final class LocalBridgeService extends Service {
         }
         HttpURLConnection connection = null;
         try {
-            connection = (HttpURLConnection) new URL("http://127.0.0.1:38761" + path).openConnection();
+            connection = (HttpURLConnection) new URL("http://127.0.0.1:38766" + path).openConnection();
             connection.setRequestMethod("GET");
             connection.setConnectTimeout(1500);
             connection.setReadTimeout(dashboard ? 6500 : 3000);
