@@ -1,4 +1,5 @@
 name: Build RE:Vision AIUI Agent
+# Experimental port split: Diagnostic Voice Bridge 38766, Recovery 38767, Bridge Lab widgets 38764
 # Agent bridge diagnostics rebuild
 # AIX artifact packaging retry
 # Wi-Fi location diagnostics rebuild
