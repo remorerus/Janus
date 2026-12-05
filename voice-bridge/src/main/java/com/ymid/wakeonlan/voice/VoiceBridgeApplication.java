@@ -15,7 +15,7 @@ public final class VoiceBridgeApplication extends Application {
     @Override public void onCreate() {
         super.onCreate();
         CrashLogDirectory.ensure(this);
-        CrashReporter.initialize(this);
-        NotificationHelper.createChannels(this);
+        CrashReporter.INSTANCE.initialize(this);
+        NotificationHelper.INSTANCE.createChannels(this);
     }
 }
