@@ -10,6 +10,7 @@ android {
         versionName '1.0.0-standalone-voice'
         targetSdk 28
         buildConfigField 'boolean', 'VOICE_BRIDGE_STANDALONE', 'true'
+        buildConfigField 'boolean', 'FIREBASE_CONFIGURED', 'false'
     }
     buildFeatures {
         dataBinding true

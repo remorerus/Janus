@@ -386,6 +386,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     public void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
+        if (BuildConfig.VOICE_BRIDGE_STANDALONE) VoiceBridgeRecoveryService.start(this);
 
         if (isBridgeEnabled(this)) {
             startWidgetPingMonitoring();

@@ -54,7 +54,7 @@ export default {
     if (this.data.busy) return;
     this.setData({ busy: true, statusText: 'Проверяю каналы RE:Vision…' });
     let lastError = null;
-    for (const port of [38766, 38767]) {
+    for (const port of [38768, 38769, 38766, 38767]) {
       try {
         const health = await bridgeRequest(port, '/health', 'GET', '');
         const opened = await bridgeRequest(port, '/accessibility/settings', 'POST', '');
@@ -65,7 +65,7 @@ export default {
         this.setData({
           busy: false,
           statusText: message,
-          detailText: 'Использован локальный канал ' + String(port) + '. Если системный экран не появился, открой RE:Vision → Настройки → Voice Bridge вручную. В системном меню найди RE:Vision и включи переключатель.'
+          detailText: 'Использован локальный канал ' + String(port) + '. Новый автономный Voice Bridge расположен на портах 38768/38769 и не должен отключаться при закрытии сцены RE:Vision. Включай переключатель именно «RE:Vision — Voice Bridge».'
         });
         speak(message + ' Если экран не появился, открой настройки Ревижн вручную.');
         return;
@@ -84,7 +84,7 @@ export default {
       statusText: message,
       detailText: unauthorized
         ? 'Сверь PIN в настройках агента с PIN в приложении RE:Vision.'
-        : 'Если это первое включение RE:Vision, открой приложение вручную → Настройки → Voice Bridge. После первого включения аварийный канал будет запускаться при загрузке даже если прошивка сбросит системный переключатель.'
+        : 'При первом переносе открой RE:Vision, чтобы новая служба успела забрать зашифрованную копию настроек. Затем включи отдельный переключатель «RE:Vision — Voice Bridge» в специальных возможностях.'
     });
     speak(unauthorized
       ? 'Проверь PIN доступа.'

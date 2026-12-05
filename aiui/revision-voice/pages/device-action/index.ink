@@ -36,7 +36,10 @@
 
 <script setup>
 // Wi-Fi radio on/off uses the Android bridge POST /wifi/toggle; opening Settings is a separate explicit intent.
-const BRIDGE = 'http://127.0.0.1:38766';
+const BRIDGE = 'http://127.0.0.1:38768';
+const LEGACY_BRIDGE = 'http://127.0.0.1:38766';
+let lastVoiceConfigSyncAt = 0;
+let legacySyncRetryAfter = 0;
 
 const WIFI_COMMANDS_KEY = 'revision_wifi_command_names';
 
@@ -156,7 +159,7 @@ function parseCommandAlternatives(value) {
   } catch (e) { return []; }
 }
 
-function request(path, method, token, data, timeoutMs) {
+function requestAt(baseUrl, path, method, token, data, timeoutMs) {
   return new Promise((resolve, reject) => {
     if (typeof wx === 'undefined' || typeof wx.request !== 'function') {
       const error = new Error('wx.request недоступен в AIUI runtime');
@@ -167,7 +170,7 @@ function request(path, method, token, data, timeoutMs) {
     const header = { 'content-type': 'application/json' };
     if (token) header['X-Revision-Token'] = token;
     wx.request({
-      url: BRIDGE + path,
+      url: baseUrl + path,
       method: method || 'GET',
       header,
       data,
@@ -202,6 +205,42 @@ function request(path, method, token, data, timeoutMs) {
       }
     });
   });
+}
+
+function request(path, method, token, data, timeoutMs) {
+  return requestAt(BRIDGE, path, method, token, data, timeoutMs);
+}
+
+// Import a fresh authenticated snapshot while the original RE:Vision app is
+// still available. After AssistServer closes that package, the standalone
+// Voice Bridge continues using its own encrypted copy.
+async function syncLegacyVoiceConfig(token, force) {
+  const now = Date.now();
+  if (!token || (!force && now - lastVoiceConfigSyncAt < 30000) || now < legacySyncRetryAfter) return null;
+  try {
+    const snapshot = await requestAt(LEGACY_BRIDGE, '/bridge/export', 'GET', token, null, 7000);
+    if (!snapshot || snapshot.ok === false || Number(snapshot.schemaVersion) !== 1) {
+      throw new Error('Legacy Voice Bridge returned an invalid migration snapshot');
+    }
+    const imported = await request('/bridge/import', 'POST', token, snapshot, 12000);
+    if (!imported || imported.ok !== true || imported.imported !== true) {
+      throw new Error(imported && (imported.message || imported.error) || 'Voice Bridge configuration import failed');
+    }
+    lastVoiceConfigSyncAt = now;
+    legacySyncRetryAfter = 0;
+    console.log('[RE:Vision] standalone Voice Bridge configuration synchronized', {
+      devices: imported.deviceCount,
+      windowsAgents: imported.windowsAgentCount,
+      sshKeysCreated: imported.sshKeysCreated
+    });
+    return imported;
+  } catch (error) {
+    // The old package is expected to be unavailable after the user closes its
+    // scene. Keep using the most recently imported encrypted snapshot.
+    legacySyncRetryAfter = now + 60000;
+    console.log('[RE:Vision] legacy bridge sync unavailable; retaining cached config', String(error && error.message || error));
+    return null;
+  }
 }
 
 async function requestWithRetry(path, method, token, data, attempts, timeoutMs, onRetry) {
@@ -607,6 +646,7 @@ export default {
       }
 
       const token = readBridgeToken();
+      await syncLegacyVoiceConfig(token, false);
       if (!token) {
         const message = 'Связь с RE:Vision обнаружена, но ключ доступа ещё не настроен. Открой настройки агента и введи ключ из приложения RE:Vision.';
         this.setData({ statusText: message, detailText: 'Команды пока заблокированы до настройки защиты.', showSettingsButton: true, busy: false });
