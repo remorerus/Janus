@@ -43,7 +43,7 @@ import java.util.concurrent.TimeUnit;
 public final class VoiceBridgeRecoveryService extends Service {
     private static final String TAG = "VoiceBridgeRecovery";
     private static final String CHANNEL_ID = "revision_voice_bridge";
-    private static final int PORT = "diagnostic".equals(BuildConfig.BUILD_TYPE) ? 38767 : 38762;
+    private static final int PORT = BuildConfig.VOICE_BRIDGE_STANDALONE ? 38769 : ("diagnostic".equals(BuildConfig.BUILD_TYPE) ? 38767 : 38762);
     private static final int NOTIFICATION_ID = PORT;
 
     private volatile boolean running;

@@ -80,7 +80,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Loopback-only bridge used by the Rokid AIUI voice agent. */
 public final class VoiceBridgeAccessibilityService extends AccessibilityService {
     private static final String TAG = "RevisionVoiceBridge";
-    private static final int PORT = "diagnostic".equals(BuildConfig.BUILD_TYPE) ? 38766 : 38761;
+    private static final int PORT = BuildConfig.VOICE_BRIDGE_STANDALONE ? 38768 : ("diagnostic".equals(BuildConfig.BUILD_TYPE) ? 38766 : 38761);
     private static final String BRIDGE_PREFS = "revision_voice_bridge";
     private static final String TOKEN_KEY = "access_token";
     private static final int MAX_AUTH_FAILURES = 5;
@@ -153,9 +153,14 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         CountDownLatch latch = new CountDownLatch(1);
         new Handler(Looper.getMainLooper()).post(() -> {
             try {
-                Intent launchIntent = getPackageManager().getLaunchIntentForPackage(getPackageName());
+                Intent launchIntent = null;
+                String[] companionPackages = {"com.ymid.wakeonlan.diagnostic", "com.ymid.wakeonlan"};
+                for (String packageName : companionPackages) {
+                    launchIntent = getPackageManager().getLaunchIntentForPackage(packageName);
+                    if (launchIntent != null) break;
+                }
                 if (launchIntent == null) {
-                    failure[0] = "launch_intent_not_found";
+                    failure[0] = "revision_companion_not_installed";
                     return;
                 }
                 launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK

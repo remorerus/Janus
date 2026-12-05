@@ -1,0 +1,34 @@
+name: RE:Vision Standalone Voice Bridge
+on:
+  push:
+    branches:
+      - fix/bridge-runtime-isolation-dashboard-2026-12-05
+    paths:
+      - "voice-bridge/**"
+      - "app/src/main/java/**"
+      - "app/src/main/res/**"
+      - "shared-build.gradle"
+      - "settings.gradle"
+      - ".github/workflows/voice-bridge.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-voice-bridge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Build standalone Voice Bridge APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon :voice-bridge:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RE-Vision-Standalone-Voice-Bridge-APK
+          path: voice-bridge/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
