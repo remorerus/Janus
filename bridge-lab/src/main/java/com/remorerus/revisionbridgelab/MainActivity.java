@@ -45,7 +45,7 @@ public final class MainActivity extends Activity {
         root.setBackgroundColor(Color.rgb(16, 21, 29));
 
         TextView heading = new TextView(this);
-        heading.setText("RE:Vision Bridge Lab EXP");
+        heading.setText("RE:Vision — лаборатория команд");
         heading.setTextColor(Color.rgb(239, 244, 250));
         heading.setTextSize(19);
         heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -100,7 +100,7 @@ public final class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f));
 
         TextView note = new TextView(this);
-        note.setText("WebSocket: 127.0.0.1:38765  •  HTTP-виджеты: 127.0.0.1:38764  •  Команды Wi-Fi требуют включённой службы специальных возможностей.");
+        note.setText("Локальный канал: 127.0.0.1:38763  •  Автоматический выбор сетей требует включённой службы специальных возможностей. Пароли и системные подтверждения вводятся пользователем.");
         note.setTextColor(Color.rgb(151, 163, 179));
         note.setTextSize(10);
         note.setPadding(dp(2), dp(8), dp(2), 0);
@@ -163,7 +163,7 @@ public final class MainActivity extends Activity {
         new Thread(() -> {
             WebSocketClient client = null;
             try {
-                client = new WebSocketClient(new URI("ws://127.0.0.1:38765/bridge?token="
+                client = new WebSocketClient(new URI("ws://127.0.0.1:38763/bridge?token="
                         + LocalBridgeService.LAB_TOKEN)) {
                     @Override public void onOpen(ServerHandshake handshake) {
                         try {

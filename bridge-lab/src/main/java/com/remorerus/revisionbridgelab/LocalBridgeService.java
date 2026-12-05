@@ -2,6 +2,10 @@ package com.remorerus.revisionbridgelab;
 
 import com.ymid.wakeonlan.ping.Ping;
 
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.net.wifi.WifiConfiguration;
+
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
