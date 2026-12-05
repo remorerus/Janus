@@ -1,5 +1,7 @@
 package com.remorerus.revisionbridgelab;
 
+import com.ymid.wakeonlan.ping.Ping;
+
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -472,8 +474,8 @@ public final class LocalBridgeService extends Service {
         output.flush();
     }
 
-    private void requestGatewayPing(String gateway) {
-        if (gateway == null || gateway.isEmpty()) return;
+    private void requestGatewayPing(String gateway, Network wifiNetwork) {
+        if (gateway == null || gateway.isEmpty() || wifiNetwork == null) return;
         long now = System.currentTimeMillis();
         if (gateway.equals(gatewayPingAddress)
                 && (gatewayPingRunning.get()
@@ -483,22 +485,43 @@ public final class LocalBridgeService extends Service {
         gatewayPingState = "checking";
         gatewayPingMs = null;
         Thread probe = new Thread(() -> {
-            long started = SystemClock.elapsedRealtime();
+            CountDownLatch finished = new CountDownLatch(1);
             try {
-                boolean reachable = InetAddress.getByName(gateway).isReachable(900);
-                gatewayPingState = reachable ? "ok" : "timeout";
-                gatewayPingMs = reachable ? Math.max(0L, SystemClock.elapsedRealtime() - started) : null;
+                InetAddress target = InetAddress.getByName(gateway);
+                Ping ping = new Ping(target, new Ping.PingListener() {
+                    @Override public void onPing(long timeMs) {
+                        publishGatewayPing(gateway, timeMs >= 0 ? "ok" : "timeout",
+                                timeMs >= 0 ? timeMs : null);
+                        finished.countDown();
+                    }
+                    @Override public void onPingException(Exception error) {
+                        publishGatewayPing(gateway, "error", null);
+                        finished.countDown();
+                    }
+                });
+                ping.setTimeoutMs(1000);
+                ping.setNetwork(wifiNetwork);
+                ping.run();
+                if (!finished.await(1300L, TimeUnit.MILLISECONDS)) {
+                    publishGatewayPing(gateway, "timeout", null);
+                }
             } catch (Exception error) {
-                gatewayPingState = "error";
-                gatewayPingMs = null;
+                publishGatewayPing(gateway, "error", null);
             } finally {
-                gatewayPingMeasuredAtMs = System.currentTimeMillis();
                 gatewayPingRunning.set(false);
             }
         }, "revision-lab-gateway-ping");
         probe.setDaemon(true);
         probe.start();
     }
+
+    private void publishGatewayPing(String gateway, String state, Long latencyMs) {
+        if (!gateway.equals(gatewayPingAddress)) return;
+        gatewayPingState = state;
+        gatewayPingMs = latencyMs;
+        gatewayPingMeasuredAtMs = System.currentTimeMillis();
+    }
+
 
     private void handleServerFailure(WebSocketServer failedServer, Exception error) {
         synchronized (this) {
@@ -906,7 +929,7 @@ public final class LocalBridgeService extends Service {
         state.put("ssidAvailable", !ssid.isEmpty());
         state.put("ipAddress", ipAddress);
         state.put("gatewayAddress", gatewayAddress);
-        if (!gatewayAddress.isEmpty()) requestGatewayPing(gatewayAddress);
+        if (!gatewayAddress.isEmpty() && active != null) requestGatewayPing(gatewayAddress, active);
         state.put("gatewayPingState", gatewayAddress.isEmpty() ? "unavailable" : gatewayPingState);
         if (gatewayPingMs != null && "ok".equals(gatewayPingState)) state.put("gatewayPingMs", gatewayPingMs);
         else state.put("gatewayPingMs", JSONObject.NULL);
