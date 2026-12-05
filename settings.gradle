@@ -1,2 +1,2 @@
 rootProject.name = "WakeOnLan"
-include ':app', ':command-manager', 'ping', ':bridge-lab'
+include ':app', ':command-manager', 'ping', ':bridge-lab', ':bridge-runtime'

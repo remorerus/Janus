@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">RE:Vision Bridge Runtime</string>
+    <string name="wifi_hud_accessibility_description">Показывает системную плашку состояния Wi-Fi на главном экране очков</string>
+</resources>
