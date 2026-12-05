@@ -1,5 +1,7 @@
 package com.ymid.wakeonlan.voice;
 
+import com.ymid.wakeonlan.BuildConfig;
+
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
