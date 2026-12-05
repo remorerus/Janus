@@ -8,6 +8,10 @@ on:
       - "settings.gradle"
       - ".github/workflows/bridge-lab.yml"
   workflow_dispatch:
+concurrency:
+  group: revision-bridge-lab-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 jobs:
