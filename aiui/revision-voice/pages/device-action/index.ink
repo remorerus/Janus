@@ -37,7 +37,11 @@
 <script setup>
 // Wi-Fi radio on/off uses the Android bridge POST /wifi/toggle; opening Settings is a separate explicit intent.
 const BRIDGE = 'http://127.0.0.1:38768';
-const LEGACY_BRIDGE = 'http://127.0.0.1:38761';
+const LEGACY_BRIDGES = [
+  'http://127.0.0.1:38766', // RE:Vision Diagnostic currently installed on Rokid
+  'http://127.0.0.1:38761', // RE:Vision Release
+  'http://127.0.0.1:38763'  // older bridge compatibility
+];
 let lastVoiceConfigSyncAt = 0;
 let legacySyncRetryAfter = 0;
 
@@ -217,30 +221,39 @@ function request(path, method, token, data, timeoutMs) {
 async function syncLegacyVoiceConfig(token, force) {
   const now = Date.now();
   if (!token || (!force && now - lastVoiceConfigSyncAt < 30000) || now < legacySyncRetryAfter) return null;
-  try {
-    const snapshot = await requestAt(LEGACY_BRIDGE, '/bridge/export', 'GET', token, null, 7000);
-    if (!snapshot || snapshot.ok === false || Number(snapshot.schemaVersion) !== 1) {
-      throw new Error('Legacy Voice Bridge returned an invalid migration snapshot');
+  let lastError = null;
+  for (const legacyBridge of LEGACY_BRIDGES) {
+    try {
+      const snapshot = await requestAt(legacyBridge, '/bridge/export', 'GET', token, null, 7000);
+      if (!snapshot || snapshot.ok === false || Number(snapshot.schemaVersion) !== 1) {
+        throw new Error('Legacy Voice Bridge returned an invalid migration snapshot');
+      }
+      const imported = await request('/bridge/import', 'POST', token, snapshot, 12000);
+      if (!imported || imported.ok !== true || imported.imported !== true) {
+        throw new Error(imported && (imported.message || imported.error) || 'Voice Bridge configuration import failed');
+      }
+      lastVoiceConfigSyncAt = now;
+      legacySyncRetryAfter = 0;
+      console.log('[RE:Vision] standalone Voice Bridge configuration synchronized', {
+        source: legacyBridge,
+        devices: imported.deviceCount,
+        windowsAgents: imported.windowsAgentCount,
+        sshKeysCreated: imported.sshKeysCreated
+      });
+      return imported;
+    } catch (error) {
+      lastError = error;
+      // A live legacy bridge that rejects this PIN is authoritative; do not
+      // send repeated guesses to other installations and trigger their lockout.
+      if (error && error.statusCode === 401) break;
     }
-    const imported = await request('/bridge/import', 'POST', token, snapshot, 12000);
-    if (!imported || imported.ok !== true || imported.imported !== true) {
-      throw new Error(imported && (imported.message || imported.error) || 'Voice Bridge configuration import failed');
-    }
-    lastVoiceConfigSyncAt = now;
-    legacySyncRetryAfter = 0;
-    console.log('[RE:Vision] standalone Voice Bridge configuration synchronized', {
-      devices: imported.deviceCount,
-      windowsAgents: imported.windowsAgentCount,
-      sshKeysCreated: imported.sshKeysCreated
-    });
-    return imported;
-  } catch (error) {
-    // The old package is expected to be unavailable after the user closes its
-    // scene. Keep using the most recently imported encrypted snapshot.
-    legacySyncRetryAfter = now + 60000;
-    console.log('[RE:Vision] legacy bridge sync unavailable; retaining cached config', String(error && error.message || error));
-    return null;
   }
+  // The old package may be unavailable after AssistServer closes its scene.
+  // Keep the last imported encrypted copy and retry later.
+  legacySyncRetryAfter = now + 60000;
+  console.log('[RE:Vision] legacy bridge sync unavailable; retaining cached config',
+    String(lastError && lastError.message || lastError || 'No legacy bridge responded'));
+  return null;
 }
 
 async function requestWithRetry(path, method, token, data, attempts, timeoutMs, onRetry) {
@@ -1104,6 +1117,15 @@ export default {
       if (error && error.statusCode === 401) {
         message = 'RE:Vision отклонил PIN доступа. Проверь PIN в настройках агента и введи тот же PIN, который показан в приложении RE:Vision.';
         detail += ' Ответ моста: HTTP 401 — сервер доступен, но PIN не совпадает.';
+      } else if (error && error.statusCode === 503
+          && error.response && error.response.error === 'voice_config_migration_required') {
+        const migrationStatus = String(error.response.migrationStatus || '');
+        message = migrationStatus === 'legacy_export_route_missing'
+          ? 'Старая диагностическая версия RE:Vision не поддерживает перенос настроек. Нужна обновлённая диагностическая сборка.'
+          : migrationStatus === 'legacy_bridge_unavailable'
+            ? 'Старый мост RE:Vision сейчас недоступен. Не удаляй приложение: требуется доступ к исходной конфигурации.'
+            : 'Не удалось перенести сохранённые настройки RE:Vision в новый Voice Bridge.';
+        detail += ' Перенос PIN и конфигурации не завершён (' + (migrationStatus || 'unknown') + ').';
       } else if (error && error.statusCode === 404) {
         message = 'RE:Vision получил запрос, но такой адрес не найден. Обнови приложение RE:Vision.';
         detail += ' Ответ моста: HTTP 404.';
