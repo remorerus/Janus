@@ -32,6 +32,7 @@ on:
       - fix/bridge-runtime-isolation-dashboard-2026-12-05
     paths:
       - "aiui/revision-voice/**"
+      - "aiui/revision-widget/**"
       - ".github/workflows/build-aiui-agent.yml"
   workflow_dispatch:
 
@@ -75,6 +76,45 @@ jobs:
         with:
           name: RE-Vision-Voice-Assistant-Source
           path: aiui/revision-voice/
+          if-no-files-found: error
+          retention-days: 14
+          include-hidden-files: true
+
+  build-widget-aix:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install AIX CLI
+        run: npm install --global @yodaos-pkg/aix-cli
+
+      - name: Validate RE:Widget AIUI project
+        run: aix check ./aiui/revision-widget
+
+      - name: Package RE:Widget AIX
+        run: |
+          mkdir -p dist
+          aix pack ./aiui/revision-widget -o ./dist/RE-Widget.aix
+
+      - name: Upload RE:Widget AIX artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RE-Widget-AIX
+          path: dist/RE-Widget.aix
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload RE:Widget source project
+        uses: actions/upload-artifact@v4
+        with:
+          name: RE-Widget-Source
+          path: aiui/revision-widget/
           if-no-files-found: error
           retention-days: 14
           include-hidden-files: true

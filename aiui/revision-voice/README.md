@@ -1,6 +1,6 @@
 # RE:Vision Voice Assistant
 
-This directory builds the Rokid AIUI voice assistant package. It is separate from the Android RE:Vision app and from the Android Voice Bridge / Bridge Lab services.
+This directory builds the voice-only Rokid AIUI agent. Widgets are shipped separately in `aiui/revision-widget`; this package contains no widgets or visual components. It is separate from the Android RE:Vision app and from the Android Voice Bridge / Bridge Lab services.
 
 ## Build
 
@@ -11,7 +11,7 @@ The GitHub Actions workflow validates the AIUI project with the Rokid AIX CLI an
 - Repository: `remorerus/Janus`
 - Branch: `revision-voice-assistant-2026-11-29`
 - Project: `aiui/revision-voice`
-- Agent ID: `1ed8094566e1419186ef12da523676ba`
+- Agent ID: `2aec20a7f5fb470f852d47a3b6db8ca2`
 
 The `.aix/agent-id` file targets the separately created Voice Assistant agent above. This package does not build or replace Android Voice Bridge or Bridge Lab.
 
