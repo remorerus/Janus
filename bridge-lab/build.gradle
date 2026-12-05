@@ -1,0 +1,28 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace 'com.remorerus.revisionbridgelab'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.remorerus.revisionbridgelab.experimental'
+        minSdk 26
+        // Match the proven RE:Vision Voice Bridge compatibility mode.
+        // Android 10+ permits WifiManager.setWifiEnabled() for legacy apps targeting <= 28.
+        targetSdk 28
+        versionCode 1
+        versionName '0.4-widget-gateway-exp'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'org.java-websocket:Java-WebSocket:1.5.7'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+}
