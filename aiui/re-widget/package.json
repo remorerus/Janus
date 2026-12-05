@@ -1,0 +1,8 @@
+{
+  "name": "re-widget-agent",
+  "version": "0.1.0",
+  "description": "Read-only persistent widgets for RE:Vision on Rokid glasses",
+  "main": "app.js",
+  "type": "module",
+  "dependencies": {}
+}

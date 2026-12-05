@@ -1,6 +1,6 @@
 {
   "agentName": "RE:Vision",
-  "agentDesc": "Голосовой помощник RE:Vision для очков Rokid: управление сохранёнными устройствами, Wi‑Fi и Windows Agent, проверка Voice Bridge и открытие полного интерфейса приложения по команде «Открой Janus». Использует штатное распознавание Rokid AIUI.",
+  "agentDesc": "Голосовой помощник RE:Vision для очков Rokid. Только голосовые команды управления сохранёнными устройствами, Wi-Fi и Windows Agent; использует штатное распознавание Rokid AIUI. Постоянные виджеты вынесены в отдельный агент RE:Widget.",
   "pages": [
     "pages/index/index",
     "pages/device-action/index",
@@ -16,28 +16,5 @@
     "viewport": {
       "width": "device-width"
     }
-  },
-  "widgets": [
-    {
-      "path": "widgets/bridge-status/index",
-      "family": "1x2",
-      "placement": "persistent",
-      "displayName": "Устройства RE:Vision",
-      "description": "Постоянный домашний статус: Wi-Fi, устройства, динамические IP, SSH и Windows Agent."
-    },
-    {
-      "path": "widgets/wifi-connection/index",
-      "family": "1x1",
-      "placement": "persistent",
-      "displayName": "Подключённая Wi-Fi сеть",
-      "description": "Показывает IPv4-адрес текущей подключённой сети Wi-Fi."
-    },
-    {
-      "path": "widgets/ping-history/index",
-      "family": "1x1",
-      "placement": "persistent",
-      "displayName": "История пинга RE:Vision",
-      "description": "Последние 24 измерения задержки для сохранённых устройств RE:Vision."
-    }
-  ]
+  }
 }

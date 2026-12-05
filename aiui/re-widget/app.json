@@ -1,0 +1,39 @@
+{
+  "agentName": "RE:Widget",
+  "agentDesc": "Отдельный агент постоянных информационных виджетов RE:Vision для Rokid. Не принимает голосовые команды и не выполняет действия. Только отображает состояние устройств, Wi-Fi/IP и историю Ping через локальный read-only gateway Bridge Lab.",
+  "pages": [
+    "pages/index/index"
+  ],
+  "permissions": [
+    "INTERNET"
+  ],
+  "window": {
+    "navigationBarTitleText": "RE:Widget",
+    "viewport": {
+      "width": "device-width"
+    }
+  },
+  "widgets": [
+    {
+      "path": "widgets/bridge-status/index",
+      "family": "1x2",
+      "placement": "persistent",
+      "displayName": "Устройства RE:Vision",
+      "description": "Постоянный статус Wi-Fi, сохранённых устройств, динамических IP, SSH и Windows Agent."
+    },
+    {
+      "path": "widgets/wifi-connection/index",
+      "family": "1x1",
+      "placement": "persistent",
+      "displayName": "Подключённая Wi-Fi сеть",
+      "description": "IPv4-адрес, шлюз и доступность шлюза текущей Wi-Fi-сети."
+    },
+    {
+      "path": "widgets/ping-history/index",
+      "family": "1x1",
+      "placement": "persistent",
+      "displayName": "История пинга RE:Vision",
+      "description": "Последние 24 измерения задержки для сохранённых устройств RE:Vision."
+    }
+  ]
+}

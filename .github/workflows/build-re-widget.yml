@@ -1,0 +1,40 @@
+name: Build RE:Widget AIX
+
+on:
+  push:
+    branches:
+      - revision-voice-rewidget-split-2026-12-05
+    paths:
+      - "aiui/re-widget/**"
+      - ".github/workflows/build-re-widget.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: re-widget-aix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-aix:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install AIX CLI
+        run: npm install --global @yodaos-pkg/aix-cli
+      - name: Validate RE:Widget project
+        run: aix check ./aiui/re-widget
+      - name: Package RE:Widget
+        run: |
+          mkdir -p dist
+          aix pack ./aiui/re-widget -o ./dist/RE-Widget.aix
+      - name: Upload RE:Widget AIX
+        uses: actions/upload-artifact@v4
+        with:
+          name: RE-Widget-AIX
+          path: dist/RE-Widget.aix
+          if-no-files-found: error
+          retention-days: 14

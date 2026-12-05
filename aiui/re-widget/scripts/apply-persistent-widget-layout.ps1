@@ -1,6 +1,9 @@
 ﻿$ErrorActionPreference = "Stop"
+$AdbPath = "C:\\platform-tools\\adb.exe"
+if (-not (Test-Path $AdbPath)) { $AdbPath = "adb" }
 
-$AgentId = "develop.rokid.agent.1ed8094566e1419186ef12da523676ba"
+$VoiceAgentId = "develop.rokid.agent.1ed8094566e1419186ef12da523676ba"
+$AgentId = "develop.rokid.agent.7c4e8a1d9b2f46a0a5d3c8e1f6b92740"
 $BridgePath = "widgets/bridge-status/index"
 $WifiPath = "widgets/wifi-connection/index"
 $PingHistoryPath = "widgets/ping-history/index"
@@ -58,7 +61,7 @@ function Invoke-Adb {
     $previousPreference = $ErrorActionPreference
     try {
         $ErrorActionPreference = "Continue"
-        $output = & adb @Arguments 2>&1
+        $output = & $AdbPath @Arguments 2>&1
         $exitCode = $LASTEXITCODE
     }
     finally {
@@ -119,7 +122,7 @@ if ($config.overlayModules) { $currentModules += @($config.overlayModules) }
 
 $expectedPaths = @($BridgePath, $WifiPath, $PingHistoryPath)
 $unexpected = @($currentModules | Where-Object {
-    $_.agentId -ne $AgentId -or $expectedPaths -notcontains $_.path
+    (@($VoiceAgentId, $AgentId) -notcontains $_.agentId) -or $expectedPaths -notcontains $_.path
 })
 if ($unexpected.Count -gt 0) {
     $details = $unexpected | ForEach-Object { "$($_.agentId) -> $($_.path) at $($_.startIndex)" }
@@ -196,7 +199,7 @@ try {
     }
 
     Write-Host ""
-    Write-Host "ГОТОВО: три виджета находятся в Permanent Widgets."
+    Write-Host "ГОТОВО: три виджета принадлежат отдельному агенту RE:Widget."
     Write-Host "bridge-status : position 0, size 2x1"
     Write-Host "wifi-connection: position 2, size 1x1"
     Write-Host "ping-history   : position 3, size 1x1"
