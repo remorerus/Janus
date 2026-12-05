@@ -102,12 +102,19 @@ export default {
         if (!(res && Number(res.statusCode) >= 200 && Number(res.statusCode) < 300
               && body && body.ok === true && Array.isArray(body.devices))) {
           const unauthorized = res && Number(res.statusCode) === 401;
+          const errorCode = body && body.error ? String(body.error) : '';
+          const detail = body && body.detail ? String(body.detail) : '';
+          const statusMessage = unauthorized
+            ? 'Проверь ключ Voice Bridge в настройках агента'
+            : errorCode === 'voice_bridge_unavailable'
+              ? 'Voice Bridge не ответил' + (detail ? ' · ' + detail : '')
+              : errorCode
+                ? 'Ошибка моста: ' + errorCode + (detail ? ' · ' + detail : '')
+                : 'Не удалось прочитать статусы устройств';
           this.setData({
             wifi: 'RE:Vision · ' + (unauthorized ? 'ключ не принят' : 'нет ответа'),
             devices: [],
-            emptyText: unauthorized
-              ? 'Проверь ключ Voice Bridge в настройках агента'
-              : 'Не удалось прочитать статусы устройств',
+            emptyText: statusMessage,
             moreText: '',
             updated: 'Проверка: ' + new Date().toLocaleTimeString(),
             state: 'offline',
@@ -174,6 +181,7 @@ export default {
       <text class="title">{{title}}</text>
       <view class="indicator {{state}}"></view>
     </view>
+    <text class="wifi-line">{{wifi}}</text>
     <view class="devices">
       <view class="device-row" ink:for="{{devices}}" ink:key="id">
         <view class="device-heading">
@@ -211,6 +219,12 @@ export default {
 .title {
   font-size: 25px;
   font-weight: 700;
+}
+.wifi-line {
+  font-size: 15px;
+  line-height: 1.0;
+  opacity: 0.9;
+  margin-bottom: 2px;
 }
 .indicator {
   width: 7px;

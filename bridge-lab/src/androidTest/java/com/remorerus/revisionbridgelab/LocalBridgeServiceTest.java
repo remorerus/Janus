@@ -15,6 +15,12 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.net.Socket;
+import java.net.ServerSocket;
+import java.io.OutputStream;
+import java.io.InputStreamReader;
+import java.io.BufferedReader;
 import org.java_websocket.WebSocket;
 import org.java_websocket.server.WebSocketServer;
 import java.util.concurrent.CountDownLatch;
@@ -202,6 +208,85 @@ public final class LocalBridgeServiceTest {
         } finally {
             context.stopService(service);
             InstrumentationRegistry.getInstrumentation().runOnMainSync(activity::finish);
+        }
+    }
+
+    @Test public void widgetDashboardAndPingHistoryProxyFromStandaloneVoiceBridge() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        ServerSocket upstream = new ServerSocket();
+        upstream.setReuseAddress(true);
+        upstream.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 38768), 4);
+
+        Thread fixture = new Thread(() -> {
+            for (int requestIndex = 0; requestIndex < 2; requestIndex++) {
+                try (Socket client = upstream.accept()) {
+                    client.setSoTimeout(3000);
+                    BufferedReader reader = new BufferedReader(
+                            new InputStreamReader(client.getInputStream(), StandardCharsets.US_ASCII));
+                    String requestLine = reader.readLine();
+                    String header;
+                    while ((header = reader.readLine()) != null && !header.isEmpty()) { }
+                    String target = requestLine == null ? "" : requestLine.split(" ")[1];
+                    int queryIndex = target.indexOf('?');
+                    String path = queryIndex >= 0 ? target.substring(0, queryIndex) : target;
+
+                    org.json.JSONObject payload = new org.json.JSONObject();
+                    payload.put("ok", true);
+                    if ("/widget-data/dashboard".equals(path)) {
+                        payload.put("wifi", new org.json.JSONObject()
+                                .put("enabled", true).put("connected", true).put("ssid", "STUDIO"));
+                        org.json.JSONObject device = new org.json.JSONObject()
+                                .put("id", 1).put("name", "STUDIO").put("online", true)
+                                .put("ip", "192.168.1.106").put("ipCurrent", true)
+                                .put("ssh", 1).put("agent", 1);
+                        payload.put("devices", new org.json.JSONArray().put(device));
+                    } else if ("/widget-data/ping-history".equals(path)) {
+                        org.json.JSONObject device = new org.json.JSONObject()
+                                .put("id", 1).put("name", "STUDIO").put("state", "online")
+                                .put("samplesMs", new org.json.JSONArray().put(12).put(18));
+                        payload.put("devices", new org.json.JSONArray().put(device));
+                    } else {
+                        payload.put("ok", false);
+                        payload.put("error", "unexpected_upstream_path");
+                    }
+
+                    byte[] body = payload.toString().getBytes(StandardCharsets.UTF_8);
+                    String headers = "HTTP/1.1 200 OK\r\n"
+                            + "Content-Type: application/json; charset=utf-8\r\n"
+                            + "Content-Length: " + body.length + "\r\n"
+                            + "Connection: close\r\n\r\n";
+                    OutputStream output = client.getOutputStream();
+                    output.write(headers.getBytes(StandardCharsets.US_ASCII));
+                    output.write(body);
+                    output.flush();
+                } catch (Exception error) {
+                    return;
+                }
+            }
+        }, "voice-bridge-widget-fixture");
+        fixture.start();
+
+        Intent service = new Intent(context, LocalBridgeService.class)
+                .setAction(LocalBridgeService.ACTION_START);
+        context.startForegroundService(service);
+        try {
+            org.json.JSONObject dashboard = new org.json.JSONObject(
+                    readWidgetEndpoint("/dashboard/status"));
+            assertTrue(dashboard.toString(), dashboard.optBoolean("ok"));
+            assertEquals("STUDIO", dashboard.getJSONArray("devices")
+                    .getJSONObject(0).getString("name"));
+            assertEquals("192.168.1.106", dashboard.getJSONArray("devices")
+                    .getJSONObject(0).getString("ip"));
+
+            org.json.JSONObject history = new org.json.JSONObject(
+                    readWidgetEndpoint("/ping/history"));
+            assertTrue(history.toString(), history.optBoolean("ok"));
+            assertEquals(2, history.getJSONArray("devices")
+                    .getJSONObject(0).getJSONArray("samplesMs").length());
+        } finally {
+            context.stopService(service);
+            upstream.close();
+            fixture.join(1500L);
         }
     }
 

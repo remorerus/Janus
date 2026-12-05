@@ -211,13 +211,13 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         VoiceBridgeAccessibilityService service = instance;
         if (service != null) {
             if (enabled) {
-                if (!BuildConfig.VOICE_BRIDGE_STANDALONE) service.startWidgetPingMonitoring();
+                service.startWidgetPingMonitoring();
                 service.startServer();
                 service.bridgeWatchdogHandler.removeCallbacks(service.bridgeWatchdog);
                 service.bridgeWatchdogHandler.postDelayed(service.bridgeWatchdog, 8_000L);
             } else {
                 service.bridgeWatchdogHandler.removeCallbacks(service.bridgeWatchdog);
-                if (!BuildConfig.VOICE_BRIDGE_STANDALONE) service.stopWidgetPingMonitoring();
+                service.stopWidgetPingMonitoring();
                 service.stopServer();
             }
         }
@@ -496,7 +496,9 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         if (BuildConfig.VOICE_BRIDGE_STANDALONE) VoiceBridgeRecoveryService.start(this);
 
         if (isBridgeEnabled(this)) {
-            if (!BuildConfig.VOICE_BRIDGE_STANDALONE) startWidgetPingMonitoring();
+            // RE:Widget owns the persistent Ping History display; keep its shared
+            // ping-pool subscription active in both integrated and standalone builds.
+            startWidgetPingMonitoring();
             startServer();
             bridgeWatchdogHandler.removeCallbacks(bridgeWatchdog);
             bridgeWatchdogHandler.postDelayed(bridgeWatchdog, 8_000L);
