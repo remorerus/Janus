@@ -296,9 +296,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 if (!MessageDigest.isEqual(
                         sourceToken.getBytes(StandardCharsets.UTF_8),
                         suppliedToken.getBytes(StandardCharsets.UTF_8))) {
-                    pinRejected = true;
                     Log.w(TAG, "Legacy export token did not match the supplied PIN on port " + legacyPort);
-                    continue;
+                    return "source_pin_rejected";
                 }
 
                 JsonObject imported = importVoiceBridgeSnapshot(rawSnapshot, suppliedToken);
