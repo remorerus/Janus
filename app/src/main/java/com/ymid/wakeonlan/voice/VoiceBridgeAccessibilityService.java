@@ -932,6 +932,15 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 }
             }
         } else if (BuildConfig.VOICE_BRIDGE_STANDALONE
+                && "GET".equals(method) && "/widget-data/dashboard".equals(path)) {
+            // Read-only status data for the separately installed Bridge Lab widget gateway.
+            // This listener is bound to 127.0.0.1; command and configuration endpoints remain PIN-protected.
+            writeResponse(socket.getOutputStream(), 200, dashboardStatus());
+        } else if (BuildConfig.VOICE_BRIDGE_STANDALONE
+                && "GET".equals(method) && "/widget-data/ping-history".equals(path)) {
+            // Read-only history only; does not execute network probes or device commands.
+            writeResponse(socket.getOutputStream(), 200, pingHistoryStatus());
+        } else if (BuildConfig.VOICE_BRIDGE_STANDALONE
                 && "GET".equals(method) && ("/dashboard/status".equals(path) || "/ping/history".equals(path))) {
             writeResponse(socket.getOutputStream(), 404, error("visual_routes_owned_by_bridge_lab"));
         } else if ("GET".equals(method) && "/dashboard/status".equals(path)) {
