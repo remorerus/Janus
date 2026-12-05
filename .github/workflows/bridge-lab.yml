@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - revision-widget-bridge-split-exp-2026-12-05
+      - fix/bridge-runtime-isolation-dashboard-2026-12-05
     paths:
       - "bridge-lab/**"
       - "settings.gradle"
