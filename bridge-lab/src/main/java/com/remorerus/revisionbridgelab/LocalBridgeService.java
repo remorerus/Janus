@@ -411,7 +411,7 @@ public final class LocalBridgeService extends Service {
             // the widget-facing HTTP facade and keeps its existing short cache.
             connection = (HttpURLConnection) new URL("http://127.0.0.1:38768" + upstreamPath).openConnection();
             connection.setRequestMethod("GET");
-            connection.setConnectTimeout(1500);
+            connection.setConnectTimeout(2500);
             connection.setReadTimeout(dashboard ? 6500 : 3000);
             connection.setRequestProperty("Accept", "application/json");
             int code = connection.getResponseCode();
