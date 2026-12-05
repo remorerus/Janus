@@ -1,5 +1,5 @@
 ﻿$ErrorActionPreference = "Stop"
-$AdbPath = "C:\\platform-tools\\adb.exe"
+$AdbPath = "C:\platform-tools\adb.exe"
 if (-not (Test-Path $AdbPath)) { $AdbPath = "adb" }
 
 $VoiceAgentId = "develop.rokid.agent.1ed8094566e1419186ef12da523676ba"
