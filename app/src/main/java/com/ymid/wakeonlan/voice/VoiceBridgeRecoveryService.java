@@ -31,7 +31,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Minimal recovery endpoint on 127.0.0.1:38762.
+ * Minimal recovery endpoint on 127.0.0.1:38762 (Release) or 38767 (Diagnostic).
  *
  * Unlike the full VoiceBridgeAccessibilityService listener, this service does
  * not depend on Android Accessibility being enabled. It exists only after the
@@ -41,8 +41,8 @@ import java.util.concurrent.TimeUnit;
 public final class VoiceBridgeRecoveryService extends Service {
     private static final String TAG = "VoiceBridgeRecovery";
     private static final String CHANNEL_ID = "revision_voice_bridge";
-    private static final int NOTIFICATION_ID = 38762;
-    private static final int PORT = 38762;
+    private static final int PORT = "diagnostic".equals(BuildConfig.BUILD_TYPE) ? 38767 : 38762;
+    private static final int NOTIFICATION_ID = PORT;
 
     private volatile boolean running;
     private volatile ServerSocket serverSocket;
