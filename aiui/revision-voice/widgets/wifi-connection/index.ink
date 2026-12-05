@@ -7,7 +7,7 @@
 </script>
 
 <script setup>
-const STATUS_URL = 'http://127.0.0.1:38763/wifi/status';
+const STATUS_URL = 'http://127.0.0.1:38764/wifi/status';
 const REFRESH_MS = 5000;
 
 function pingLabel(wifi) {
@@ -55,7 +55,7 @@ export default {
           this.setData({
             network: 'IP недоступен',
             gateway: 'ШЛЮЗ —',
-            ping: 'Voice Bridge недоступен',
+            ping: 'Bridge Lab недоступен',
             state: 'offline'
           });
           return;

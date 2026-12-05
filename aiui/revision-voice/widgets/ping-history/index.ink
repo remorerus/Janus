@@ -7,7 +7,7 @@
 </script>
 
 <script setup>
-const STATUS_URL = 'http://127.0.0.1:38763/ping/history';
+const STATUS_URL = 'http://127.0.0.1:38764/ping/history';
 const REFRESH_MS = 5000;
 const SPARK = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
 
@@ -97,7 +97,7 @@ export default {
         this.refreshing = false;
         this.setData({
           devices: [],
-          emptyText: 'Voice Bridge недоступен',
+          emptyText: 'Bridge Lab недоступен',
           updated: new Date().toLocaleTimeString(),
           state: 'offline'
         });

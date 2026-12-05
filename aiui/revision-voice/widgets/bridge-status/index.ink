@@ -7,7 +7,7 @@
 </script>
 
 <script setup>
-const BRIDGE_URL = 'http://127.0.0.1:38763/dashboard/status';
+const BRIDGE_URL = 'http://127.0.0.1:38764/dashboard/status';
 const REFRESH_MS = 30000;
 
 function formatWifi(wifi) {
@@ -134,7 +134,7 @@ export default {
         this.setData({
           wifi: 'RE:Vision · нет связи',
           devices: [],
-          emptyText: 'Локальный Voice Bridge недоступен',
+          emptyText: 'Локальный Bridge Lab недоступен',
           moreText: '',
           updated: 'Последняя проверка: ' + new Date().toLocaleTimeString(),
           state: 'offline',

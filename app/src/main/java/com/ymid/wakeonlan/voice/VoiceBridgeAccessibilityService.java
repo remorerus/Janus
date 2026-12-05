@@ -80,7 +80,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Loopback-only bridge used by the Rokid AIUI voice agent. */
 public final class VoiceBridgeAccessibilityService extends AccessibilityService {
     private static final String TAG = "RevisionVoiceBridge";
-    private static final int PORT = "diagnostic".equals(BuildConfig.BUILD_TYPE) ? 38763 : 38761;
+    private static final int PORT = 38761;
     private static final String BRIDGE_PREFS = "revision_voice_bridge";
     private static final String TOKEN_KEY = "access_token";
     private static final int MAX_AUTH_FAILURES = 5;

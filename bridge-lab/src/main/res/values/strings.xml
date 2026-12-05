@@ -1,4 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="accessibility_service_description">Выбирает указанную пользователем сеть Wi-Fi и переключает Wi-Fi в системных настройках по голосовой команде. Служба анализирует только открытые окна Android Settings и System UI; включается пользователем вручную.</string>
-</resources>
