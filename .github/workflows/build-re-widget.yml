@@ -31,6 +31,14 @@ jobs:
         run: |
           mkdir -p dist
           aix pack ./aiui/re-widget -o ./dist/RE-Widget.aix
+      - name: Upload RE:Widget layout migration script
+        uses: actions/upload-artifact@v4
+        with:
+          name: RE-Widget-Layout-Installer
+          path: aiui/re-widget/scripts/apply-persistent-widget-layout.ps1
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Upload RE:Widget AIX
         uses: actions/upload-artifact@v4
         with:
