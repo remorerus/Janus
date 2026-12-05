@@ -60,6 +60,9 @@ import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.io.InputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URLDecoder;
@@ -239,6 +242,111 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     }
 
     /** Loopback bridge only; throttle failed PIN guesses to reduce the risk of a short PIN. */
+    /**
+     * First-use migration for the standalone Voice Bridge.
+     *
+     * The AIUI agent already holds the user's existing RE:Vision PIN and sends
+     * it in X-Revision-Token. Use that same PIN to export the configuration
+     * from the installed legacy companion, then import it into this package
+     * before authenticating the original request. No PIN is reset or generated.
+     *
+     * Diagnostic RE:Vision uses 38766; Release uses 38761. 38763 is retained
+     * only as a compatibility source for older installations.
+     */
+    private String tryImportLegacyVoiceConfig(String suppliedToken) {
+        if (!BuildConfig.VOICE_BRIDGE_STANDALONE) return "not_standalone";
+        if (suppliedToken == null || !suppliedToken.matches("\\d{4}")) return "pin_missing";
+        android.content.SharedPreferences prefs = getSharedPreferences(BRIDGE_PREFS, MODE_PRIVATE);
+        if (prefs.getBoolean("voice_config_imported", false)) return "already_imported";
+
+        int[] legacyPorts = {38766, 38761, 38763};
+        boolean pinRejected = false;
+        boolean exportRouteMissing = false;
+        for (int legacyPort : legacyPorts) {
+            HttpURLConnection connection = null;
+            try {
+                URL url = new URL("http://127.0.0.1:" + legacyPort + "/bridge/export");
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setRequestMethod("GET");
+                connection.setConnectTimeout(1200);
+                connection.setReadTimeout(3500);
+                connection.setUseCaches(false);
+                connection.setRequestProperty("X-Revision-Token", suppliedToken);
+                int status = connection.getResponseCode();
+
+                if (status == 404) {
+                    exportRouteMissing = true;
+                    Log.w(TAG, "Legacy bridge on port " + legacyPort + " has no /bridge/export route");
+                    continue;
+                }
+                if (status == 401) {
+                    pinRejected = true;
+                    Log.w(TAG, "Legacy bridge on port " + legacyPort + " rejected the supplied PIN");
+                    continue;
+                }
+                if (status != 200) {
+                    Log.w(TAG, "Legacy export on port " + legacyPort + " returned HTTP " + status);
+                    continue;
+                }
+
+                String rawSnapshot = readLegacyExportBody(connection);
+                JsonObject snapshot = JsonParser.parseString(rawSnapshot).getAsJsonObject();
+                String sourceToken = snapshot.has("accessToken")
+                        ? snapshot.get("accessToken").getAsString() : "";
+                if (!MessageDigest.isEqual(
+                        sourceToken.getBytes(StandardCharsets.UTF_8),
+                        suppliedToken.getBytes(StandardCharsets.UTF_8))) {
+                    pinRejected = true;
+                    Log.w(TAG, "Legacy export token did not match the supplied PIN on port " + legacyPort);
+                    continue;
+                }
+
+                JsonObject imported = importVoiceBridgeSnapshot(rawSnapshot, suppliedToken);
+                boolean importOk = imported.has("ok") && imported.get("ok").getAsBoolean();
+                if (!importOk) {
+                    Log.e(TAG, "Legacy configuration import failed on port " + legacyPort
+                            + ": " + imported);
+                    return "snapshot_import_failed";
+                }
+
+                prefs.edit()
+                        .putString(TOKEN_KEY, suppliedToken)
+                        .putBoolean("voice_config_imported", true)
+                        .putLong("voice_config_imported_at", System.currentTimeMillis())
+                        .putInt("voice_config_imported_from_port", legacyPort)
+                        .commit();
+                Log.i(TAG, "Imported existing RE:Vision configuration from 127.0.0.1:"
+                        + legacyPort + "; original PIN preserved");
+                return "imported";
+            } catch (java.net.ConnectException | java.net.SocketTimeoutException unavailable) {
+                Log.i(TAG, "Legacy bridge not reachable on port " + legacyPort);
+            } catch (Exception failure) {
+                Log.w(TAG, "Legacy configuration migration failed on port " + legacyPort,
+                        failure);
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }
+        if (pinRejected) return "source_pin_rejected";
+        if (exportRouteMissing) return "legacy_export_route_missing";
+        return "legacy_bridge_unavailable";
+    }
+
+    private static String readLegacyExportBody(HttpURLConnection connection) throws Exception {
+        try (InputStream input = connection.getInputStream();
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192];
+            int total = 0;
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                total += count;
+                if (total > 262144) throw new IllegalStateException("legacy_snapshot_too_large");
+                output.write(buffer, 0, count);
+            }
+            return output.toString("UTF-8");
+        }
+    }
+
     private synchronized boolean isAuthorized(String suppliedToken) {
         long now = System.currentTimeMillis();
         if (now < authBlockedUntilMs) return false;
@@ -740,6 +848,16 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         boolean initialVoiceImport = BuildConfig.VOICE_BRIDGE_STANDALONE
                 && "POST".equals(method) && "/bridge/import".equals(path)
                 && !getSharedPreferences(BRIDGE_PREFS, MODE_PRIVATE).getBoolean("voice_config_imported", false);
+        String migrationResult = "not_required";
+        boolean voiceConfigImported = BuildConfig.VOICE_BRIDGE_STANDALONE
+                && getSharedPreferences(BRIDGE_PREFS, MODE_PRIVATE)
+                        .getBoolean("voice_config_imported", false);
+        if (BuildConfig.VOICE_BRIDGE_STANDALONE && protectedEndpoint
+                && !initialVoiceImport && !voiceConfigImported) {
+            migrationResult = tryImportLegacyVoiceConfig(suppliedToken);
+            voiceConfigImported = getSharedPreferences(BRIDGE_PREFS, MODE_PRIVATE)
+                    .getBoolean("voice_config_imported", false);
+        }
         boolean authorized = !protectedEndpoint;
         if (protectedEndpoint && initialVoiceImport) {
             try {
@@ -756,8 +874,17 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             authorized = isAuthorized(suppliedToken);
         }
         if (protectedEndpoint && !authorized) {
-            Log.w(TAG, "HTTP 401 for " + path);
-            writeResponse(socket.getOutputStream(), 401, error("unauthorized"));
+            if (BuildConfig.VOICE_BRIDGE_STANDALONE && !voiceConfigImported
+                    && !initialVoiceImport && !"source_pin_rejected".equals(migrationResult)) {
+                JsonObject migrationError = error("voice_config_migration_required");
+                migrationError.addProperty("migrationStatus", migrationResult);
+                migrationError.addProperty("sourcePortsTried", "38766,38761,38763");
+                Log.w(TAG, "HTTP 503 for " + path + "; migrationStatus=" + migrationResult);
+                writeResponse(socket.getOutputStream(), 503, migrationError);
+            } else {
+                Log.w(TAG, "HTTP 401 for " + path);
+                writeResponse(socket.getOutputStream(), 401, error("unauthorized"));
+            }
             return;
         }
         if ("GET".equals(method) && "/health".equals(path)) {
@@ -771,6 +898,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                     .getBoolean("voice_config_imported", false));
             response.addProperty("configImportedAt", getSharedPreferences(BRIDGE_PREFS, MODE_PRIVATE)
                     .getLong("voice_config_imported_at", 0L));
+            response.addProperty("configImportedFromPort", getSharedPreferences(BRIDGE_PREFS, MODE_PRIVATE)
+                    .getInt("voice_config_imported_from_port", 0));
             response.addProperty("accessibilityEnabled", isAccessibilityEnabled(this));
             response.addProperty("accessibilityConnected", instance != null);
             response.addProperty("mainServerRunning", isBridgeServerActive());
@@ -2369,7 +2498,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
         String reason = status == 200 ? "OK" : status == 401 ? "Unauthorized" :
                 status == 403 ? "Forbidden" : status == 404 ? "Not Found" :
-                status == 413 ? "Payload Too Large" : "Bad Request";
+                status == 413 ? "Payload Too Large" : status == 503 ? "Service Unavailable" :
+                "Bad Request";
         String headers = "HTTP/1.1 " + status + " " + reason + "\r\n" +
                 "Content-Type: application/json; charset=utf-8\r\n" +
                 "Access-Control-Allow-Origin: *\r\n" +
