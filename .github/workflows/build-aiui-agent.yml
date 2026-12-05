@@ -2,7 +2,7 @@ name: Build RE:Vision AIUI Agent
 # Agent bridge diagnostics rebuild
 # AIX artifact packaging retry
 # Wi-Fi location diagnostics rebuild
-# Home Wi-Fi badge and RE:Vision display-name rebuild
+# Home Wi-Fi badge, Ping History, and Wi-Fi gateway ping rebuild
 
 on:
   push:
@@ -26,6 +26,7 @@ on:
       - revision-glasses-home-widget-2026-12-03
       - revision-pr17-aix-widget-package-2026-12-04
       - revision-pr18-widget-data-test-2026-12-04
+      - revision-two-persistent-widgets-ip-2026-12-04
     paths:
       - "aiui/revision-voice/**"
       - ".github/workflows/build-aiui-agent.yml"

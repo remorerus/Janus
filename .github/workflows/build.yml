@@ -1,4 +1,4 @@
-run-name: RE:Vision signed APK build (${{ github.ref_name }}) # Windows Agent controls, persistent device ordering, and 1.9.25 diagnostics rebuild
+run-name: RE:Vision signed APK build (${{ github.ref_name }}) # Windows Agent controls, persistent device ordering, and Wi-Fi gateway ping diagnostics rebuild
 name: Build RE:Vision APK
 
 on:
@@ -29,6 +29,7 @@ on:
       - revision-pr14-wifi-overlay-restore-2026-12-03
       - revision-pr16-home-only-wifi-overlay-2026-12-04
       - revision-pr18-widget-data-test-2026-12-04
+      - revision-two-persistent-widgets-ip-2026-12-04
     paths:
       - "app/**"
       - "command-manager/**"
