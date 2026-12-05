@@ -60,7 +60,7 @@ public final class LocalBridgeService extends Service {
     private static final long DASHBOARD_CACHE_MS = 20_000L;
     private static final long PING_HISTORY_CACHE_MS = 4_500L;
     private static final String CHANNEL = "revision_bridge_lab";
-    private static final String JANUS_PACKAGE = "com.ymid.wakeonlan";
+    private static final String[] JANUS_PACKAGES = {"com.ymid.wakeonlan.diagnostic", "com.ymid.wakeonlan"};
     private WebSocketServer server;
     private volatile ServerSocket httpServerSocket;
     private volatile Thread httpServerThread;
@@ -795,12 +795,20 @@ public final class LocalBridgeService extends Service {
                 break;
             }
             case "open_janus": {
-                Intent launch = getPackageManager().getLaunchIntentForPackage(JANUS_PACKAGE);
+                Intent launch = null;
+                String targetPackage = "";
+                for (String candidate : JANUS_PACKAGES) {
+                    launch = getPackageManager().getLaunchIntentForPackage(candidate);
+                    if (launch != null) {
+                        targetPackage = candidate;
+                        break;
+                    }
+                }
                 if (launch == null) {
                     response.put("ok", false);
                     response.put("error", "janus_not_found");
-                    response.put("package", JANUS_PACKAGE);
-                    response.put("detail", "На устройстве не найдено установленное приложение RE:Vision / Janus.");
+                    response.put("checkedPackages", new JSONArray(JANUS_PACKAGES));
+                    response.put("detail", "Не найдено установленное приложение RE:Vision.");
                     break;
                 }
                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -808,8 +816,8 @@ public final class LocalBridgeService extends Service {
                 response.put("ok", launched);
                 response.put("accepted", launched);
                 if (!launched) response.put("error", "janus_launch_blocked");
-                response.put("package", JANUS_PACKAGE);
-                response.put("message", "Запрос на открытие Janus передан Android.");
+                response.put("package", targetPackage);
+                response.put("message", "Запрос на открытие RE:Vision передан Android.");
                 break;
             }
             default:
@@ -887,6 +895,7 @@ public final class LocalBridgeService extends Service {
         String ssid = "";
         String ipAddress = "";
         String gatewayAddress = "";
+        boolean ssidResolvedFromSavedNetworkId = false;
         WifiInfo info = null;
         if (connected && cm != null) {
             try {
@@ -916,6 +925,22 @@ public final class LocalBridgeService extends Service {
             try {
                 info = wifi.getConnectionInfo();
                 if (info != null && info.getSSID() != null) ssid = info.getSSID().replace("\"", "");
+                if ((ssid.isEmpty() || "<unknown ssid>".equalsIgnoreCase(ssid))
+                        && info != null && info.getNetworkId() >= 0
+                        && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+                                == PackageManager.PERMISSION_GRANTED) {
+                    java.util.List<WifiConfiguration> saved = wifi.getConfiguredNetworks();
+                    if (saved != null) {
+                        for (WifiConfiguration config : saved) {
+                            if (config != null && config.networkId == info.getNetworkId()
+                                    && config.SSID != null) {
+                                ssid = config.SSID.replace("\"", "");
+                                ssidResolvedFromSavedNetworkId = true;
+                                break;
+                            }
+                        }
+                    }
+                }
                 if (ipAddress.isEmpty() && info != null && info.getIpAddress() != 0) {
                     int ip = info.getIpAddress();
                     ipAddress = (ip & 0xff) + "." + ((ip >> 8) & 0xff) + "." + ((ip >> 16) & 0xff) + "." + ((ip >> 24) & 0xff);
@@ -927,6 +952,7 @@ public final class LocalBridgeService extends Service {
         if ("<unknown ssid>".equalsIgnoreCase(ssid)) ssid = "";
         state.put("ssid", ssid);
         state.put("ssidAvailable", !ssid.isEmpty());
+        state.put("ssidResolvedFromSavedNetworkId", ssidResolvedFromSavedNetworkId);
         state.put("ipAddress", ipAddress);
         state.put("gatewayAddress", gatewayAddress);
         if (!gatewayAddress.isEmpty() && active != null) requestGatewayPing(gatewayAddress, active);
