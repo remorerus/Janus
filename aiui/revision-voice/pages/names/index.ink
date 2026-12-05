@@ -7,7 +7,11 @@
 
 <script setup>
 const BRIDGE = 'http://127.0.0.1:38768';
-const LEGACY_BRIDGE = 'http://127.0.0.1:38761';
+const LEGACY_BRIDGES = [
+  'http://127.0.0.1:38766', // RE:Vision Diagnostic currently installed on Rokid
+  'http://127.0.0.1:38761', // RE:Vision Release
+  'http://127.0.0.1:38763'  // older bridge compatibility
+];
 const TOKEN_KEY = 'revision_bridge_token';
 const COMMANDS_KEY = 'revision_wifi_command_names';
 
@@ -47,42 +51,46 @@ function readMappings() {
   } catch (e) { console.warn('[RE:Vision] cannot parse legacy Wi-Fi mappings', e); return []; }
 }
 
-function syncLegacyConfig(token) {
-  return new Promise(resolve => {
+function requestLegacyJson(url, method, token, data) {
+  return new Promise((resolve, reject) => {
     wx.request({
-      url: LEGACY_BRIDGE + '/bridge/export',
-      method: 'GET',
+      url, method,
       header: { 'content-type': 'application/json', 'X-Revision-Token': token },
+      data,
       dataType: 'json',
-      timeout: 5000,
+      timeout: method === 'GET' ? 7000 : 12000,
       success: result => {
-        let snapshot = result && result.data;
-        if (typeof snapshot === 'string') { try { snapshot = JSON.parse(snapshot); } catch (e) {} }
-        if (!(snapshot && snapshot.ok !== false && Number(snapshot.schemaVersion) === 1)) {
-          resolve(false);
-          return;
+        let body = result && result.data;
+        if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) {} }
+        const status = Number(result && result.statusCode || 0);
+        if (status >= 200 && status < 300 && body && body.ok === true) resolve(body);
+        else {
+          const error = new Error(body && body.error || 'HTTP ' + status);
+          error.statusCode = status;
+          reject(error);
         }
-        wx.request({
-          url: BRIDGE + '/bridge/import',
-          method: 'POST',
-          header: { 'content-type': 'application/json', 'X-Revision-Token': token },
-          data: snapshot,
-          dataType: 'json',
-          timeout: 10000,
-          success: imported => {
-            const body = imported && imported.data;
-            resolve(Number(imported && imported.statusCode || 0) >= 200
-              && Number(imported && imported.statusCode || 0) < 300
-              && body && body.ok === true && body.imported === true);
-          },
-          fail: () => resolve(false)
-        });
       },
-      fail: () => resolve(false)
+      fail: error => reject(new Error(error && error.errMsg || 'Локальный мост недоступен'))
     });
   });
 }
 
+async function syncLegacyConfig(token) {
+  if (!token) return false;
+  for (const legacyBridge of LEGACY_BRIDGES) {
+    try {
+      const snapshot = await requestLegacyJson(legacyBridge + '/bridge/export', 'GET', token);
+      if (!snapshot || Number(snapshot.schemaVersion) !== 1) continue;
+      const imported = await requestLegacyJson(BRIDGE + '/bridge/import', 'POST', token, snapshot);
+      if (imported && imported.ok === true && imported.imported === true) return true;
+    } catch (error) {
+      // A 401 from a live source means the PIN is wrong; do not probe other
+      // packages with the same PIN and consume their authentication attempts.
+      if (error && error.statusCode === 401) return false;
+    }
+  }
+  return false;
+}
 function requestMappings(token, method, rows) {
   return new Promise((resolve, reject) => {
     wx.request({ url: BRIDGE + '/wifi/command-names', method,
