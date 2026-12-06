@@ -16,21 +16,5 @@
     "viewport": {
       "width": "device-width"
     }
-  },
-  "widgets": [
-    {
-      "path": "widgets/bridge-status/index",
-      "family": "1x2",
-      "placement": "persistent",
-      "displayName": "Устройства RE:Vision",
-      "description": "Постоянный домашний статус: Wi-Fi, устройства, динамические IP, SSH и Windows Agent."
-    },
-    {
-      "path": "widgets/wifi-connection/index",
-      "family": "1x1",
-      "placement": "persistent",
-      "displayName": "Подключённая Wi-Fi сеть",
-      "description": "Показывает только SSID текущей подключённой точки доступа."
-    }
-  ]
+  }
 }
