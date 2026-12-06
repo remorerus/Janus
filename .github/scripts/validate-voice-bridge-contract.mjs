@@ -33,7 +33,8 @@ const routes = [
 
 for (const [route, label] of routes) {
   check(service.includes('"'+route+'".equals(path)'), "Android bridge route missing: " + route + " (" + label + ")");
-  check(agent.includes("'" + route + "'"), "AIUI agent route missing: " + route + " (" + label + ")");
+  const agentRoute = route === "/status" ? "'/status?deviceId='" : "'" + route + "'";
+  check(agent.includes(agentRoute), "AIUI agent route missing: " + route + " (" + label + ")");
 }
 check(service.includes('path.startsWith("/windows/command/")'), "Android bridge Windows command route missing");
 check(agent.includes("'/windows/command/' +"), "AIUI Windows command path builder missing");
@@ -44,7 +45,7 @@ check(bridgeSettings.includes("[38761, 38762]"), "AIUI recovery page must prefer
 check(service.includes("getRequestExecutor().execute("), "Main HTTP listener must dispatch requests concurrently");
 check(service.includes("new ArrayBlockingQueue<>(16)"), "HTTP request queue must remain bounded");
 check(recovery.includes("VoiceBridgeAccessibilityService.ensureServerRunning()"), "Recovery foreground service must supervise the main bridge");
-check(service.includes("ssid.toLowerCase() === candidate.toLowerCase()"), "Studio/STUDIO trusted SSID case resolution is missing");
+check(agent.includes("ssid.toLowerCase() === candidate.toLowerCase()"), "Studio/STUDIO trusted SSID case resolution is missing");
 
 if (failures.length) {
   console.error("RE:Vision Voice Bridge contract validation failed:");
