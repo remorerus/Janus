@@ -58,6 +58,13 @@ test('query decoding is bounded and malformed escapes do not throw', () => {
   assert.deepEqual(Array.from(hooks.parseCommandAlternatives('not-json')), []);
 });
 
+test('agent instructions do not route ordinary shutdown to the legacy Windows action', () => {
+  const instructions = readFileSync(new URL('../AGENTS.md', import.meta.url), 'utf8');
+  assert.match(instructions, /Обычное выключение компьютера всегда направляй как `shutdown`/);
+  assert.match(instructions, /`windows_shutdown` — только устаревший совместимый Intent/);
+  assert.doesNotMatch(instructions, /`windows_shutdown` — выключить STUDIO PC/);
+});
+
 test('exact saved device name wins over partial aliases', () => {
   const { hooks } = createRuntime();
   const devices = [{ id: 1, name: 'STUDIO PC' }, { id: 2, name: 'Studio Local' }];
