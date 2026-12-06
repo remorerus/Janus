@@ -12,7 +12,7 @@ if (firebaseConfigured) {
 
 android {
     defaultConfig {
-        versionCode 133 // 1.9.26: 38761 concurrent request handling and recovery supervision
+        versionCode 134 // 1.9.26 voice-only application shell; Voice Bridge ports 38761/38762
         buildConfigField 'boolean', 'FIREBASE_CONFIGURED', firebaseConfigured.toString()
     }
     buildFeatures {
