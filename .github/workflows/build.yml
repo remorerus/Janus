@@ -99,7 +99,7 @@ jobs:
       - name: Run Android startup smoke test
         id: startup_smoke
         continue-on-error: true
-        timeout-minutes: 2
+        timeout-minutes: 10
         uses: reactivecircus/android-emulator-runner@v2
         env:
           # GitHub-hosted Linux runners may not expose /dev/kvm. Without KVM,
