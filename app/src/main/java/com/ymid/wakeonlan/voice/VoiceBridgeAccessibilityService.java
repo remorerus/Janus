@@ -43,7 +43,11 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 /** Loopback-only bridge used by the Rokid AIUI voice agent. */
@@ -56,6 +60,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     private static final long AUTH_LOCKOUT_MS = 30_000L;
     private int authFailureCount;
     private long authBlockedUntilMs;
+    // One state-changing operation at a time; read-only health/status requests remain concurrent.
+    private final Semaphore commandExecutionGate = new Semaphore(1, true);
 
     /** Android-controlled Accessibility state; this app never enables it silently. */
     public static boolean isAccessibilityEnabled(Context context) {
@@ -483,6 +489,15 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
      * bounded backoff instead of leaving a dead serverThread behind until Android reconnects us.
      */
     private void serve() {
+        ThreadPoolExecutor requestWorkers = new ThreadPoolExecutor(
+                4, 4, 30L, TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(16),
+                runnable -> {
+                    Thread thread = new Thread(runnable, "revision-voice-http-request");
+                    thread.setDaemon(true);
+                    return thread;
+                },
+                new ThreadPoolExecutor.AbortPolicy());
         long retryDelayMs = 1_000L;
         while (running) {
             try (ServerSocket listener = new ServerSocket()) {
@@ -493,14 +508,35 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 Log.i(TAG, "Voice bridge listening on 127.0.0.1:" + PORT);
 
                 while (running) {
-                    try (Socket client = listener.accept()) {
-                        client.setSoTimeout(10_000);
-                        handle(client);
+                    Socket accepted = null;
+                    try {
+                        accepted = listener.accept();
+                        accepted.setSoTimeout(10_000);
+                        final Socket client = accepted;
+                        requestWorkers.execute(() -> {
+                            try (Socket requestSocket = client) {
+                                handle(requestSocket);
+                            } catch (Exception e) {
+                                if (running) Log.w(TAG, "Voice bridge request failed", e);
+                            }
+                        });
+                    } catch (RejectedExecutionException e) {
+                        if (accepted != null) {
+                            try (Socket rejected = accepted) {
+                                JsonObject response = error("server_busy");
+                                response.addProperty("detail", "Voice Bridge request capacity is temporarily full.");
+                                writeResponse(rejected.getOutputStream(), 503, response);
+                            } catch (Exception writeError) {
+                                if (running) Log.w(TAG, "Could not return busy response", writeError);
+                            }
+                        }
                     } catch (java.net.SocketException e) {
+                        if (accepted != null) try { accepted.close(); } catch (Exception ignored) { }
                         if (running) Log.w(TAG, "Voice bridge listener interrupted; will retry", e);
                         break;
                     } catch (Exception e) {
-                        if (running) Log.w(TAG, "Voice bridge request failed", e);
+                        if (accepted != null) try { accepted.close(); } catch (Exception ignored) { }
+                        if (running) Log.w(TAG, "Voice bridge accept failed", e);
                     }
                 }
             } catch (Exception e) {
@@ -520,6 +556,13 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             }
         }
 
+        requestWorkers.shutdown();
+        try {
+            if (!requestWorkers.awaitTermination(2, TimeUnit.SECONDS)) requestWorkers.shutdownNow();
+        } catch (InterruptedException e) {
+            requestWorkers.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
         synchronized (this) {
             if (serverThread == Thread.currentThread()) serverThread = null;
         }
@@ -600,6 +643,14 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             writeResponse(socket.getOutputStream(), 401, error("unauthorized"));
             return;
         }
+        boolean serializedOperation = "POST".equals(method) || "PUT".equals(method);
+        if (serializedOperation && !commandExecutionGate.tryAcquire()) {
+            JsonObject response = error("command_in_progress");
+            response.addProperty("detail", "Another state-changing command is still running.");
+            writeResponse(socket.getOutputStream(), 409, response);
+            return;
+        }
+        try {
         if ("GET".equals(method) && "/health".equals(path)) {
             JsonObject response = new JsonObject();
             response.addProperty("ok", true);
@@ -710,6 +761,9 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             }
         } else {
             writeResponse(socket.getOutputStream(), 404, error("not_found"));
+        }
+        } finally {
+            if (serializedOperation) commandExecutionGate.release();
         }
     }
 
@@ -1797,7 +1851,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
         String reason = status == 200 ? "OK" : status == 401 ? "Unauthorized" :
                 status == 403 ? "Forbidden" : status == 404 ? "Not Found" :
-                status == 413 ? "Payload Too Large" : "Bad Request";
+                status == 409 ? "Conflict" : status == 413 ? "Payload Too Large" :
+                status == 503 ? "Service Unavailable" : "Bad Request";
         String headers = "HTTP/1.1 " + status + " " + reason + "\r\n" +
                 "Content-Type: application/json; charset=utf-8\r\n" +
                 "Content-Length: " + bytes.length + "\r\n" +

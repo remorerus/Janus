@@ -1122,6 +1122,12 @@ export default {
       if (error && error.statusCode === 401) {
         message = 'RE:Vision отклонил PIN доступа. Проверь PIN в настройках агента и введи тот же PIN, который показан в приложении RE:Vision.';
         detail += ' Ответ моста: HTTP 401 — сервер доступен, но PIN не совпадает.';
+      } else if (error && error.statusCode === 409) {
+        message = 'Предыдущая команда RE:Vision ещё выполняется. Дождись её ответа и повтори новую команду.';
+        detail += ' Android Bridge защищён от одновременного выполнения нескольких изменяющих операций.';
+      } else if (error && error.statusCode === 503) {
+        message = 'Voice Bridge временно занят обработкой запросов. Повтори команду через несколько секунд.';
+        detail += ' Сервер ограничил очередь, чтобы не зависнуть под нагрузкой.';
       } else if (error && error.statusCode === 404) {
         message = 'RE:Vision получил запрос, но такой адрес не найден. Обнови приложение RE:Vision.';
         detail += ' Ответ моста: HTTP 404.';
