@@ -340,7 +340,9 @@ function returnToMainVoicePage(page) {
       if (typeof getCurrentPages === 'function') {
         const stack = getCurrentPages();
         if (Array.isArray(stack) && stack.length > 1) {
-          delta = Math.min(2, stack.length - 1);
+          // Unwind every transient AIUI page, not just the last two.
+          // Otherwise nested pages can accumulate across repeated commands.
+          delta = stack.length - 1;
         }
       }
     } catch (stackError) {

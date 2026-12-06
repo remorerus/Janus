@@ -117,6 +117,25 @@ test('unloading an action page aborts its pending bridge request without speakin
   assert.equal(runtime.speech.length, 0);
 });
 
+test('voice return unwinds all transient pages to the root', () => {
+  let requestedDelta = 0;
+  const context = {
+    wx: { navigateBack(options) { requestedDelta = options.delta; if (options.success) options.success(); } },
+    getCurrentPages() { return [{}, {}, {}, {}]; },
+    console: { log() {}, warn() {}, error() {} },
+    clearTimeout,
+    setTimeout,
+    Promise
+  };
+  const executable = match[1]
+    .replace('export default {', 'globalThis.pageDefinition = {')
+    + '
+ globalThis.testHooks = { returnToMainVoicePage };';
+  vm.runInNewContext(executable, context, { timeout: 1500 });
+  context.testHooks.returnToMainVoicePage({});
+  assert.equal(requestedDelta, 3);
+});
+
 test('TTS task creation watchdog falls back when synthesis never resolves', () => {
   const timers = new Map();
   let nextTimer = 1;
