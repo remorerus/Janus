@@ -45,14 +45,19 @@ function readMappings() {
   try {
     const parsed = typeof raw === 'string' ? JSON.parse(raw || '[]') : raw;
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(row => row && typeof row.ssid === 'string' && typeof row.commandName === 'string')
-      .map(row => ({
-        id: String(row.id || (row.ssid + ':' + row.commandName)),
-        ssid: row.ssid,
-        commandName: row.commandName,
-        phrases: Array.isArray(row.phrases) ? row.phrases : [],
-        phrasesLabel: Array.isArray(row.phrases) && row.phrases.length ? row.phrases.join(', ') : 'нет'
-      }));
+    return parsed.filter(row => row && typeof row.ssid === 'string' &&
+      (typeof row.commandName === 'string' || typeof row.name === 'string'))
+      .map(row => {
+        const commandName = typeof row.commandName === 'string' && row.commandName
+          ? row.commandName : String(row.name || '');
+        return {
+          id: String(row.id || (row.ssid + ':' + commandName)),
+          ssid: row.ssid,
+          commandName,
+          phrases: Array.isArray(row.phrases) ? row.phrases : [],
+          phrasesLabel: Array.isArray(row.phrases) && row.phrases.length ? row.phrases.join(', ') : 'нет'
+        };
+      });
   } catch (e) {
     console.warn('[RE:Vision] cannot parse Wi-Fi command mappings', e);
     return [];
