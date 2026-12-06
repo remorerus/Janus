@@ -716,8 +716,9 @@ export default {
           const candidate = mapping.ssid || rawNetworkName;
           const exactTrusted = trusted.networks
             .map(item => String(item && item.ssid || '').trim())
-            // SSIDs are case-sensitive: compare the canonical saved value exactly.
-            .filter(ssid => ssid && ssid === candidate);
+            // Built-in aliases may differ only in letter case (Studio / STUDIO).
+            // Keep and send the exact canonical SSID returned by RE:Vision.
+            .filter(ssid => ssid && ssid.toLowerCase() === candidate.toLowerCase());
           if (exactTrusted.length !== 1) {
             const message = exactTrusted.length > 1
               ? 'Найдено несколько одинаковых имён Wi-Fi. Проверь список доверенных сетей RE:Vision.'
