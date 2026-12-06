@@ -23,6 +23,7 @@ on:
       - revision-fix-active-ip-agent-status-2026-11-27
       - revision-1.9.25-agent-controls-reorder-2026-11-27
       - revision-voice-agent-restored-1.9.25-2026-12-01
+      - fix/revision-1.9.25-38761-voice-stability-2026-12-06
     paths:
       - "app/**"
       - "*.gradle"
@@ -43,6 +44,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Validate RE:Vision Voice Bridge contract
+        run: node .github/scripts/validate-voice-bridge-contract.mjs
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
