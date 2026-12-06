@@ -65,7 +65,7 @@ function resolveWifiCommandNetwork(value) {
   if (exact.length > 1) return { ssid: '', error: 'ambiguous' };
 
   // Built-in names are exact aliases only. Do not let generic words select a network.
-  if (['студио', 'studio'].includes(wanted)) return { ssid: 'STUDIO', error: '' };
+  if (['студио', 'studio'].includes(wanted)) return { ssid: 'Local_Network_5G', error: '' };
   if (['локалнетворк', 'localnetwork', 'локалнетворк5g', 'localnetwork5g'].includes(wanted)) {
     return { ssid: 'Local_Network_5G', error: '' };
   }
