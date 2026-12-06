@@ -24,6 +24,7 @@ on:
       - revision-command-manager-android-2026-12-01
       - revision-wifi-status-overlay-2026-12-03
       - revision-glasses-home-widget-2026-12-03
+      - revision-pr14-wifi-overlay-restore-2026-12-03
     paths:
       - "aiui/revision-voice/**"
       - ".github/workflows/build-aiui-agent.yml"
@@ -47,6 +48,9 @@ jobs:
 
       - name: Install AIX CLI
         run: npm install --global @yodaos-pkg/aix-cli
+
+      - name: Test AIUI runtime safeguards
+        run: node --test ./aiui/revision-voice/tests/*.test.mjs
 
       - name: Validate AIUI project
         run: aix check ./aiui/revision-voice

@@ -9,7 +9,6 @@ The GitHub Actions workflow validates the AIUI project with the Rokid AIX CLI an
 ## Import
 
 - Repository: `remorerus/Janus`
-- Branch: `revision-voice-assistant-2026-11-29`
 - Project: `aiui/revision-voice`
 - Agent ID: `1ed8094566e1419186ef12da523676ba`
 

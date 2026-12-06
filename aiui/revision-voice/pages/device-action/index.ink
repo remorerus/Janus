@@ -164,50 +164,80 @@ function request(path, method, token, data, timeoutMs) {
       reject(error);
       return;
     }
+
+    const effectiveTimeout = Number(timeoutMs) > 0 ? Number(timeoutMs) : 12000;
+    let settled = false;
+    let requestTask = null;
+    let watchdog = null;
+    const finish = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      if (watchdog) clearTimeout(watchdog);
+      watchdog = null;
+      callback(value);
+    };
+
+    watchdog = setTimeout(() => {
+      const error = new Error('Истекло время ожидания ответа локального моста');
+      error.stage = path;
+      error.networkFailure = true;
+      finish(reject, error);
+      try {
+        if (requestTask && typeof requestTask.abort === 'function') requestTask.abort();
+      } catch (abortError) {
+        console.warn('[RE:Vision] request abort failed', abortError);
+      }
+    }, effectiveTimeout + 1200);
+
     const header = { 'content-type': 'application/json' };
     if (token) header['X-Revision-Token'] = token;
-    wx.request({
-      url: BRIDGE + path,
-      method: method || 'GET',
-      header,
-      data,
-      dataType: 'json',
-      timeout: timeoutMs || 12000,
-      success(res) {
-        const status = Number(res && res.statusCode || 0);
-        let body = res && res.data;
-        if (typeof body === 'string') {
-          try { body = JSON.parse(body); } catch (e) {}
-        }
-        if (status >= 200 && status < 300) {
-          resolve(body);
-        } else {
-          const serverDetail = body && (body.detail || body.message || body.error);
-          const error = new Error(serverDetail
-            ? 'HTTP ' + status + ': ' + String(serverDetail)
-            : 'HTTP ' + status);
-          error.statusCode = status;
+    try {
+      requestTask = wx.request({
+        url: BRIDGE + path,
+        method: method || 'GET',
+        header,
+        data,
+        dataType: 'json',
+        timeout: effectiveTimeout,
+        success(res) {
+          const status = Number(res && res.statusCode || 0);
+          let body = res && res.data;
+          if (typeof body === 'string') {
+            try { body = JSON.parse(body); } catch (e) {}
+          }
+          if (status >= 200 && status < 300) {
+            finish(resolve, body);
+          } else {
+            const serverDetail = body && (body.detail || body.message || body.error);
+            const error = new Error(serverDetail
+              ? 'HTTP ' + status + ': ' + String(serverDetail)
+              : 'HTTP ' + status);
+            error.statusCode = status;
+            error.stage = path;
+            error.detail = serverDetail ? String(serverDetail) : '';
+            error.response = body;
+            finish(reject, error);
+          }
+        },
+        fail(err) {
+          const detail = err && err.errMsg ? String(err.errMsg) : 'Неизвестная сетевая ошибка';
+          const error = new Error(detail);
           error.stage = path;
-          error.detail = serverDetail ? String(serverDetail) : '';
-          error.response = body;
-          reject(error);
+          error.networkFailure = true;
+          finish(reject, error);
         }
-      },
-      fail(err) {
-        const detail = err && err.errMsg ? String(err.errMsg) : 'Неизвестная сетевая ошибка';
-        const error = new Error(detail);
-        error.stage = path;
-        error.networkFailure = true;
-        reject(error);
-      }
-    });
+      });
+    } catch (error) {
+      error.stage = path;
+      finish(reject, error);
+    }
   });
 }
 
 async function requestWithRetry(path, method, token, data, attempts, timeoutMs, onRetry) {
   let lastError;
   const total = attempts || 3;
-  const retryDelays = [800, 1500, 3000, 5000, 8000, 8000];
+  const retryDelays = [350, 800, 1500, 3000, 5000, 8000];
   for (let attempt = 0; attempt < total; attempt += 1) {
     try {
       return await request(path, method, token, data, timeoutMs);
@@ -251,7 +281,9 @@ function speak(text) {
 function returnToMainVoicePage(page) {
   if (!page || page.keepActionPageOpen === true || page.returningHome === true) return;
   if (page.returnHomeTimer) clearTimeout(page.returnHomeTimer);
+  if (page.returnHomeGenerationTimer) clearTimeout(page.returnHomeGenerationTimer);
   page.returnHomeTimer = null;
+  page.returnHomeGenerationTimer = null;
   page.returningHome = true;
 
   const returnOneStep = (firstError) => {
@@ -275,8 +307,19 @@ function returnToMainVoicePage(page) {
   };
 
   try {
+    let delta = 2;
+    try {
+      if (typeof getCurrentPages === 'function') {
+        const stack = getCurrentPages();
+        if (Array.isArray(stack) && stack.length > 1) {
+          delta = Math.min(2, stack.length - 1);
+        }
+      }
+    } catch (stackError) {
+      console.warn('[RE:Vision] could not inspect page stack; using compatibility navigation', stackError);
+    }
     wx.navigateBack({
-      delta: 2,
+      delta,
       success() {
         console.log('[RE:Vision] returned two steps to main voice input page');
       },
@@ -311,7 +354,9 @@ function speakAndReturn(page, text) {
   }
 
   if (page.returnHomeTimer) clearTimeout(page.returnHomeTimer);
+  if (page.returnHomeGenerationTimer) clearTimeout(page.returnHomeGenerationTimer);
   page.returnHomeTimer = null;
+  page.returnHomeGenerationTimer = null;
   page.returnHomeCancelled = false;
   page.returningHome = false;
 
@@ -326,11 +371,24 @@ function speakAndReturn(page, text) {
       const utterance = new SpeechSynthesisUtterance(spokenText);
       utterance.lang = 'ru-RU';
       const taskPromise = speechSynthesis.synthesize(utterance);
+      let generationSettled = false;
+      page.returnHomeGenerationTimer = setTimeout(() => {
+        if (generationSettled || page.returnHomeCancelled === true) return;
+        generationSettled = true;
+        page.returnHomeGenerationTimer = null;
+        console.warn('[RE:Vision] TTS task creation watchdog expired; using compatibility playback');
+        speak(spokenText);
+        scheduleFallbackReturn(page, spokenText);
+      }, Math.max(6000, Math.min(12000, 3500 + spokenText.length * 90)));
+
       Promise.resolve(taskPromise).then(task => {
-        if (page.returnHomeCancelled === true || page.keepActionPageOpen === true) {
+        if (generationSettled || page.returnHomeCancelled === true || page.keepActionPageOpen === true) {
           try { task.abort(); } catch (ignored) { }
           return;
         }
+        generationSettled = true;
+        if (page.returnHomeGenerationTimer) clearTimeout(page.returnHomeGenerationTimer);
+        page.returnHomeGenerationTimer = null;
 
         let player;
         try {
@@ -424,7 +482,10 @@ function speakAndReturn(page, text) {
           }
         }
       }).catch(error => {
-        if (page.returnHomeCancelled === true) return;
+        if (generationSettled || page.returnHomeCancelled === true) return;
+        generationSettled = true;
+        if (page.returnHomeGenerationTimer) clearTimeout(page.returnHomeGenerationTimer);
+        page.returnHomeGenerationTimer = null;
         console.warn('[RE:Vision] TTS task creation failed; using compatibility playback', error);
         speak(spokenText);
         scheduleFallbackReturn(page, spokenText);
@@ -443,6 +504,9 @@ function speakAndReturn(page, text) {
 function resolveDevice(devices, requested) {
   const wanted = normalize(requested);
   if (!wanted) return { error: 'device_name_required' };
+  const exactMatches = (devices || []).filter(item => normalize(item.name) === wanted);
+  if (exactMatches.length === 1) return { device: exactMatches[0] };
+  if (exactMatches.length > 1) return { error: 'device_ambiguous', matches: exactMatches };
   const aliases = [];
   aliases.push(wanted);
   if (wanted.includes('студи') || wanted.includes('studio')) aliases.push('studio');
@@ -519,7 +583,9 @@ export default {
   onUnload() {
     this.returnHomeCancelled = true;
     if (this.returnHomeTimer) clearTimeout(this.returnHomeTimer);
+    if (this.returnHomeGenerationTimer) clearTimeout(this.returnHomeGenerationTimer);
     this.returnHomeTimer = null;
+    this.returnHomeGenerationTimer = null;
     if (this.returnHomeTask && typeof this.returnHomeTask.abort === 'function') {
       try { this.returnHomeTask.abort(); } catch (ignored) { }
     }
@@ -585,7 +651,7 @@ export default {
 
     try {
       const health = await requestWithRetry(
-        '/health', 'GET', '', null, 5, 5000,
+        '/health', 'GET', '', null, 2, 3000,
         (retryNumber, retryTotal) => {
           this.setData({
             statusText: 'Связь с мостом пока отсутствует. Повторная проверка ' + retryNumber + ' из ' + (retryTotal - 1) + '…',
