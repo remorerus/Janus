@@ -12,7 +12,7 @@ if (firebaseConfigured) {
 
 android {
     defaultConfig {
-        versionCode 135 // Persistent Rokid glasses home-screen device widget
+        versionCode 136 // Android home-screen widget and Wi-Fi HUD removed
         buildConfigField 'boolean', 'FIREBASE_CONFIGURED', firebaseConfigured.toString()
     }
     buildFeatures {

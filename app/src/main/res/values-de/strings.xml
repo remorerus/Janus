@@ -141,12 +141,6 @@
     <string name="onboarding_slide3_title">Benachrichtigt bleiben</string>
     <string name="onboarding_slide3_description">Erhalten Sie Benachrichtigungen wenn Ihr Gerät online oder offline geht</string>
 
-    <!-- Widget -->
-    <string name="widget_label">Gerät wecken</string>
-    <string name="widget_device_none">Kein Gerät</string>
-    <string name="widget_wake">› einschalten</string>
-    <string name="widget_configure_title">Gerät auswählen</string>
-    <string name="widget_configure_no_devices">Keine Geräte konfiguriert. Füge zuerst ein Gerät hinzu.</string>
 
     <!-- SSH-Schlüssel -->
     <string name="ssh_auth_type">SSH-Authentifizierung</string>

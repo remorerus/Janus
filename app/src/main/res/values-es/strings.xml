@@ -89,11 +89,6 @@
     <string name="onboarding_slide2_description">Envía paquetes Wake‑on‑LAN y ejecuta comandos de apagado remoto por SSH</string>
     <string name="onboarding_slide3_title">Mantente informado</string>
     <string name="onboarding_slide3_description">Recibe alertas cuando tu dispositivo se conecte o desconecte de la red</string>
-    <string name="widget_label">Despertar dispositivo</string>
-    <string name="widget_device_none">Sin dispositivo</string>
-    <string name="widget_wake">› encender</string>
-    <string name="widget_configure_title">Seleccionar dispositivo</string>
-    <string name="widget_configure_no_devices">No hay dispositivos configurados. Agrega uno primero.</string>
     <string name="pref_monitoring_enabled_title">Monitoreo en segundo plano</string>
     <string name="pref_monitoring_enabled_summary">Verifica el estado del dispositivo periódicamente y envía notificaciones</string>
     <string name="ssh_auth_type">Autenticación SSH</string>
