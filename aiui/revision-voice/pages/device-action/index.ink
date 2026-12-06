@@ -708,7 +708,7 @@ export default {
           }
 
           // A mapping is valid only while its target remains in RE:Vision's
-          // trusted network list. Raw SSIDs are accepted by exact match only.
+          // trusted list. Built-in aliases may differ by case; send the canonical saved SSID.
           const trusted = await request('/wifi/trusted', 'GET', token);
           if (!trusted || trusted.ok !== true || !Array.isArray(trusted.networks)) {
             throw new Error(trusted && trusted.error ? trusted.error : 'Не удалось получить список доверенных сетей RE:Vision');
