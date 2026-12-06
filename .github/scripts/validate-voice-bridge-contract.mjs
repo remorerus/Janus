@@ -54,6 +54,34 @@ const androidManifest = read("app/src/main/AndroidManifest.xml");
 check(!androidManifest.includes("android.appwidget.action.APPWIDGET_UPDATE"), "Android app must not register home-screen widgets");
 check(!androidManifest.includes(".widget.DeviceWidgetProvider"), "Android app must not declare a home-screen widget provider");
 check(!androidManifest.includes(".widget.WidgetConfigureActivity"), "Android app must not declare a widget configuration activity");
+
+check(androidManifest.includes(".voice.VoiceOnlyActivity"), "Android app must expose only the voice setup launcher");
+check(androidManifest.includes(".voice.VoiceBridgeAccessibilityService"), "Android voice AccessibilityService must remain registered");
+check(androidManifest.includes(".voice.VoiceBridgeRecoveryService"), "Android voice recovery service must remain registered");
+check(androidManifest.includes(".receivers.BootCompletedReceiver"), "Voice recovery must restart after device boot");
+check(androidManifest.includes(".receivers.PackageReplacedReceiver"), "Voice recovery must restart after app update");
+for (const nonVoiceComponent of [
+  ".ui.MainActivity",
+  ".ui.modify.AddDeviceActivity",
+  ".ui.modify.EditDeviceActivity",
+  ".ui.modify.AddNetworkScanDeviceActivity",
+  ".ui.SettingsActivity",
+  ".ui.onboarding.OnboardingActivity",
+  ".shortcuts.WakeDeviceActivity",
+  ".shortcuts.ShutdownDeviceActivity",
+  ".security.AuthenticatedDeviceActionActivity",
+  ".quicksettings.DeviceOneTileService",
+  ".quicksettings.DeviceTwoTileService",
+  ".quicksettings.DeviceThreeTileService",
+  ".quickaccess.QuickAccessProviderService",
+  ".receivers.WakeDeviceReceiver",
+  ".receivers.ShutdownDeviceReceiver",
+  "DeepLinkHandlerActivity"
+]) {
+  check(!androidManifest.includes(nonVoiceComponent), "Voice-only Android manifest must not expose: " + nonVoiceComponent);
+}
+check(!androidManifest.includes("android.permission.USE_BIOMETRIC"), "Voice-only app must not request biometric permission");
+check(!androidManifest.includes("android.permission.USE_FINGERPRINT"), "Voice-only app must not request fingerprint permission");
 for (const widgetPath of [
   "app/src/main/java/com/ymid/wakeonlan/widget",
   "app/src/main/res/drawable/widget_background.xml",
@@ -70,4 +98,4 @@ if (failures.length) {
   for (const failure of failures) console.error(" - " + failure);
   process.exit(1);
 }
-console.log("RE:Vision Voice Bridge contract OK: AIUI + Android use 38761; command routes, concurrent handling, recovery supervision, and Studio/STUDIO resolution are present.");
+console.log("RE:Vision voice-only contract OK: AIUI + Android use 38761/38762; voice routes, recovery supervision, Studio/STUDIO resolution, and minimal Android launcher are present.");
