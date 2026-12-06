@@ -640,9 +640,9 @@ export default {
     this.pendingRequests = [];
     const page = this;
     const bridgeRequest = (path, method, token, data, timeoutMs) =>
-      bridgeRequest(path, method, token, data, timeoutMs, page);
+      request(path, method, token, data, timeoutMs, page);
     const bridgeRequestWithRetry = (path, method, token, data, attempts, timeoutMs, onRetry) =>
-      bridgeRequestWithRetry(path, method, token, data, attempts, timeoutMs, onRetry, page);
+      requestWithRetry(path, method, token, data, attempts, timeoutMs, onRetry, page);
     const requestedAction = decodeQueryValue(query && query.action).toLowerCase().trim();
     if (requestedAction === 'wifi_names') {
       wx.navigateTo({ url: '/pages/names/index' });
