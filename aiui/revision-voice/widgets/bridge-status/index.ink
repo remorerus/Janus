@@ -7,184 +7,72 @@
 </script>
 
 <script setup>
-const BRIDGE_LAB_URL = 'ws://127.0.0.1:38763/bridge?token=revision-lab-only&client=aiui-overlay';
-const LEGACY_BRIDGE_PORTS = [38761, 38762];
+const BRIDGE = 'http://127.0.0.1:38761';
 const REFRESH_MS = 30000;
 
-function setOffline(message, detail) {
-  this.setData({
-    status: message,
-    detail,
+export default {
+  data: {
+    title: 'Ревижн',
+    status: 'Проверяю связь…',
+    detail: 'Voice Bridge',
     online: false,
     indicatorClass: 'offline',
-    updated: 'Последняя проверка: ' + new Date().toLocaleTimeString()
-  });
-}
+    updated: 'Автопроверка каждые 30 сек.'
+  },
 
-function checkBridgeLab() {
-  return new Promise((resolve, reject) => {
-    if (typeof WebSocket !== 'function') {
-      reject(new Error('WebSocket недоступен в AIUI runtime'));
-      return;
-    }
-
-    let socket;
-    let settled = false;
-    let timeoutId = null;
-
-    const finish = (error, result) => {
-      if (settled) return;
-      settled = true;
-      if (timeoutId) clearTimeout(timeoutId);
-      try { if (socket) socket.close(); } catch (e) {}
-      if (error) reject(error);
-      else resolve(result);
-    };
-
-    try {
-      socket = new WebSocket(BRIDGE_LAB_URL);
-      socket.onopen = () => {
-        try {
-          socket.send(JSON.stringify({
-            type: 'command',
-            command: 'status'
-          }));
-        } catch (e) {
-          finish(new Error('Не удалось запросить статус Bridge Lab'));
-        }
-      };
-      socket.onmessage = event => {
-        let body;
-        try {
-          body = JSON.parse(String(event.data));
-        } catch (e) {
-          finish(new Error('Bridge Lab вернул некорректный JSON'));
-          return;
-        }
-
-        if (body && body.ok === true
-            && body.service === 'RevisionBridgeLab'
-            && body.command === 'status') {
-          finish(null, body);
-        } else {
-          finish(new Error(body && (body.detail || body.error)
-            ? String(body.detail || body.error)
-            : 'Bridge Lab не подтвердил статус'));
-        }
-      };
-      socket.onerror = () => finish(new Error('Bridge Lab WebSocket недоступен'));
-      socket.onclose = event => {
-        if (!settled) {
-          finish(new Error('Bridge Lab закрыл канал, код ' + Number(event && event.code || 0)));
-        }
-      };
-      timeoutId = setTimeout(() => {
-        finish(new Error('Тайм-аут Bridge Lab'));
-      }, 5000);
-    } catch (e) {
-      finish(e);
-    }
-  });
-}
-
-function checkLegacyVoiceBridge() {
-  return new Promise((resolve, reject) => {
+  refreshStatus() {
     if (typeof wx === 'undefined' || typeof wx.request !== 'function') {
-      reject(new Error('AIUI runtime не предоставил HTTP-запрос'));
+      this.setData({
+        status: 'Нет доступа к проверке',
+        detail: 'AIUI runtime не предоставил сетевой запрос',
+        online: false,
+        indicatorClass: 'offline'
+      });
       return;
     }
 
+    const ports = [38761, 38762];
     let index = 0;
     const tryNext = () => {
-      if (index >= LEGACY_BRIDGE_PORTS.length) {
-        reject(new Error('Не отвечает Voice Bridge 38761/38762'));
+      if (index >= ports.length) {
+        this.setData({
+          status: 'Связь потеряна',
+          detail: 'Не отвечает ни основной Voice Bridge, ни канал восстановления',
+          online: false,
+          indicatorClass: 'offline',
+          updated: 'Последняя проверка: ' + new Date().toLocaleTimeString()
+        });
         return;
       }
-
-      const port = LEGACY_BRIDGE_PORTS[index++];
+      const port = ports[index++];
       wx.request({
         url: 'http://127.0.0.1:' + port + '/health',
         method: 'GET',
         dataType: 'json',
         timeout: 5000,
-        success: res => {
+        success: (res) => {
           const body = res && res.data;
           if (!(res && Number(res.statusCode) >= 200 && Number(res.statusCode) < 300
               && body && body.ok === true)) {
             tryNext();
             return;
           }
-          resolve({ port, body });
+          const now = new Date();
+          const mainRunning = body.mainServerRunning === true;
+          this.setData({
+            status: mainRunning ? 'Основной канал работает' : 'Доступен канал восстановления',
+            detail: mainRunning
+              ? 'Voice Bridge доступен · порт 38761'
+              : 'Основная служба не подключена. Можно открыть системные настройки · порт 38762',
+            online: mainRunning,
+            indicatorClass: mainRunning ? 'online' : 'offline',
+            updated: 'Проверено: ' + now.toLocaleTimeString()
+          });
         },
         fail: () => tryNext()
       });
     };
     tryNext();
-  });
-}
-
-export default {
-  data: {
-    title: 'Ревижн',
-    status: 'Проверяю Bridge Lab…',
-    detail: 'Локальный WebSocket · 127.0.0.1:38763',
-    online: false,
-    indicatorClass: 'offline',
-    updated: 'Автопроверка каждые 30 сек.'
-  },
-
-  async refreshStatus() {
-    try {
-      const body = await checkBridgeLab();
-      const wifi = body.wifi || {};
-      const a11y = body.accessibilityEnabled
-        ? (body.accessibilityConnected
-          ? 'управление Wi-Fi подключено'
-          : 'управление Wi-Fi включено, но не подключено')
-        : 'управление Wi-Fi через специальные возможности выключено';
-      let wifiText = 'Wi-Fi выключен';
-      if (wifi.connected && wifi.ssid) wifiText = 'Wi-Fi: ' + wifi.ssid;
-      else if (wifi.connected) wifiText = 'Wi-Fi подключён, имя сети недоступно';
-      else if (wifi.enabled) wifiText = 'Wi-Fi включён, сеть не подключена';
-
-      this.setData({
-        status: body.running === true ? 'Bridge Lab работает' : 'Bridge Lab не слушает порт',
-        detail: '127.0.0.1:38763 · ' + wifiText + ' · ' + a11y,
-        online: body.running === true,
-        indicatorClass: body.running === true ? 'online' : 'offline',
-        updated: 'Проверено: ' + new Date().toLocaleTimeString()
-      });
-      return;
-    } catch (bridgeLabError) {
-      // Keep the older Voice Bridge health endpoints as a diagnostic fallback.
-      // A fallback response is labelled explicitly; it is never mistaken for Bridge Lab.
-      try {
-        const legacy = await checkLegacyVoiceBridge();
-        const body = legacy.body;
-        const mainRunning = body.mainServerRunning === true;
-        const isRecovery = legacy.port === 38762 && !mainRunning;
-        this.setData({
-          status: mainRunning
-            ? 'Voice Bridge работает · Bridge Lab недоступен'
-            : (isRecovery
-              ? 'Доступен только канал восстановления'
-              : 'Voice Bridge не подтверждён'),
-          detail: mainRunning
-            ? 'Резервная проверка · HTTP 127.0.0.1:38761'
-            : 'Резервная проверка · HTTP 127.0.0.1:' + legacy.port
-              + ' · Bridge Lab: ' + String(bridgeLabError.message || 'нет ответа'),
-          online: mainRunning,
-          indicatorClass: mainRunning ? 'online' : 'offline',
-          updated: 'Проверено: ' + new Date().toLocaleTimeString()
-        });
-        return;
-      } catch (legacyError) {
-        setOffline(
-          'Связь с Bridge Lab и Voice Bridge потеряна',
-          '38763 WebSocket; резервные HTTP-порты 38761/38762 не отвечают'
-        );
-      }
-    }
   },
 
   onCreate() {
