@@ -24,6 +24,7 @@ on:
       - revision-1.9.25-agent-controls-reorder-2026-11-27
       - revision-voice-agent-restored-1.9.25-2026-12-01
       - fix/revision-1.9.25-38761-voice-stability-2026-12-06
+      - build/revision-voice-only-2026-12-06
     paths:
       - "app/**"
       - "*.gradle"
