@@ -823,7 +823,7 @@ export default {
                   alternatives: parseCommandAlternatives(query && query.commandAlternatives)
                 }, 24000)
               : windowsAction === 'ssh_launch'
-                ? await bridgeRequest('/windows/ssh/execute', 'POST', token, { phrase: decodeQueryValue(query && query.commandPhrase || '').trim(), deviceName: requestedName || 'STUDIO' })
+                ? await bridgeRequest('/windows/ssh/execute', 'POST', token, { phrase: decodeQueryValue(query && query.commandPhrase || '').trim(), deviceName: requestedName || 'STUDIO' }, 22000)
                 : await bridgeRequest('/windows/command/' + windowsAction.replace(/_/g, '-'), 'POST', token, { deviceName: requestedName });
           if (!result || result.ok !== true) throw new Error(result && result.error ? result.error : 'Windows Agent вернул неожиданный ответ');
           let message;
