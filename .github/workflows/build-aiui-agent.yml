@@ -48,10 +48,26 @@ jobs:
           mkdir -p dist
           aix pack ./aiui/revision-voice -o ./dist/RE-Vision.aix
 
+      - name: Create editable source project archive
+        run: |
+          mkdir -p dist/source-project/.github/workflows
+          cp -a aiui/revision-voice dist/source-project/
+          cp .github/workflows/build-aiui-agent.yml dist/source-project/.github/workflows/
+          cd dist
+          zip -r RE-Agent-Project-95-SOURCE.zip source-project
+
       - name: Upload AIX artifact
         uses: actions/upload-artifact@v4
         with:
           name: RE-Vision-AIUI-AIX
           path: dist/RE-Vision.aix
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload editable source project
+        uses: actions/upload-artifact@v4
+        with:
+          name: RE-Agent-Project-95-SOURCE
+          path: dist/RE-Agent-Project-95-SOURCE.zip
           if-no-files-found: error
           retention-days: 14
