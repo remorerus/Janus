@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 const read = (path) => readFileSync(path, "utf8");
 const service = read("app/src/main/java/com/ymid/wakeonlan/voice/VoiceBridgeAccessibilityService.java");
@@ -54,6 +54,15 @@ const androidManifest = read("app/src/main/AndroidManifest.xml");
 check(!androidManifest.includes("android.appwidget.action.APPWIDGET_UPDATE"), "Android app must not register home-screen widgets");
 check(!androidManifest.includes(".widget.DeviceWidgetProvider"), "Android app must not declare a home-screen widget provider");
 check(!androidManifest.includes(".widget.WidgetConfigureActivity"), "Android app must not declare a widget configuration activity");
+for (const widgetPath of [
+  "app/src/main/java/com/ymid/wakeonlan/widget",
+  "app/src/main/res/drawable/widget_background.xml",
+  "app/src/main/res/layout/widget_device.xml",
+  "app/src/main/res/xml/widget_device_info.xml",
+  "aiui/revision-voice/widgets"
+]) {
+  check(!existsSync(widgetPath), "Widget source/resource must be removed: " + widgetPath);
+}
 
 
 if (failures.length) {
