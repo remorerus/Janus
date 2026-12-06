@@ -66,8 +66,7 @@ export default {
     this.backPressCount = 0;
   },
 
-  // Не перехватываем событие пробуждения. AIUI должен сам завершить
-  // штатное распознавание и вызвать страницу device-action с intent-параметрами.
+  // Preserve the host event and explicitly start Rokid speech recognition.
   onVoiceWakeup(event) {
     const keyword = String(event && event.keyword || '');
     console.log('[RE:Vision] voice wakeup received', { keyword });
@@ -78,7 +77,7 @@ export default {
     // Do not cancel the host event: preserve the native AI Assistant flow.
     // The guard merges voice wakeup and GlobalHook when firmware emits both.
     this.startAgentRecognition('onVoiceWakeup:' + keyword);
-  },,
+  },
 
   startAgentRecognition(source) {
     const now = Date.now();
