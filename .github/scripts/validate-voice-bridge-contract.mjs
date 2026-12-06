@@ -45,7 +45,12 @@ check(bridgeSettings.includes("[38761, 38762]"), "AIUI recovery page must prefer
 check(service.includes("getRequestExecutor().execute("), "Main HTTP listener must dispatch requests concurrently");
 check(service.includes("new ArrayBlockingQueue<>(16)"), "HTTP request queue must remain bounded");
 check(recovery.includes("VoiceBridgeAccessibilityService.ensureServerRunning()"), "Recovery foreground service must supervise the main bridge");
+check(agent.includes("return { ssid: 'STUDIO', error: '' };"), "Built-in Studio alias must resolve to the actual SSID STUDIO");
 check(agent.includes("ssid.toLowerCase() === candidate.toLowerCase()"), "Studio/STUDIO trusted SSID case resolution is missing");
+const appManifest = read("aiui/revision-voice/app.json");
+check(!/"widgets"\s*:/.test(appManifest), "AIUI voice project must not register widgets");
+check(!agent.includes("show_widget") && !agent.includes("widgets/"), "AIUI voice agent must not contain widget actions or paths");
+
 
 if (failures.length) {
   console.error("RE:Vision Voice Bridge contract validation failed:");
