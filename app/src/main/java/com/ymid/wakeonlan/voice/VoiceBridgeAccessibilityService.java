@@ -2110,8 +2110,10 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         String normalized = requested.trim().toLowerCase(java.util.Locale.ROOT)
                 .replace('ё', 'е').replaceAll("[^a-zа-я0-9]", "");
         String target = null;
-        if ("студио".equals(normalized) || "studio".equals(normalized)) {
-            target = "Studio";
+        if ("студио".equals(normalized) || "студия".equals(normalized)
+                || "студии".equals(normalized) || "studio".equals(normalized)) {
+            // Match the actual saved SSID exactly. "Studio" is not the same SSID as "STUDIO".
+            target = "STUDIO";
         } else if ("локалнетворк".equals(normalized) || "localnetwork".equals(normalized)
                 || "локалнетворк5g".equals(normalized) || "localnetwork5g".equals(normalized)) {
             target = "Local_Network_5G";
