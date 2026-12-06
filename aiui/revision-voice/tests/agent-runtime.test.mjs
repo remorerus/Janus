@@ -136,8 +136,7 @@ test('voice return unwinds all transient pages to the root', () => {
   };
   const executable = match[1]
     .replace('export default {', 'globalThis.pageDefinition = {')
-    + '
- globalThis.testHooks = { returnToMainVoicePage };';
+    + '; globalThis.testHooks = { returnToMainVoicePage };';
   vm.runInNewContext(executable, context, { timeout: 1500 });
   context.testHooks.returnToMainVoicePage({});
   assert.equal(requestedDelta, 3);
