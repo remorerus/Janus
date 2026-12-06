@@ -20,6 +20,7 @@ on:
       - revision-voice-assistant-2026-11-29
       - revision-voice-agent-repair-2026-12-01
       - revision-voice-agent-restored-1.9.25-2026-12-01
+      - fix/revision-1.9.25-38761-voice-stability-2026-12-06
     paths:
       - "aiui/revision-voice/**"
       - ".github/workflows/build-aiui-agent.yml"
@@ -40,6 +41,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+
+      - name: Validate RE:Vision Voice Bridge contract
+        run: node .github/scripts/validate-voice-bridge-contract.mjs
 
       - name: Install AIX CLI
         run: npm install --global @yodaos-pkg/aix-cli
