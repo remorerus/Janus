@@ -1,0 +1,54 @@
+import { readFileSync } from "node:fs";
+
+const read = (path) => readFileSync(path, "utf8");
+const service = read("app/src/main/java/com/ymid/wakeonlan/voice/VoiceBridgeAccessibilityService.java");
+const recovery = read("app/src/main/java/com/ymid/wakeonlan/voice/VoiceBridgeRecoveryService.java");
+const agent = read("aiui/revision-voice/pages/device-action/index.ink");
+const bridgeSettings = read("aiui/revision-voice/pages/bridge-settings/index.ink");
+const agentId = read("aiui/revision-voice/.aix/agent-id").trim();
+
+const failures = [];
+const check = (condition, message) => { if (!condition) failures.push(message); };
+
+check(service.includes("private static final int PORT = 38761;"), "Android main Voice Bridge must listen on 38761");
+check(agent.includes("const BRIDGE = 'http://127.0.0.1:38761';"), "AIUI voice agent must call 127.0.0.1:38761");
+check(agentId === "1ed8094566e1419186ef12da523676ba", "AIUI Agent ID changed; expected the existing 1.9.25 agent");
+
+const routes = [
+  ["/health", "health"],
+  ["/devices", "device list"],
+  ["/status", "device status"],
+  ["/command", "wake/shutdown command"],
+  ["/app/open", "open companion app"],
+  ["/wifi", "open Wi-Fi settings"],
+  ["/wifi/toggle", "Wi-Fi on/off"],
+  ["/wifi/status", "Wi-Fi status"],
+  ["/wifi/networks", "Wi-Fi scan"],
+  ["/wifi/trusted", "trusted Wi-Fi list"],
+  ["/wifi/connect", "Wi-Fi connect"],
+  ["/windows/status", "Windows Agent status"],
+  ["/windows/execute", "Windows Agent execution"],
+  ["/windows/ssh/execute", "SSH command execution"]
+];
+
+for (const [route, label] of routes) {
+  check(service.includes('"'+route+'".equals(path)'), "Android bridge route missing: " + route + " (" + label + ")");
+  check(agent.includes("'" + route + "'"), "AIUI agent route missing: " + route + " (" + label + ")");
+}
+check(service.includes('path.startsWith("/windows/command/")'), "Android bridge Windows command route missing");
+check(agent.includes("'/windows/command/' +"), "AIUI Windows command path builder missing");
+check(service.includes('"/accessibility/settings".equals(path)'), "Main bridge recovery settings route missing");
+check(recovery.includes('"/accessibility/settings".equals(path)'), "Recovery bridge settings route missing");
+check(bridgeSettings.includes("http://127.0.0.1:' + port + path"), "AIUI recovery page must use localhost ports");
+check(bridgeSettings.includes("[38761, 38762]"), "AIUI recovery page must prefer 38761 and use 38762 only as fallback");
+check(service.includes("getRequestExecutor().execute("), "Main HTTP listener must dispatch requests concurrently");
+check(service.includes("new ArrayBlockingQueue<>(16)"), "HTTP request queue must remain bounded");
+check(recovery.includes("VoiceBridgeAccessibilityService.ensureServerRunning()"), "Recovery foreground service must supervise the main bridge");
+check(service.includes("ssid.toLowerCase() === candidate.toLowerCase()"), "Studio/STUDIO trusted SSID case resolution is missing");
+
+if (failures.length) {
+  console.error("RE:Vision Voice Bridge contract validation failed:");
+  for (const failure of failures) console.error(" - " + failure);
+  process.exit(1);
+}
+console.log("RE:Vision Voice Bridge contract OK: AIUI + Android use 38761; command routes, concurrent handling, recovery supervision, and Studio/STUDIO resolution are present.");
