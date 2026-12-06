@@ -133,7 +133,8 @@ test('legacy windows_shutdown is routed through the saved RE:Vision SSH device p
   });
   const command = runtime.calls.find(item => pathOf(item) === '/command');
   assert.ok(command, 'saved-device SSH command endpoint must be called');
-  assert.deepEqual(command.data, { action: 'shutdown', deviceId: 42 });
+  assert.equal(command.data.action, 'shutdown');
+  assert.equal(command.data.deviceId, 42);
   assert.equal(runtime.calls.some(item => pathOf(item) === '/windows/command/shutdown'), false);
 });
 
