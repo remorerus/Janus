@@ -42,7 +42,11 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 /** Loopback-only bridge used by the Rokid AIUI voice agent. */
@@ -186,6 +190,24 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         return service != null && service.running && socket != null && socket.isBound() && !socket.isClosed();
     }
 
+    /** Called by the existing foreground recovery service to supervise the main HTTP listener. */
+    public static void ensureServerRunning() {
+        VoiceBridgeAccessibilityService service = instance;
+        if (service == null) return;
+        if (!isBridgeEnabled(service)) {
+            service.bridgeWatchdogHandler.removeCallbacks(service.bridgeWatchdog);
+            service.stopServer();
+            return;
+        }
+        Thread worker = service.serverThread;
+        if (!service.running || worker == null || !worker.isAlive()) {
+            Log.w(TAG, "Recovery supervisor: main HTTP listener is inactive; restarting");
+            service.startServer();
+        }
+        service.bridgeWatchdogHandler.removeCallbacks(service.bridgeWatchdog);
+        service.bridgeWatchdogHandler.postDelayed(service.bridgeWatchdog, 8_000L);
+    }
+
     public static synchronized String getOrCreateAccessToken(Context context) {
         SharedPreferences prefs = context.getApplicationContext()
                 .getSharedPreferences(BRIDGE_PREFS, Context.MODE_PRIVATE);
@@ -231,6 +253,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     private volatile boolean running;
     private volatile ServerSocket serverSocket;
     private volatile Thread serverThread;
+    private volatile ThreadPoolExecutor requestExecutor;
     private volatile String pendingWifiTarget;
     private volatile Boolean pendingWifiEnabled;
     private volatile long pendingWifiSelectionUntilMs;
@@ -469,6 +492,31 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         }
         Thread worker = serverThread;
         if (worker != null) worker.interrupt();
+
+        ThreadPoolExecutor clients = requestExecutor;
+        requestExecutor = null;
+        if (clients != null) clients.shutdownNow();
+    }
+
+    private synchronized ThreadPoolExecutor getRequestExecutor() {
+        if (requestExecutor == null || requestExecutor.isShutdown()) {
+            ThreadFactory factory = runnable -> {
+                Thread thread = new Thread(runnable, "revision-voice-http-client");
+                thread.setDaemon(true);
+                return thread;
+            };
+            requestExecutor = new ThreadPoolExecutor(
+                    2,
+                    4,
+                    30L,
+                    TimeUnit.SECONDS,
+                    new ArrayBlockingQueue<>(16),
+                    factory,
+                    new ThreadPoolExecutor.AbortPolicy()
+            );
+            requestExecutor.allowCoreThreadTimeOut(true);
+        }
+        return requestExecutor;
     }
 
     /**
@@ -489,14 +537,25 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 Log.i(TAG, "Voice bridge listening on 127.0.0.1:" + PORT);
 
                 while (running) {
-                    try (Socket client = listener.accept()) {
-                        client.setSoTimeout(10_000);
-                        handle(client);
-                    } catch (java.net.SocketException e) {
-                        if (running) Log.w(TAG, "Voice bridge listener interrupted; will retry", e);
-                        break;
+                    Socket accepted = listener.accept();
+                    try {
+                        accepted.setSoTimeout(10_000);
+                        getRequestExecutor().execute(() -> {
+                            try (Socket client = accepted) {
+                                handle(client);
+                            } catch (Exception e) {
+                                if (running) Log.w(TAG, "Voice bridge request failed", e);
+                            }
+                        });
+                    } catch (RejectedExecutionException e) {
+                        try (Socket overloaded = accepted) {
+                            writeResponse(overloaded.getOutputStream(), 503, error("server_busy"));
+                        } catch (Exception responseError) {
+                            Log.w(TAG, "Unable to return busy response", responseError);
+                        }
                     } catch (Exception e) {
-                        if (running) Log.w(TAG, "Voice bridge request failed", e);
+                        try { accepted.close(); } catch (Exception ignored) { }
+                        if (running) Log.w(TAG, "Voice bridge request dispatch failed", e);
                     }
                 }
             } catch (Exception e) {
@@ -1422,7 +1481,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
         String reason = status == 200 ? "OK" : status == 401 ? "Unauthorized" :
                 status == 403 ? "Forbidden" : status == 404 ? "Not Found" :
-                status == 413 ? "Payload Too Large" : "Bad Request";
+                status == 413 ? "Payload Too Large" : status == 503 ? "Service Unavailable" : "Bad Request";
         String headers = "HTTP/1.1 " + status + " " + reason + "\r\n" +
                 "Content-Type: application/json; charset=utf-8\r\n" +
                 "Content-Length: " + bytes.length + "\r\n" +
