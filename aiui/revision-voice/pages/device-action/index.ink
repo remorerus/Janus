@@ -1,7 +1,7 @@
 <script def>
 {
   "navigationBarTitleText": "Ревижн",
-  "description": "Голосовое управление устройствами RE:Vision и Wi-Fi на очках Rokid. Для Wi-Fi строго различай команды: узнать текущую подключённую сеть или проверить Wi-Fi — wifi_status; перечислить видимые сети — wifi_list; открыть системные настройки Wi-Fi — wifi; подключиться или переключиться на названную сеть — wifi_connect. Никогда не открывай настройки Wi-Fi в ответ на вопрос о текущей сети или её статусе. Для устройств показывай сохранённые устройства, проверяй доступность, включай и выключай настроенные устройства. Команды STUDIO PC: windows_status — проверить Windows Agent; windows_ssh_launch — выполнить команду из каталога Win SSH Agent через SSH-ключ; windows_lock — заблокировать STUDIO PC штатной блокировкой Windows; windows_launch — запустить приложение или BAT по сохранённой голосовой фразе; windows_shutdown — выключить Windows; windows_restart — перезагрузить Windows; windows_cancel_shutdown — отменить запланированное выключение. Для команд Windows Agent требуется предварительное сопряжение Windows Agent в настройках RE:Vision. Для windows_ssh_launch требуется сохранённый SSH-ключ RE:Vision, включённый OpenSSH Server на STUDIO PC и установленный RE:Vision SSH Agent (отдельное приложение; не Windows Agent и не фоновая служба).",
+  "description": "Голосовое управление устройствами RE:Vision и Wi-Fi на очках Rokid. Для Wi-Fi строго различай команды: wifi_status — текущее состояние; wifi_list — доступные сети; wifi — открыть системные настройки; wifi_connect — подключиться к названной сети. Для Windows Agent: windows_status — проверить сопряжение; windows_lock — заблокировать выбранный компьютер; windows_launch — выполнить сохранённую команду каталога Windows Agent; windows_restart — перезагрузить выбранный компьютер; windows_cancel_shutdown — отменить его выключение. Для windows_ssh_launch выполни точную сохранённую команду Win SSH Agent через Windows OpenSSH и ключ RE:Vision. Для любой команды Windows указывай точное имя компьютера из списка RE:Vision в deviceName; для windows_launch и windows_ssh_launch передавай действие отдельно в commandPhrase. Не подставляй компьютер по умолчанию. Обычное выключение направляй как shutdown через сохранённый SSH-профиль; windows_shutdown — только совместимый старый Intent.",
   "schema": {
     "data": {
       "type": "object",
@@ -21,11 +21,11 @@
         },
         "deviceName": {
           "type": "string",
-          "description": "Точное актуальное имя устройства из списка RE:Vision. Не используй старые алиасы и догадки."
+          "description": "Точное имя компьютера из списка/сканирования устройств RE:Vision, произнесённое пользователем в конце Windows-команды. Не используй IP, SSID, старые алиасы и компьютер по умолчанию."
         },
         "commandPhrase": {
           "type": "string",
-          "description": "Точная голосовая фраза из каталога Windows Agent или Win SSH Agent. Передавай исходную команду пользователя без перефразирования."
+          "description": "Для windows_launch — сохранённое действие из каталога Windows Agent без имени компьютера в конце; для windows_ssh_launch — точная сохранённая фраза из Win SSH Agent. Не перефразируй команду и не создавай произвольный shell-текст."
         }
       },
       "required": ["action"]
@@ -43,6 +43,36 @@ function normalize(value) {
     .toLowerCase()
     .replace(/ё/g, 'е')
     .replace(/[^a-zа-я0-9]/g, '');
+}
+
+function decodeQueryValue(value) {
+  let decoded = String(value == null ? '' : value);
+  // AIUI runtimes differ: some decode navigateTo query values once, others
+  // leave percent-encoded UTF-8 intact. Decode at most twice and tolerate
+  // malformed escapes so one bad parameter cannot abort the command.
+  for (let pass = 0; pass < 2 && /%[0-9a-f]{2}/i.test(decoded); pass += 1) {
+    try {
+      const next = decodeURIComponent(decoded);
+      if (next === decoded) break;
+      decoded = next;
+    } catch (e) {
+      break;
+    }
+  }
+  return decoded;
+}
+
+function parseCommandAlternatives(value) {
+  try {
+    const parsed = Array.isArray(value)
+      ? value
+      : JSON.parse(decodeQueryValue(value));
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map(item => String(item || '').trim())
+      .filter(item => item.length > 0 && item.length <= 160).slice(0, 5);
+  } catch (e) {
+    return [];
+  }
 }
 
 function request(path, method, token, data, timeoutMs) {
@@ -431,7 +461,7 @@ export default {
   },
 
   async onLoad(query) {
-    const requestedAction = String((query && query.action) || '').toLowerCase().trim();
+    const requestedAction = decodeQueryValue(query && query.action || '').toLowerCase().trim();
     if (requestedAction === 'command_names') {
       wx.navigateTo({ url: '/pages/command-names/index' });
       return;
@@ -444,8 +474,12 @@ export default {
     const toggleEnabled = requestedAction === 'wifi_enable' ? true
       : requestedAction === 'wifi_disable' ? false
       : (query && typeof query.enabled === 'boolean' ? query.enabled : undefined);
-    const action = (requestedAction === 'wifi_enable' || requestedAction === 'wifi_disable')
-      ? 'wifi_toggle' : requestedAction;
+    // Keep old AIUI resources compatible, but route ordinary computer shutdown
+    // through the saved RE:Vision SSH profile rather than the legacy Agent action.
+    const action = requestedAction === 'windows_shutdown'
+      ? 'shutdown'
+      : (requestedAction === 'wifi_enable' || requestedAction === 'wifi_disable')
+        ? 'wifi_toggle' : requestedAction;
     const allowedActions = ['list', 'status', 'wake', 'shutdown', 'wifi_toggle', 'wifi', 'wifi_connect', 'wifi_status', 'wifi_list', 'windows_status', 'windows_lock', 'windows_launch', 'windows_ssh_launch', 'windows_shutdown', 'windows_restart', 'windows_cancel_shutdown'];
     if (!allowedActions.includes(action)) {
       const message = 'Команда не распознана как действие RE:Vision. Уточни команду: список устройств, статус устройства или команда Wi-Fi.';
@@ -453,9 +487,28 @@ export default {
       speakAndReturn(this, message);
       return;
     }
-    const rawRequestedName = query && (query.deviceName ?? query.device) || '';
+    const rawRequestedName = decodeQueryValue(query && (query.deviceName ?? query.device) || '');
     const requestedText = String(rawRequestedName).trim();
-    const requestedName = /^(null|undefined|none)$/i.test(requestedText) ? '' : requestedText;
+    const requestedName = /^(null|undefined|none)$/i.test(requestedText) ? '' : requestedText
+      .replace(/^(?:компьютер|устройство)\s+/i, '')
+      .replace(/\s+(?:устройство|компьютер)$/i, '').trim();
+    const commandPhrase = decodeQueryValue(query && query.commandPhrase || '').trim();
+
+    // Never guess a Windows target. The name must match a saved RE:Vision device.
+    if (action.startsWith('windows_') && action !== 'windows_status' && !requestedName) {
+      const message = 'Не расслышал имя компьютера. Повтори команду, назвав компьютер в конце.';
+      this.setData({ statusText: message, detailText: 'Например: «Пауза AIMP, Студио локал». Команда не отправлена.', busy: false });
+      speakAndReturn(this, message);
+      return;
+    }
+    if ((action === 'windows_launch' || action === 'windows_ssh_launch') && !commandPhrase) {
+      const message = action === 'windows_ssh_launch'
+        ? 'Не расслышал название SSH-команды. Повтори сохранённую команду полностью.'
+        : 'Не расслышал команду для Windows Agent. Повтори действие и название приложения.';
+      this.setData({ statusText: message, detailText: 'Команда не отправлена.', busy: false });
+      speakAndReturn(this, message);
+      return;
+    }
 
     this.setData({
       statusText: 'Проверяю связь с RE:Vision…',
@@ -496,22 +549,44 @@ export default {
           const result = windowsAction === 'status'
             ? await request('/windows/status', 'GET', token, null)
             : windowsAction === 'launch'
-              ? await request('/windows/execute', 'POST', token, { phrase: String(query && query.commandPhrase || '').trim() })
+              ? await request('/windows/execute', 'POST', token, {
+                  phrase: commandPhrase,
+                  deviceName: requestedName,
+                  alternatives: parseCommandAlternatives(query && query.commandAlternatives)
+                }, 24000)
               : windowsAction === 'ssh_launch'
-                ? await request('/windows/ssh/execute', 'POST', token, { phrase: String(query && query.commandPhrase || '').trim(), deviceName: requestedName || 'STUDIO' })
-                : await request('/windows/command/' + windowsAction.replace(/_/g, '-'), 'POST', token, {});
+                ? await request('/windows/ssh/execute', 'POST', token, {
+                    phrase: commandPhrase,
+                    deviceName: requestedName
+                  }, 22000)
+                : await request('/windows/command/' + windowsAction.replace(/_/g, '-'), 'POST', token, {
+                    deviceName: requestedName
+                  });
           if (!result || result.ok !== true) throw new Error(result && result.error ? result.error : 'Windows Agent вернул неожиданный ответ');
           let message;
           if (windowsAction === 'status') {
             const reachable = result.configured && result.agent && result.agent.paired === true;
-            message = reachable ? 'Windows Agent STUDIO PC доступен и сопряжён.' : 'Windows Agent не настроен или недоступен. Проверь сопряжение и сеть.';
+            message = reachable
+              ? 'Windows Agent доступен и сопряжён.'
+              : 'Windows Agent не настроен или недоступен. Проверь сопряжение и сеть.';
           } else {
-            message = result.accepted === true ? (windowsAction === 'launch' ? 'Команда запуска передана Windows Agent.' : windowsAction === 'ssh_launch' ? 'Команда передана Win SSH Agent по защищённому SSH-соединению.' : 'Команда Windows передана компьютеру.') : 'Windows Agent не подтвердил выполнение команды.';
+            message = result.accepted === true
+              ? (windowsAction === 'launch'
+                  ? 'Команда передана Windows Agent компьютера ' + requestedName + '.'
+                  : windowsAction === 'ssh_launch'
+                    ? 'Команда передана Win SSH Agent компьютера ' + requestedName + ' по SSH.'
+                    : 'Команда Windows передана компьютеру ' + requestedName + '.')
+              : 'Windows Agent не подтвердил выполнение команды.';
           }
-          this.setData({ statusText: message, detailText: windowsAction === 'ssh_launch' ? 'STUDIO PC · Win SSH Agent' : 'STUDIO PC · Windows Agent', resultText: message, busy: false });
+          const routeLabel = windowsAction === 'ssh_launch'
+            ? requestedName + ' · Win SSH Agent'
+            : (requestedName || 'Сопряжённый компьютер') + ' · Windows Agent';
+          this.setData({ statusText: message, detailText: routeLabel, resultText: message, busy: false });
           speakAndReturn(this, message);
         } catch (error) {
-          const message = windowsAction === 'ssh_launch' ? 'Не удалось выполнить команду через Win SSH Agent.' : 'Не удалось связаться с Windows Agent STUDIO PC.';
+          const message = windowsAction === 'ssh_launch'
+            ? 'Не удалось выполнить команду через Win SSH Agent на ' + requestedName + '.'
+            : 'Не удалось выполнить команду через Windows Agent на ' + (requestedName || 'сопряжённом компьютере') + '.';
           this.setData({ statusText: message, detailText: String(error && error.message || error), busy: false });
           speakAndReturn(this, message);
         }

@@ -34,6 +34,9 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Test Windows Agent and SSH command routing
+        run: node --test ./aiui/revision-voice/tests/*.test.mjs
+
       - name: Install AIX CLI
         run: npm install --global @yodaos-pkg/aix-cli
 
