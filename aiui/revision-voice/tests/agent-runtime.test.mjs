@@ -92,6 +92,24 @@ test('ten consecutive list intents complete without stale busy state', async () 
   assert.equal(runtime.calls.filter(call => new URL(call.url).pathname === '/devices').length, 10);
 });
 
+test('unloading an action page aborts its pending bridge request without speaking', async () => {
+  let aborted = false;
+  const runtime = createRuntime({
+    request() { return { abort() { aborted = true; } }; }
+  });
+  const page = {
+    data: {},
+    setData(values) { Object.assign(this.data, values); }
+  };
+  const pending = runtime.page.onLoad.call(page, { action: 'list' });
+  assert.equal(page.pendingRequests.length, 1);
+  runtime.page.onUnload.call(page);
+  await pending;
+  assert.equal(aborted, true);
+  assert.equal(page.commandCancelled, true);
+  assert.equal(runtime.speech.length, 0);
+});
+
 test('TTS task creation watchdog falls back when synthesis never resolves', () => {
   const timers = new Map();
   let nextTimer = 1;

@@ -156,8 +156,15 @@ function parseCommandAlternatives(value) {
   } catch (e) { return []; }
 }
 
-function request(path, method, token, data, timeoutMs) {
+function request(path, method, token, data, timeoutMs, owner) {
   return new Promise((resolve, reject) => {
+    if (owner && owner.commandCancelled === true) {
+      const cancelled = new Error('Команда отменена: страница уже закрыта');
+      cancelled.cancelled = true;
+      cancelled.stage = path;
+      reject(cancelled);
+      return;
+    }
     if (typeof wx === 'undefined' || typeof wx.request !== 'function') {
       const error = new Error('wx.request недоступен в AIUI runtime');
       error.stage = path;
@@ -169,13 +176,33 @@ function request(path, method, token, data, timeoutMs) {
     let settled = false;
     let requestTask = null;
     let watchdog = null;
+    let cancelPending = null;
     const finish = (callback, value) => {
       if (settled) return;
       settled = true;
       if (watchdog) clearTimeout(watchdog);
       watchdog = null;
+      if (owner && Array.isArray(owner.pendingRequests) && cancelPending) {
+        const index = owner.pendingRequests.indexOf(cancelPending);
+        if (index >= 0) owner.pendingRequests.splice(index, 1);
+      }
       callback(value);
     };
+    cancelPending = () => {
+      const error = new Error('Команда отменена: страница уже закрыта');
+      error.cancelled = true;
+      error.stage = path;
+      finish(reject, error);
+      try {
+        if (requestTask && typeof requestTask.abort === 'function') requestTask.abort();
+      } catch (abortError) {
+        console.warn('[RE:Vision] cancelled request abort failed', abortError);
+      }
+    };
+    if (owner) {
+      if (!Array.isArray(owner.pendingRequests)) owner.pendingRequests = [];
+      owner.pendingRequests.push(cancelPending);
+    }
 
     watchdog = setTimeout(() => {
       const error = new Error('Истекло время ожидания ответа локального моста');
@@ -234,14 +261,15 @@ function request(path, method, token, data, timeoutMs) {
   });
 }
 
-async function requestWithRetry(path, method, token, data, attempts, timeoutMs, onRetry) {
+async function requestWithRetry(path, method, token, data, attempts, timeoutMs, onRetry, owner) {
   let lastError;
   const total = attempts || 3;
   const retryDelays = [350, 800, 1500, 3000, 5000, 8000];
   for (let attempt = 0; attempt < total; attempt += 1) {
     try {
-      return await request(path, method, token, data, timeoutMs);
+      return await request(path, method, token, data, timeoutMs, owner);
     } catch (error) {
+      if (error && error.cancelled || owner && owner.commandCancelled === true) throw error;
       lastError = error;
       const status = error && Number(error.statusCode || 0);
       // Authentication and missing-route errors are configuration problems,
@@ -279,7 +307,7 @@ function speak(text) {
 
 
 function returnToMainVoicePage(page) {
-  if (!page || page.keepActionPageOpen === true || page.returningHome === true) return;
+  if (!page || page.commandCancelled === true || page.keepActionPageOpen === true || page.returningHome === true) return;
   if (page.returnHomeTimer) clearTimeout(page.returnHomeTimer);
   if (page.returnHomeGenerationTimer) clearTimeout(page.returnHomeGenerationTimer);
   page.returnHomeTimer = null;
@@ -335,7 +363,7 @@ function returnToMainVoicePage(page) {
 }
 
 function scheduleFallbackReturn(page, spokenText) {
-  if (!page || page.keepActionPageOpen === true || page.returnHomeCancelled === true) return;
+  if (!page || page.commandCancelled === true || page.keepActionPageOpen === true || page.returnHomeCancelled === true) return;
   // Older AIUI runtimes expose playTTS() without an end event. Use a deliberately
   // generous fallback delay there; current runtimes use the actual audio onEnded event.
   const delayMs = Math.max(4000, Math.min(20000, 2200 + spokenText.length * 130));
@@ -348,6 +376,7 @@ function scheduleFallbackReturn(page, spokenText) {
 
 function speakAndReturn(page, text) {
   const spokenText = String(text || '');
+  if (page && page.commandCancelled === true) return;
   if (!page || page.keepActionPageOpen === true) {
     speak(spokenText);
     return;
@@ -581,6 +610,12 @@ export default {
   },
 
   onUnload() {
+    this.commandCancelled = true;
+    const pending = Array.isArray(this.pendingRequests) ? this.pendingRequests.slice() : [];
+    this.pendingRequests = [];
+    pending.forEach(cancel => {
+      try { cancel(); } catch (error) { console.warn('[RE:Vision] pending request cancellation failed', error); }
+    });
     this.returnHomeCancelled = true;
     if (this.returnHomeTimer) clearTimeout(this.returnHomeTimer);
     if (this.returnHomeGenerationTimer) clearTimeout(this.returnHomeGenerationTimer);
@@ -601,6 +636,13 @@ export default {
   },
 
   async onLoad(query) {
+    this.commandCancelled = false;
+    this.pendingRequests = [];
+    const page = this;
+    const bridgeRequest = (path, method, token, data, timeoutMs) =>
+      bridgeRequest(path, method, token, data, timeoutMs, page);
+    const bridgeRequestWithRetry = (path, method, token, data, attempts, timeoutMs, onRetry) =>
+      bridgeRequestWithRetry(path, method, token, data, attempts, timeoutMs, onRetry, page);
     const requestedAction = decodeQueryValue(query && query.action).toLowerCase().trim();
     if (requestedAction === 'wifi_names') {
       wx.navigateTo({ url: '/pages/names/index' });
@@ -650,7 +692,7 @@ export default {
     });
 
     try {
-      const health = await requestWithRetry(
+      const health = await bridgeRequestWithRetry(
         '/health', 'GET', '', null, 2, 3000,
         (retryNumber, retryTotal) => {
           this.setData({
@@ -684,7 +726,7 @@ export default {
           speakAndReturn(this, message);
           return;
         }
-        const registry = await request('/commands/registry', 'GET', token, null);
+        const registry = await bridgeRequest('/commands/registry', 'GET', token, null);
         if (!registry || registry.ok !== true || !Array.isArray(registry.commands)) {
           throw new Error(registry && registry.error ? String(registry.error) : 'Не удалось прочитать каталог команд RE:Vision');
         }
@@ -750,7 +792,7 @@ export default {
       }
 
       if (action === 'open_app') {
-        const result = await request('/app/open', 'POST', token, {});
+        const result = await bridgeRequest('/app/open', 'POST', token, {});
         if (!result || result.ok !== true || result.opened !== true) {
           throw new Error(result && (result.detail || result.error)
             ? String(result.detail || result.error)
@@ -771,18 +813,18 @@ export default {
         const windowsAction = action.substring('windows_'.length);
         try {
           const result = windowsAction === 'status'
-            ? await request('/windows/status', 'GET', token, null)
+            ? await bridgeRequest('/windows/status', 'GET', token, null)
             : windowsAction === 'shutdown'
-              ? await request('/command', 'POST', token, { action: 'shutdown', device: requestedName })
+              ? await bridgeRequest('/command', 'POST', token, { action: 'shutdown', device: requestedName })
               : windowsAction === 'launch'
-              ? await request('/windows/execute', 'POST', token, {
+              ? await bridgeRequest('/windows/execute', 'POST', token, {
                   phrase: decodeQueryValue(query && query.commandPhrase || '').trim(),
                   deviceName: requestedName,
                   alternatives: parseCommandAlternatives(query && query.commandAlternatives)
                 }, 24000)
               : windowsAction === 'ssh_launch'
-                ? await request('/windows/ssh/execute', 'POST', token, { phrase: decodeQueryValue(query && query.commandPhrase || '').trim(), deviceName: requestedName || 'STUDIO' })
-                : await request('/windows/command/' + windowsAction.replace(/_/g, '-'), 'POST', token, { deviceName: requestedName });
+                ? await bridgeRequest('/windows/ssh/execute', 'POST', token, { phrase: decodeQueryValue(query && query.commandPhrase || '').trim(), deviceName: requestedName || 'STUDIO' })
+                : await bridgeRequest('/windows/command/' + windowsAction.replace(/_/g, '-'), 'POST', token, { deviceName: requestedName });
           if (!result || result.ok !== true) throw new Error(result && result.error ? result.error : 'Windows Agent вернул неожиданный ответ');
           let message;
           if (windowsAction === 'status') {
@@ -811,12 +853,12 @@ export default {
         const requestedEnabled = toggleEnabled;
         let result;
         try {
-          result = await request('/wifi/toggle', 'POST', token, { enabled: requestedEnabled });
+          result = await bridgeRequest('/wifi/toggle', 'POST', token, { enabled: requestedEnabled });
         } catch (toggleError) {
           // Older installed APKs may not yet expose /wifi/toggle. Fall back to
           // the existing Wi-Fi settings route instead of silently failing.
           if (toggleError && toggleError.statusCode === 404) {
-            const fallback = await request('/wifi', 'POST', token, {});
+            const fallback = await bridgeRequest('/wifi', 'POST', token, {});
             if (fallback && fallback.ok === true && fallback.opened === true) {
               const fallbackMessage = requestedEnabled
                 ? 'В этой версии приложения прямое включение Wi-Fi недоступно. Открыл настройки Wi-Fi: включи переключатель вручную.'
@@ -838,7 +880,7 @@ export default {
         if (result.selectionPending === true) {
           for (let attempt = 0; attempt < 12; attempt += 1) {
             await delay(700);
-            const state = await request('/wifi/status', 'GET', token, null, 5000);
+            const state = await bridgeRequest('/wifi/status', 'GET', token, null, 5000);
             if (state && state.ok === true && state.enabled === requestedEnabled) {
               result = Object.assign({}, state, {
                 verified: true,
@@ -876,14 +918,14 @@ export default {
         let openedPickerForChoice = false;
 
         if (action === 'wifi_connect' && rawNetworkName) {
-          let mappingResponse = await request('/wifi/command-names', 'GET', token);
+          let mappingResponse = await bridgeRequest('/wifi/command-names', 'GET', token);
           if (!mappingResponse || mappingResponse.ok !== true || !Array.isArray(mappingResponse.mappings))
             throw new Error('Не удалось получить общие имена Wi-Fi из RE:Vision');
           // Migrate mappings from the previous AIUI-only local store on first voice use.
           if (mappingResponse.mappings.length === 0) {
             const legacyMappings = readLegacyWifiCommandMappings();
             if (legacyMappings.length) {
-              const migrated = await request('/wifi/command-names', 'PUT', token, { mappings: legacyMappings });
+              const migrated = await bridgeRequest('/wifi/command-names', 'PUT', token, { mappings: legacyMappings });
               if (migrated && migrated.ok === true && Array.isArray(migrated.mappings)) mappingResponse = migrated;
             }
           }
@@ -897,7 +939,7 @@ export default {
 
           // A mapping is valid only while its target remains in RE:Vision's
           // trusted network list. Raw SSIDs are accepted by exact match only.
-          const trusted = await request('/wifi/trusted', 'GET', token);
+          const trusted = await bridgeRequest('/wifi/trusted', 'GET', token);
           if (!trusted || trusted.ok !== true || !Array.isArray(trusted.networks)) {
             throw new Error(trusted && trusted.error ? trusted.error : 'Не удалось получить список доверенных сетей RE:Vision');
           }
@@ -930,12 +972,12 @@ export default {
         if (action === 'wifi_connect' && !targetNetwork) {
           // Without a recognized network name, open the system picker for a
           // generic request to choose a network manually.
-          result = await request('/wifi', 'POST', token, {});
+          result = await bridgeRequest('/wifi', 'POST', token, {});
           openedPickerForChoice = true;
         } else if (action === 'wifi_connect') {
-          result = await request('/wifi/connect', 'POST', token, { ssid: targetNetwork });
+          result = await bridgeRequest('/wifi/connect', 'POST', token, { ssid: targetNetwork });
         } else {
-          result = await request('/wifi', 'POST', token, {});
+          result = await bridgeRequest('/wifi', 'POST', token, {});
         }
 
         if (!result || result.ok !== true || (openedPickerForChoice || action === 'wifi') && result.opened !== true) {
@@ -974,7 +1016,7 @@ export default {
       }
 
       if (action === 'wifi_status') {
-        const state = await request('/wifi/status', 'GET', token);
+        const state = await bridgeRequest('/wifi/status', 'GET', token);
         if (!state || state.ok !== true) {
           throw new Error(state && state.error ? state.error : 'Android не вернул состояние Wi-Fi');
         }
@@ -1000,7 +1042,7 @@ export default {
       }
 
       if (action === 'wifi_list') {
-        const scan = await requestWithRetry('/wifi/networks', 'GET', token, null, 2);
+        const scan = await bridgeRequestWithRetry('/wifi/networks', 'GET', token, null, 2);
         if (!scan || scan.ok !== true) {
           const why = scan && scan.error === 'wifi_scan_permission_required'
             ? 'Android не выдал RE:Vision разрешение на сканирование Wi-Fi. Разреши доступ к местоположению в настройках приложения.'
@@ -1016,7 +1058,7 @@ export default {
         return;
       }
 
-      const list = await request('/devices', 'GET', token);
+      const list = await bridgeRequest('/devices', 'GET', token);
       if (!list || list.ok !== true || !Array.isArray(list.devices)) {
         throw new Error(list && list.error ? list.error : 'Не удалось получить список устройств');
       }
@@ -1054,7 +1096,7 @@ export default {
       this.setData({ statusText: 'Устройство: ' + device.name, detailText: 'Выполняю: ' + action, busy: true });
 
       if (action === 'status') {
-        const state = await request('/status?deviceId=' + encodeURIComponent(device.id), 'GET', token);
+        const state = await bridgeRequest('/status?deviceId=' + encodeURIComponent(device.id), 'GET', token);
         if (!state || state.ok !== true) throw new Error(state && state.error ? state.error : 'Не удалось проверить состояние устройства');
         const message = state.online
           ? device.name + ' доступен в сети.'
@@ -1080,7 +1122,7 @@ export default {
         return;
       }
 
-      const command = await request('/command', 'POST', token, {
+      const command = await bridgeRequest('/command', 'POST', token, {
         action,
         deviceId: device.id
       });
@@ -1092,7 +1134,7 @@ export default {
         this.setData({ statusText: 'Команда включения отправлена. Проверяю доступность…', busy: true });
         for (let attempt = 0; attempt < 6; attempt += 1) {
           await delay(2000);
-          const state = await request('/status?deviceId=' + encodeURIComponent(device.id), 'GET', token);
+          const state = await bridgeRequest('/status?deviceId=' + encodeURIComponent(device.id), 'GET', token);
           if (state && state.ok === true && state.online === true) {
             const message = device.name + ' отвечает в сети. Компьютер доступен.';
             this.setData({ statusText: message, detailText: 'Доступность подтверждена проверкой сети.', resultText: message, busy: false });
@@ -1107,7 +1149,7 @@ export default {
       }
 
       await delay(3000);
-      const state = await request('/status?deviceId=' + encodeURIComponent(device.id), 'GET', token);
+      const state = await bridgeRequest('/status?deviceId=' + encodeURIComponent(device.id), 'GET', token);
       if (!state || state.ok !== true) throw new Error(state && state.error ? state.error : 'Не удалось проверить состояние после команды');
       const message = state.online
         ? 'Команда выключения отправлена, но ' + device.name + ' всё ещё отвечает в сети. Выключение не подтверждено.'
@@ -1115,6 +1157,7 @@ export default {
       this.setData({ statusText: message, detailText: 'Состояние питания не подтверждено напрямую.', resultText: message, busy: false });
       speakAndReturn(this, message);
     } catch (error) {
+      if (this.commandCancelled === true || error && error.cancelled === true) return;
       const raw = error && error.message ? String(error.message) : String(error);
       const lower = raw.toLowerCase();
       let message = 'Ошибка RE:Vision: ' + raw;
