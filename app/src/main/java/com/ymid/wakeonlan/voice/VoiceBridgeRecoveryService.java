@@ -54,6 +54,14 @@ public final class VoiceBridgeRecoveryService extends Service {
             if (!running || serverThread == null || !serverThread.isAlive()) {
                 startServer();
             }
+            try {
+                if (VoiceBridgeAccessibilityService.isAccessibilityEnabled(VoiceBridgeRecoveryService.this)
+                        && VoiceBridgeAccessibilityService.isBridgeEnabled(VoiceBridgeRecoveryService.this)) {
+                    VoiceBridgeAccessibilityService.ensureServerRunning();
+                }
+            } catch (RuntimeException e) {
+                Log.w(TAG, "Unable to supervise main Voice Bridge listener", e);
+            }
             mainHandler.postDelayed(this, 20_000L);
         }
     };
