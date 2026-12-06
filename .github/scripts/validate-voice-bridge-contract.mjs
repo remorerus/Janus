@@ -50,6 +50,10 @@ check(agent.includes("ssid.toLowerCase() === candidate.toLowerCase()"), "Studio/
 const appManifest = read("aiui/revision-voice/app.json");
 check(!/"widgets"\s*:/.test(appManifest), "AIUI voice project must not register widgets");
 check(!agent.includes("show_widget") && !agent.includes("widgets/"), "AIUI voice agent must not contain widget actions or paths");
+const androidManifest = read("app/src/main/AndroidManifest.xml");
+check(!androidManifest.includes("android.appwidget.action.APPWIDGET_UPDATE"), "Android app must not register home-screen widgets");
+check(!androidManifest.includes(".widget.DeviceWidgetProvider"), "Android app must not declare a home-screen widget provider");
+check(!androidManifest.includes(".widget.WidgetConfigureActivity"), "Android app must not declare a widget configuration activity");
 
 
 if (failures.length) {
