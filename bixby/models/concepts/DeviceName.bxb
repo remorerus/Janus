@@ -1,3 +1,0 @@
-text (DeviceName) {
-  description (Name of a device configured in Janus, e.g. "Gaming PC" or "Work Laptop")
-}
