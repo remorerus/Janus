@@ -77,9 +77,10 @@ test('HTTP wrapper times out even if AIUI never invokes success or fail, and abo
 });
 
 test('SSH command request timeout covers the Android SSH runner budget', () => {
-  const sshBlock = source.match(/windowsAction === 'ssh_launch'[\\s\\S]{0,350}/);
-  assert.ok(sshBlock, 'SSH voice action must be present');
-  assert.match(sshBlock[0], /22000\\)/, 'AIUI must allow the SSH runner time to finish');
+  const sshIndex = source.indexOf("windowsAction === 'ssh_launch'");
+  assert.notEqual(sshIndex, -1, 'SSH voice action must be present');
+  assert.ok(source.slice(sshIndex, sshIndex + 350).includes('}, 22000)'),
+    'AIUI must allow the SSH runner time to finish');
 });
 
 test('ten consecutive list intents complete without stale busy state', async () => {
