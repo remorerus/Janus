@@ -53,6 +53,9 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -69,6 +72,8 @@ public final class LocalBridgeService extends Service {
     private volatile ServerSocket httpServerSocket;
     private volatile Thread httpServerThread;
     private final ExecutorService httpWorkers = Executors.newFixedThreadPool(3);
+    private final ScheduledExecutorService widgetPushExecutor = Executors.newScheduledThreadPool(3);
+    private final ConcurrentHashMap<WebSocket, ScheduledFuture<?>> widgetSubscriptions = new ConcurrentHashMap<>();
     private volatile JSONObject dashboardCache;
     private volatile long dashboardCacheAtMs;
     private volatile JSONObject pingHistoryCache;
@@ -186,6 +191,8 @@ public final class LocalBridgeService extends Service {
                     conn.setAttachment("client");
                 }
                 @Override public void onClose(WebSocket conn, int code, String reason, boolean remote) {
+                    ScheduledFuture<?> subscription = widgetSubscriptions.remove(conn);
+                    if (subscription != null) subscription.cancel(false);
                     if ("client".equals(conn.getAttachment())) {
                         BridgeDiag.log("WS_CLIENT_CLOSE", "code=" + code + " remote=" + remote + " reason=[" + reason + "]");
                     }
@@ -203,7 +210,18 @@ public final class LocalBridgeService extends Service {
                         if (message != null && message.trim().startsWith("{")) {
                             try { request = new JSONObject(message); } catch (Exception ignored) {}
                         }
-                        if (request != null && "command".equals(request.optString("type"))) {
+                        if (request != null && "widget_subscribe".equals(request.optString("type"))) {
+                            subscribeWidget(conn, request);
+                        }
+                        else if (request != null && "widget_unsubscribe".equals(request.optString("type"))) {
+                            ScheduledFuture<?> subscription = widgetSubscriptions.remove(conn);
+                            if (subscription != null) subscription.cancel(false);
+                            JSONObject ack = new JSONObject();
+                            ack.put("ok", true);
+                            ack.put("type", "widget_unsubscribed");
+                            conn.send(ack.toString());
+                        }
+                        else if (request != null && "command".equals(request.optString("type"))) {
                             String cmdName = request.optString("command", "");
                             BridgeDiag.log("COMMAND_RECEIVED", "command=" + cmdName);
                             JSONObject result = handleCommand(request);
@@ -276,6 +294,74 @@ public final class LocalBridgeService extends Service {
         }
     }
 
+
+    /**
+     * Widget data is pushed over the authenticated Bridge Lab WebSocket.
+     * Voice Bridge remains the authoritative source for device and ping data.
+     */
+    private void subscribeWidget(WebSocket conn, JSONObject request) throws Exception {
+        String topic = request.optString("topic", "").trim();
+        final long intervalMs;
+        if ("dashboard".equals(topic)) intervalMs = 30_000L;
+        else if ("wifi".equals(topic) || "ping-history".equals(topic)) intervalMs = 5_000L;
+        else {
+            JSONObject error = new JSONObject();
+            error.put("ok", false);
+            error.put("type", "widget_error");
+            error.put("error", "unknown_widget_topic");
+            error.put("topic", topic);
+            conn.send(error.toString());
+            return;
+        }
+
+        ScheduledFuture<?> previous = widgetSubscriptions.remove(conn);
+        if (previous != null) previous.cancel(false);
+
+        JSONObject ack = new JSONObject();
+        ack.put("ok", true);
+        ack.put("type", "widget_subscribed");
+        ack.put("topic", topic);
+        ack.put("intervalMs", intervalMs);
+        conn.send(ack.toString());
+
+        ScheduledFuture<?> task = widgetPushExecutor.scheduleWithFixedDelay(() -> {
+            if (!conn.isOpen()) {
+                ScheduledFuture<?> current = widgetSubscriptions.remove(conn);
+                if (current != null) current.cancel(false);
+                return;
+            }
+            try {
+                JSONObject payload;
+                if ("wifi".equals(topic)) {
+                    payload = wifiStatus();
+                    payload.put("ok", true);
+                    payload.put("service", "RevisionBridgeLab");
+                } else if ("dashboard".equals(topic)) {
+                    payload = cachedVoiceSnapshot("/dashboard/status", DASHBOARD_CACHE_MS, true);
+                } else {
+                    payload = cachedVoiceSnapshot("/ping/history", PING_HISTORY_CACHE_MS, false);
+                }
+                JSONObject message = new JSONObject();
+                message.put("type", "widget_data");
+                message.put("topic", topic);
+                message.put("payload", payload);
+                if (conn.isOpen()) conn.send(message.toString());
+                BridgeDiag.log("WS_WIDGET_PUSH", "topic=" + topic + " ok=" + payload.optBoolean("ok"));
+            } catch (Exception error) {
+                try {
+                    JSONObject message = new JSONObject();
+                    message.put("type", "widget_error");
+                    message.put("topic", topic);
+                    message.put("ok", false);
+                    message.put("error", error.getClass().getSimpleName());
+                    if (conn.isOpen()) conn.send(message.toString());
+                } catch (Exception ignored) {}
+                BridgeDiag.log("WS_WIDGET_PUSH_ERROR", "topic=" + topic + " type=" + error.getClass().getSimpleName());
+            }
+        }, 0L, intervalMs, TimeUnit.MILLISECONDS);
+        widgetSubscriptions.put(conn, task);
+        BridgeDiag.log("WS_WIDGET_SUBSCRIBE", "topic=" + topic + " intervalMs=" + intervalMs);
+    }
 
     /** Loopback HTTP facade for persistent AIUI widgets; WebSocket stays on its own port. */
     private synchronized void startHttpServer() {
@@ -1108,6 +1194,9 @@ public final class LocalBridgeService extends Service {
         Thread widgetThread = httpServerThread;
         if (widgetThread != null) widgetThread.interrupt();
         httpWorkers.shutdownNow();
+        for (ScheduledFuture<?> task : widgetSubscriptions.values()) task.cancel(false);
+        widgetSubscriptions.clear();
+        widgetPushExecutor.shutdownNow();
         recoveryHandler.removeCallbacks(watchdogRunnable);
         listening = false;
         serverStarting = false;
