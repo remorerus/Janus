@@ -14,7 +14,7 @@ import com.ymid.wakeonlan.voice.VoiceBridgeRecoveryService
  * device names and SSH credentials through DeviceRepository. Do not start
  * device-monitoring or launcher-icon workers from this application.
  */
-class JanusApplication : Application() {
+class RevisionApplication : Application() {
     override fun onCreate() {
         super.onCreate()
 

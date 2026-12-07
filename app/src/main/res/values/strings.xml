@@ -206,7 +206,7 @@
     <string name="onboarding_skip">Skip</string>
     <string name="onboarding_next">Next</string>
     <string name="onboarding_finish">Get started</string>
-    <string name="onboarding_slide1_title">Welcome to Janus</string>
+    <string name="onboarding_slide1_title">Welcome to RE:Vision</string>
     <string name="onboarding_slide1_description">Wake up and shut down your PC from anywhere on your network</string>
     <string name="onboarding_slide2_title">WOL &amp; SSH</string>
     <string name="onboarding_slide2_description">Send Wake‑on‑LAN magic packets and execute remote shutdown commands via SSH</string>

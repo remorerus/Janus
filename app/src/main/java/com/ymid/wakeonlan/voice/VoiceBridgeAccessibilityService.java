@@ -118,7 +118,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         return response;
     }
 
-    /** Opens the exported launcher entry point of the companion app after PIN authentication. */
+    /** Opens the exported RE:Vision launcher entry point. The local bridge token is validated before this route is reached. */
     private JsonObject openCompanionApplication() {
         final boolean[] opened = new boolean[1];
         final String[] failure = new String[1];
