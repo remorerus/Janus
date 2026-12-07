@@ -7,41 +7,30 @@
 </script>
 
 <script setup>
-const STATUS_URL = 'http://127.0.0.1:38764/ping/history';
-const REFRESH_MS = 5000;
+const WS_URL = 'ws://127.0.0.1:38765/?token=revision-lab-only&client=widget-ping-history';
 const SPARK = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
 
 function formatDevices(devices) {
-  if (!Array.isArray(devices) || devices.length === 0) {
-    return { rows: [], emptyText: 'Устройства не добавлены' };
-  }
-
+  if (!Array.isArray(devices) || devices.length === 0) return { rows: [], emptyText: 'Устройства не добавлены' };
   const rows = devices.slice(0, 2).map((device, index) => {
     const rawName = String(device && device.name || 'Устройство').trim();
     const name = rawName.length > 15 ? rawName.slice(0, 14) + '…' : rawName;
     const samples = Array.isArray(device && device.samplesMs)
-      ? device.samplesMs.map(value => Number(value))
-          .filter(value => Number.isFinite(value) && value >= 0).slice(-24)
+      ? device.samplesMs.map(value => Number(value)).filter(value => Number.isFinite(value) && value >= 0).slice(-24)
       : [];
     const maxValue = samples.length ? Math.max.apply(null, samples.concat([1])) : 1;
     const graph = samples.length
-      ? samples.map(value => {
-          const level = Math.max(1, Math.min(8, Math.round((value / maxValue) * 7) + 1));
-          return SPARK[level - 1];
-        }).join('')
+      ? samples.map(value => SPARK[Math.max(0, Math.min(7, Math.round((value / maxValue) * 7))) ]).join('')
       : '';
     const state = String(device && device.state || 'unknown').toLowerCase();
-    const latest = samples.length ? samples[samples.length - 1] : null;
-
+    const latest = samples.length ? String(samples[samples.length - 1]) + ' ms' : (state === 'offline' ? 'OFFLINE' : 'СБОР');
     return {
       id: String(device && device.id != null ? device.id : (rawName + '-' + index)),
       name: name,
-      latest: latest !== null ? String(latest) + ' ms'
-        : (state === 'offline' ? 'OFFLINE' : 'СБОР'),
+      latest: latest,
       graph: graph || (state === 'offline' ? 'Нет измерений' : 'Ожидание пинга')
     };
   });
-
   return { rows: rows, emptyText: '' };
 }
 
@@ -49,80 +38,83 @@ export default {
   data: {
     title: 'PING HISTORY',
     devices: [],
-    emptyText: 'Подключаюсь к RE:Vision…',
+    emptyText: 'Подключаюсь к Bridge Lab…',
     updated: '',
     state: 'loading'
   },
 
-  refreshStatus() {
-    if (this.refreshing === true) return;
-    if (typeof wx === 'undefined' || typeof wx.request !== 'function') {
-      this.setData({
-        devices: [],
-        emptyText: 'AIUI: нет wx.request',
-        state: 'offline'
-      });
+  applyPayload(body) {
+    if (!(body && body.ok === true && Array.isArray(body.devices))) {
+      this.setData({ devices: [], emptyText: 'История пинга недоступна', updated: new Date().toLocaleTimeString(), state: 'offline' });
       return;
     }
-
-    this.refreshing = true;
-    wx.request({
-      url: STATUS_URL,
-      method: 'GET',
-      dataType: 'json',
-      timeout: 10000,
-      success: (res) => {
-        this.refreshing = false;
-        const body = res && res.data;
-        if (!(res && Number(res.statusCode) >= 200 && Number(res.statusCode) < 300
-              && body && body.ok === true && Array.isArray(body.devices))) {
-          this.setData({
-            devices: [],
-            emptyText: 'История пинга недоступна',
-            updated: new Date().toLocaleTimeString(),
-            state: 'offline'
-          });
-          return;
-        }
-
-        const result = formatDevices(body.devices);
-        this.setData({
-          devices: result.rows,
-          emptyText: result.emptyText,
-          updated: new Date().toLocaleTimeString(),
-          state: result.rows.length ? 'online' : 'offline'
-        });
-      },
-      fail: () => {
-        this.refreshing = false;
-        this.setData({
-          devices: [],
-          emptyText: 'Bridge Lab недоступен',
-          updated: new Date().toLocaleTimeString(),
-          state: 'offline'
-        });
-      }
+    const result = formatDevices(body.devices);
+    this.setData({
+      devices: result.rows,
+      emptyText: result.emptyText,
+      updated: new Date().toLocaleTimeString(),
+      state: result.rows.length ? 'online' : 'offline'
     });
   },
 
+  connectWidgetSocket() {
+    if (this.socket || this.socketConnecting || !this.widgetAttached) return;
+    if (typeof wx === 'undefined' || typeof wx.connectSocket !== 'function') {
+      this.setData({ devices: [], emptyText: 'AIUI: WebSocket API недоступен', state: 'offline' });
+      return;
+    }
+    this.socketConnecting = true;
+    const socket = wx.connectSocket({ url: WS_URL });
+    this.socket = socket;
+    socket.onOpen(() => {
+      if (this.socket !== socket) return;
+      this.socketConnecting = false;
+      socket.send(JSON.stringify({ type: 'widget_subscribe', topic: 'ping-history' }));
+    });
+    socket.onMessage((event) => {
+      if (this.socket !== socket) return;
+      let message;
+      try { message = JSON.parse(event && event.data); } catch (e) { return; }
+      if (message && message.type === 'widget_data' && message.topic === 'ping-history') this.applyPayload(message.payload);
+      else if (message && message.type === 'widget_error') this.setData({ devices: [], emptyText: 'Bridge Lab: ошибка', state: 'offline' });
+    });
+    socket.onClose(() => {
+      if (this.socket === socket) this.socket = null;
+      this.socketConnecting = false;
+      this.scheduleReconnect();
+    });
+    socket.onError(() => {
+      if (this.socket === socket) this.socket = null;
+      this.socketConnecting = false;
+      this.scheduleReconnect();
+    });
+  },
+
+  scheduleReconnect() {
+    if (!this.widgetAttached || this.reconnectTimer) return;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.connectWidgetSocket();
+    }, 3000);
+  },
+
   onAttach() {
-    if (this.refreshTimer) clearInterval(this.refreshTimer);
-    this.refreshStatus();
-    this.refreshTimer = setInterval(() => this.refreshStatus(), REFRESH_MS);
+    this.widgetAttached = true;
+    this.connectWidgetSocket();
   },
 
   onDetach() {
-    if (this.refreshTimer) {
-      clearInterval(this.refreshTimer);
-      this.refreshTimer = null;
-    }
+    this.widgetAttached = false;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    const socket = this.socket;
+    this.socket = null;
+    this.socketConnecting = false;
+    if (socket) socket.close();
   },
 
   onDestroy() {
-    if (this.refreshTimer) {
-      clearInterval(this.refreshTimer);
-      this.refreshTimer = null;
-    }
+    this.onDetach();
   }
 };
 </script>
