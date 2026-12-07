@@ -424,12 +424,6 @@ public final class BridgeDiag {
             state.put("deviceManufacturer", Build.MANUFACTURER);
             state.put("deviceModel", Build.MODEL);
             state.put("processExitHistorySupported", Build.VERSION.SDK_INT >= 30);
-            state.put("accessibilityEnabled", WifiAccessibilityService.isEnabled(c));
-            state.put("accessibilityConnected", WifiAccessibilityService.isConnected());
-            state.put("accessibilityInterrupted", WifiAccessibilityService.isInterrupted());
-            state.put("accessibilityDiagnostic",
-                    WifiAccessibilityService.getLastUiDiagnostic());
-
             boolean fineGranted = c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
                     == PackageManager.PERMISSION_GRANTED;
             boolean coarseGranted = c.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
