@@ -1059,9 +1059,17 @@ public final class LocalBridgeService extends Service {
         if (info != null) {
             try {
                 state.put("rssi", info.getRssi());
-                state.put("signalLevel", WifiManager.calculateSignalLevel(info.getRssi(), 4));
+                state.put("signalLevel", WifiManager.calculateSignalLevel(info.getRssi(), 5));
             } catch (RuntimeException ignored) {}
         }
+        boolean secured = false;
+        boolean securityAvailable = Build.VERSION.SDK_INT >= 31 && info != null;
+        if (securityAvailable) {
+            try { secured = info.getCurrentSecurityType() != 0; }
+            catch (RuntimeException ignored) { securityAvailable = false; }
+        }
+        state.put("secured", secured);
+        state.put("securityAvailable", securityAvailable);
         return state;
     }
 
