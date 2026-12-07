@@ -55,33 +55,34 @@ check(!androidManifest.includes("android.appwidget.action.APPWIDGET_UPDATE"), "A
 check(!androidManifest.includes(".widget.DeviceWidgetProvider"), "Android app must not declare a home-screen widget provider");
 check(!androidManifest.includes(".widget.WidgetConfigureActivity"), "Android app must not declare a widget configuration activity");
 
-check(androidManifest.includes(".voice.VoiceOnlyActivity"), "Android app must expose only the voice setup launcher");
+check(androidManifest.includes(".ui.MainActivity"), "Android app must expose the full RE:Vision manual interface");
+check(androidManifest.includes(".ui.MainActivityLauncherOff"), "RE:Vision launcher alias must be registered");
+check(androidManifest.includes(".ui.SettingsActivity"), "Android app must expose manual settings");
+check(androidManifest.includes(".ui.modify.AddDeviceActivity"), "Android app must expose device creation");
+check(androidManifest.includes(".ui.modify.EditDeviceActivity"), "Android app must expose device editing");
+check(androidManifest.includes(".security.AuthenticatedDeviceActionActivity"), "Manual device actions and editing must remain routed through the existing action handler");
+check(!androidManifest.includes(".voice.VoiceOnlyActivity"), "The voice-only setup screen must not replace the full RE:Vision interface");
 check(androidManifest.includes(".voice.VoiceBridgeAccessibilityService"), "Android voice AccessibilityService must remain registered");
 check(androidManifest.includes(".voice.VoiceBridgeRecoveryService"), "Android voice recovery service must remain registered");
 check(androidManifest.includes(".receivers.BootCompletedReceiver"), "Voice recovery must restart after device boot");
 check(androidManifest.includes(".receivers.PackageReplacedReceiver"), "Voice recovery must restart after app update");
-for (const nonVoiceComponent of [
-  ".ui.MainActivity",
-  ".ui.modify.AddDeviceActivity",
-  ".ui.modify.EditDeviceActivity",
-  ".ui.modify.AddNetworkScanDeviceActivity",
-  ".ui.SettingsActivity",
-  ".ui.onboarding.OnboardingActivity",
-  ".shortcuts.WakeDeviceActivity",
-  ".shortcuts.ShutdownDeviceActivity",
-  ".security.AuthenticatedDeviceActionActivity",
+for (const prohibitedComponent of [
   ".quicksettings.DeviceOneTileService",
   ".quicksettings.DeviceTwoTileService",
   ".quicksettings.DeviceThreeTileService",
   ".quickaccess.QuickAccessProviderService",
+  ".widget.DeviceWidgetProvider",
+  ".widget.WidgetConfigureActivity",
   ".receivers.WakeDeviceReceiver",
   ".receivers.ShutdownDeviceReceiver",
   "DeepLinkHandlerActivity"
 ]) {
-  check(!androidManifest.includes(nonVoiceComponent), "Voice-only Android manifest must not expose: " + nonVoiceComponent);
+  check(!androidManifest.includes(prohibitedComponent), "RE:Vision must not register an unnecessary system component: " + prohibitedComponent);
 }
-check(!androidManifest.includes("android.permission.USE_BIOMETRIC"), "Voice-only app must not request biometric permission");
-check(!androidManifest.includes("android.permission.USE_FINGERPRINT"), "Voice-only app must not request fingerprint permission");
+check(!androidManifest.includes("android.permission.USE_BIOMETRIC"), "RE:Vision must not request biometric permission for editing or settings");
+check(!androidManifest.includes("android.permission.USE_FINGERPRINT"), "RE:Vision must not request fingerprint permission for editing or settings");
+const actionHandler = read("app/src/main/java/com/ymid/wakeonlan/security/AuthenticatedDeviceActionActivity.java");
+check(actionHandler.includes("private static boolean isAuthRequired(Context context) {\\n        return false;"), "Device editing/actions must not require an additional PIN or biometric prompt");
 for (const widgetPath of [
   "app/src/main/java/com/ymid/wakeonlan/widget",
   "app/src/main/res/drawable/widget_background.xml",
