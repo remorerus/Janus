@@ -34,6 +34,11 @@ export default {
 
   onKeyUp(event) {
     const code = String(event && event.code || '');
+    if (event && event.code === 'GlobalHook') {
+      console.log('[RE:Vision] temple touch received through GlobalHook');
+      this.startAgentRecognition('GlobalHook');
+      return;
+    }
     if (code !== 'Backspace') {
       this.backPressCount = 0;
       return;
@@ -61,12 +66,59 @@ export default {
     this.backPressCount = 0;
   },
 
-  // Не перехватываем событие пробуждения. AIUI должен сам завершить
-  // штатное распознавание и вызвать страницу device-action с intent-параметрами.
+  // Preserve the host event and explicitly start Rokid speech recognition.
   onVoiceWakeup(event) {
-    console.log('[RE:Vision] штатное голосовое пробуждение AIUI', {
-      keyword: String(event && event.keyword || '')
+    const keyword = String(event && event.keyword || '');
+    console.log('[RE:Vision] voice wakeup received', { keyword });
+    this.setData({
+      statusText: 'Запускаю распознавание команды…',
+      detailText: keyword ? 'Событие Rokid: ' + keyword : 'Получено голосовое пробуждение Rokid.'
     });
+    // Do not cancel the host event: preserve the native AI Assistant flow.
+    // The guard merges voice wakeup and GlobalHook when firmware emits both.
+    this.startAgentRecognition('onVoiceWakeup:' + keyword);
+  },
+
+  startAgentRecognition(source) {
+    const now = Date.now();
+    const lastStart = Number(this._lastRecognitionStartAt || 0);
+    if (now - lastStart < 1800) {
+      console.log('[RE:Vision] duplicate recognition trigger ignored', { source });
+      return;
+    }
+
+    if (typeof wx === 'undefined' || !wx.speech ||
+        typeof wx.speech.startRecognition !== 'function') {
+      const message = 'Голосовое распознавание Rokid недоступно в этой версии AIUI.';
+      console.error('[RE:Vision] wx.speech.startRecognition unavailable');
+      this.setData({ statusText: message, detailText: 'Проверь версию AIUI runtime и разрешение микрофона.' });
+      return;
+    }
+
+    if (typeof wx.canIUse === 'function' && !wx.canIUse('speech.startRecognition')) {
+      const message = 'AIUI не поддерживает запуск голосового распознавания.';
+      console.error('[RE:Vision] speech.startRecognition is not registered');
+      this.setData({ statusText: message, detailText: 'Распознавание не запущено; штатная обработка Rokid не блокировалась.' });
+      return;
+    }
+
+    this._lastRecognitionStartAt = now;
+    try {
+      const sessionId = wx.speech.startRecognition();
+      this._recognitionSessionId = sessionId || '';
+      console.log('[RE:Vision] native speech recognition started', { source, sessionId: sessionId || null });
+      this.setData({
+        statusText: 'Слушаю команду…',
+        detailText: 'Говори команду. После распознавания Ревижн передаст её на выполнение.'
+      });
+    } catch (error) {
+      this._lastRecognitionStartAt = 0;
+      console.error('[RE:Vision] native speech recognition failed to start', error);
+      this.setData({
+        statusText: 'Не удалось запустить голосовой ввод.',
+        detailText: String(error && error.message || error)
+      });
+    }
   },
 
   onUnload() {
