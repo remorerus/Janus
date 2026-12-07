@@ -324,7 +324,7 @@ public final class LocalBridgeService extends Service {
         ack.put("intervalMs", intervalMs);
         conn.send(ack.toString());
 
-        ScheduledFuture<?> task = widgetPushExecutor.scheduleWithFixedDelay(() -> {
+        ScheduledFuture<?> task = widgetPushExecutor.scheduleAtFixedRate(() -> {
             if (!conn.isOpen()) {
                 ScheduledFuture<?> current = widgetSubscriptions.remove(conn);
                 if (current != null) current.cancel(false);
@@ -363,7 +363,7 @@ public final class LocalBridgeService extends Service {
         BridgeDiag.log("WS_WIDGET_SUBSCRIBE", "topic=" + topic + " intervalMs=" + intervalMs);
     }
 
-    /** Loopback HTTP facade for persistent AIUI widgets; WebSocket stays on its own port. */
+    /** Legacy loopback HTTP compatibility facade; current widgets use WebSocket on WS_PORT. */
     private synchronized void startHttpServer() {
         if (destroyed || (httpServerThread != null && httpServerThread.isAlive())) return;
         Thread worker = new Thread(() -> {
