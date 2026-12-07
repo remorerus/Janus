@@ -221,7 +221,7 @@ test('onVoiceWakeup cancels host assistant, reads the wx.speech transcript and r
   const parsed = new URL(navigation.url, 'https://revision.local');
   assert.equal(parsed.searchParams.get('action'), 'windows_launch');
   assert.equal(parsed.searchParams.get('deviceName'), 'Студио локал');
-  assert.equal(parsed.searchParams.get('commandPhrase'), 'пауза AIMP');
+  assert.equal(parsed.searchParams.get('commandPhrase'), 'Пауза AIMP');
   assert.equal(page._voiceInteractionActive, false, 'voice ownership must reset after routing');
 });
 
