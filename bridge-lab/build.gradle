@@ -7,7 +7,7 @@ android {
     defaultConfig {
         applicationId 'com.remorerus.revisionbridgelab.experimental'
         minSdk 26
-        // Match the proven RE:Vision Voice Bridge compatibility mode.
+        // Keep the proven legacy Android Wi-Fi compatibility mode.
         // Android 10+ permits WifiManager.setWifiEnabled() for legacy apps targeting <= 28.
         targetSdk 28
         versionCode 4
