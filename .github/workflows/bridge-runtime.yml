@@ -1,10 +1,9 @@
-name: Bridge Runtime Wi-Fi HUD
+name: Bridge Lab Wi-Fi HUD Integration
 on:
   push:
     branches:
       - fix/bridge-runtime-isolation-dashboard-2026-12-05
     paths:
-      - "bridge-runtime/**"
       - "voice-bridge/**"
       - "app/src/main/java/**"
       - "app/src/main/res/**"
@@ -23,15 +22,14 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Build Bridge Runtime, Voice Bridge, and Widget Gateway APKs
+      - name: Build Bridge Lab with integrated Wi-Fi HUD and Voice Bridge
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon :bridge-runtime:assembleDebug :voice-bridge:assembleDebug :bridge-lab:assembleDebug
+          ./gradlew --no-daemon :voice-bridge:assembleDebug :bridge-lab:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: RE-Vision-Widget-Data-Fix-APKs
+          name: RE-Vision-Bridge-Lab-WiFi-HUD-APKs
           path: |
-            bridge-runtime/build/outputs/apk/debug/*.apk
             voice-bridge/build/outputs/apk/debug/*.apk
             bridge-lab/build/outputs/apk/debug/*.apk
           if-no-files-found: error
