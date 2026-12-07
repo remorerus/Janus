@@ -20,3 +20,7 @@ jobs:
           node-version: "22"
       - name: Run AIUI voice and command-routing tests
         run: node --test ./aiui/revision-voice/tests/*.test.mjs
+      - name: Install AIX CLI
+        run: npm install --global @yodaos-pkg/aix-cli
+      - name: Validate AIUI project structure and Ink syntax
+        run: aix check ./aiui/revision-voice
