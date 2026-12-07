@@ -1,0 +1,49 @@
+name: Build RE:Widget AIUI AIX
+
+on:
+  push:
+    branches:
+      - fix/bridge-runtime-isolation-dashboard-2026-12-05
+    paths:
+      - "aiui/revision-widget/**"
+      - ".github/workflows/re-widget-aix.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-widget-aix:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Rokid AIX CLI
+        run: npm install --global @yodaos-pkg/aix-cli
+
+      - name: Validate RE:Widget agent
+        run: aix check ./aiui/revision-widget
+
+      - name: Package RE:Widget agent
+        run: |
+          mkdir -p dist
+          aix pack ./aiui/revision-widget -o ./dist/RE-Widget.aix
+
+      - name: Verify package exists
+        run: |
+          test -s ./dist/RE-Widget.aix
+          ls -lh ./dist/RE-Widget.aix
+
+      - name: Publish RE:Widget AIX artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RE-Widget-AIUI-AIX
+          path: dist/RE-Widget.aix
+          if-no-files-found: error
+          retention-days: 30
