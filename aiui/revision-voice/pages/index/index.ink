@@ -259,6 +259,7 @@ export default {
       if (session && typeof session.destroy === 'function') {
         try { session.destroy(); } catch (error) {}
       }
+      this._voiceInteractionActive = false;
     }
 
     // Safe deterministic fallback for core commands if the model is not
@@ -384,13 +385,13 @@ export default {
       const commandPhrase = clean.slice(0, deviceSuffix.index).replace(/[,\s]+$/g, '').trim();
       const command = commandPhrase.toLowerCase().replace(/ё/g, 'е');
 
-      if (/(?:через\s+ssh|по\s+ssh|ssh\s+агент)/i.test(command)) {
+      if (deviceName === 'Студио локал' && /(?:через\s+ssh|по\s+ssh|ssh\s+агент)/i.test(command)) {
         params = {
           action: 'windows_ssh_launch',
           deviceName,
           commandPhrase: commandPhrase.replace(/(?:через\s+ssh|по\s+ssh|ssh\s+агент)/ig, '').trim()
         };
-      } else if (/(?:пауза|следующий трек|предыдущий трек|громкость|открой|открыть|запусти|запустить|переключись|переключи|перейди|активируй|закрой|закрыть)/i.test(command)) {
+      } else if (deviceName === 'Студио локал' && /(?:пауза|следующий трек|предыдущий трек|громкость|открой|открыть|запусти|запустить|переключись|переключи|перейди|активируй|закрой|закрыть)/i.test(command)) {
         params = { action: 'windows_launch', deviceName, commandPhrase };
       } else if (/(?:выключи|выключить|отключи|заверши работу)/i.test(command)) {
         params = { action: 'shutdown', deviceName };
