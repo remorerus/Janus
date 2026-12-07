@@ -300,50 +300,49 @@ function speak(text) {
 }
 
 
-function returnToMainVoicePage(page) {
+function closeVoiceAgent(page) {
   if (!page || page.keepActionPageOpen === true || page.returningHome === true) return;
   if (page.returnHomeTimer) clearTimeout(page.returnHomeTimer);
   page.returnHomeTimer = null;
   page.returningHome = true;
 
-  const returnOneStep = (firstError) => {
-    try {
-      wx.navigateBack({
-        delta: 1,
-        success() {
-          console.log('[RE:Vision] fallback return reached the agent voice page');
+  // Rokid AIUI documents window.close() as the host-level way to close the
+  // current Agent instance. This is different from navigateBack(), which
+  // only returns to the Agent's previous page and leaves its voice window open.
+  try {
+    if (typeof window !== 'undefined' && typeof window.close === 'function') {
+      window.close();
+      console.log('[RE:Vision] requested host to close the Agent after voice response');
+      return;
+    }
+  } catch (error) {
+    console.warn('[RE:Vision] window.close() failed; trying wx.exitMiniProgram()', error);
+  }
+
+  // Compatibility fallback for AIUI runtimes exposing the documented wx API
+  // but not the Window.close() method.
+  try {
+    if (typeof wx !== 'undefined' && typeof wx.exitMiniProgram === 'function') {
+      wx.exitMiniProgram({
+        success(result) {
+          console.log('[RE:Vision] Agent exit accepted', result && result.errMsg);
         },
-        fail(secondError) {
+        fail(error) {
           page.returningHome = false;
-          console.warn('[RE:Vision] both two-step and one-step returns failed', {
-            firstError, secondError
-          });
+          console.warn('[RE:Vision] Agent exit was rejected', error && error.errMsg);
         }
       });
-    } catch (secondError) {
-      page.returningHome = false;
-      console.warn('[RE:Vision] fallback return failed', { firstError, secondError });
+      return;
     }
-  };
-
-  try {
-    wx.navigateBack({
-      delta: 2,
-      success() {
-        console.log('[RE:Vision] returned two steps to main voice input page');
-      },
-      fail(error) {
-        console.warn('[RE:Vision] two-step return failed; trying one-step fallback', error);
-        returnOneStep(error);
-      }
-    });
   } catch (error) {
-    console.warn('[RE:Vision] two-step return threw; trying one-step fallback', error);
-    returnOneStep(error);
+    console.warn('[RE:Vision] wx.exitMiniProgram() failed', error);
   }
+
+  page.returningHome = false;
+  console.error('[RE:Vision] no supported AIUI Agent close API is available');
 }
 
-function scheduleFallbackReturn(page, spokenText) {
+function scheduleFallbackClose(page, spokenText) {
   if (!page || page.keepActionPageOpen === true || page.returnHomeCancelled === true) return;
   // Older AIUI runtimes expose playTTS() without an end event. Use a deliberately
   // generous fallback delay there; current runtimes use the actual audio onEnded event.
@@ -351,11 +350,11 @@ function scheduleFallbackReturn(page, spokenText) {
   if (page.returnHomeTimer) clearTimeout(page.returnHomeTimer);
   page.returnHomeTimer = setTimeout(() => {
     page.returnHomeTimer = null;
-    returnToMainVoicePage(page);
+    closeVoiceAgent(page);
   }, delayMs);
 }
 
-function speakAndReturn(page, text) {
+function speakAndClose(page, text) {
   const spokenText = String(text || '');
   if (!page || page.keepActionPageOpen === true) {
     speak(spokenText);
@@ -395,7 +394,7 @@ function speakAndReturn(page, text) {
           try { task.abort(); } catch (ignored) { }
           console.warn('[RE:Vision] precise TTS playback unavailable; using compatibility playback', error);
           speak(spokenText);
-          scheduleFallbackReturn(page, spokenText);
+          scheduleFallbackClose(page, spokenText);
           return;
         }
 
@@ -413,7 +412,7 @@ function speakAndReturn(page, text) {
           if (page.returnHomeTimer) clearTimeout(page.returnHomeTimer);
           page.returnHomeTimer = null;
           releasePlayer();
-          returnToMainVoicePage(page);
+          closeVoiceAgent(page);
         });
         player.audioPlayer.onError(error => {
           if (settled) return;
@@ -422,7 +421,7 @@ function speakAndReturn(page, text) {
           if (page.returnHomeCancelled === true) return;
           console.warn('[RE:Vision] TTS playback failed; using compatibility playback', error);
           speak(spokenText);
-          scheduleFallbackReturn(page, spokenText);
+          scheduleFallbackClose(page, spokenText);
         });
         // Arm a watchdog immediately. Some Rokid builds never settle task.finished
         // even though playback starts, which previously left the action page open.
@@ -432,8 +431,8 @@ function speakAndReturn(page, text) {
           if (settled || page.returnHomeCancelled === true) return;
           settled = true;
           releasePlayer();
-          console.warn('[RE:Vision] TTS playback watchdog expired; returning to voice page');
-          returnToMainVoicePage(page);
+          console.warn('[RE:Vision] TTS playback watchdog expired; requesting Agent close');
+          closeVoiceAgent(page);
         }, fallbackWatchdogMs);
 
         if (task.finished && typeof task.finished.then === 'function') {
@@ -450,7 +449,7 @@ function speakAndReturn(page, text) {
               settled = true;
               releasePlayer();
               console.warn('[RE:Vision] TTS end event timed out; using playback-duration watchdog');
-              returnToMainVoicePage(page);
+              closeVoiceAgent(page);
             }, watchdogMs);
           }).catch(error => {
             if (settled) return;
@@ -461,7 +460,7 @@ function speakAndReturn(page, text) {
             if (page.returnHomeCancelled === true) return;
             console.warn('[RE:Vision] TTS generation failed; using compatibility playback', error);
             speak(spokenText);
-            scheduleFallbackReturn(page, spokenText);
+            scheduleFallbackClose(page, spokenText);
           });
         }
         try {
@@ -472,14 +471,14 @@ function speakAndReturn(page, text) {
             releasePlayer();
             console.warn('[RE:Vision] TTS player could not start; using compatibility playback', error);
             speak(spokenText);
-            scheduleFallbackReturn(page, spokenText);
+            scheduleFallbackClose(page, spokenText);
           }
         }
       }).catch(error => {
         if (page.returnHomeCancelled === true) return;
         console.warn('[RE:Vision] TTS task creation failed; using compatibility playback', error);
         speak(spokenText);
-        scheduleFallbackReturn(page, spokenText);
+        scheduleFallbackClose(page, spokenText);
       });
       return;
     }
@@ -489,7 +488,7 @@ function speakAndReturn(page, text) {
 
   // Compatibility path for older glasses firmware / AIUI runtimes.
   speak(spokenText);
-  scheduleFallbackReturn(page, spokenText);
+  scheduleFallbackClose(page, spokenText);
 }
 
 function resolveDevice(devices, requested) {
@@ -615,7 +614,7 @@ export default {
     if (!allowedActions.includes(action)) {
       const message = 'Команда не распознана как действие RE:Vision. Уточни команду: список устройств, статус устройства или команда Wi-Fi.';
       this.setData({ statusText: message, detailText: 'Не получено корректное значение action. Команды микрофона выполняются средствами Rokid и не относятся к RE:Vision.', busy: false });
-      speakAndReturn(this, message);
+      speakAndClose(this, message);
       return;
     }
     const rawRequestedName = decodeQueryValue(query && (query.deviceName ?? query.device) || '');
@@ -629,7 +628,7 @@ export default {
     if (action.startsWith('windows_') && action !== 'windows_status' && !requestedName) {
       const message = 'Не расслышал имя компьютера. Повтори команду, назвав устройство в конце.';
       this.setData({ statusText: message, detailText: 'Например: «Пауза AIMP, студио локал».', busy: false });
-      speakAndReturn(this, message);
+      speakAndClose(this, message);
       return;
     }
 
@@ -654,7 +653,7 @@ export default {
       if (['wifi_toggle', 'wifi', 'wifi_connect', 'wifi_status', 'wifi_list'].includes(action) && health.wifiRoute !== true) {
         const message = 'Установленная версия RE:Vision на очках устарела и не поддерживает открытие Wi-Fi. AIUI уже обновлён, но нужно обновить само Android-приложение RE:Vision.';
         this.setData({ statusText: message, detailText: 'Сохранённые устройства и настройки не трогай и не удаляй.', busy: false });
-        speakAndReturn(this, message);
+        speakAndClose(this, message);
         return;
       }
 
@@ -663,7 +662,7 @@ export default {
       if (!token) {
         const message = 'Связь с RE:Vision обнаружена, но ключ доступа ещё не настроен. Открой настройки агента и введи ключ из приложения RE:Vision.';
         this.setData({ statusText: message, detailText: 'Команды пока заблокированы до настройки защиты.', showSettingsButton: true, busy: false });
-        speakAndReturn(this, 'Связь с RE:Vision есть. Нужно настроить ключ доступа.');
+        speakAndClose(this, 'Связь с RE:Vision есть. Нужно настроить ключ доступа.');
         return;
       }
 
@@ -672,7 +671,7 @@ export default {
         if (!spokenPhrase) {
           const message = 'Не расслышал фразу пользовательской команды. Повтори её.';
           this.setData({ statusText: message, detailText: 'Менеджер команд не получил commandPhrase.', busy: false });
-          speakAndReturn(this, message);
+          speakAndClose(this, message);
           return;
         }
         const registry = await request('/commands/registry', 'GET', token, null);
@@ -689,7 +688,7 @@ export default {
             ? 'Эта фраза неоднозначна: она назначена нескольким командам.'
             : 'В Менеджере команд не найдена фраза «' + spokenPhrase + '».';
           this.setData({ statusText: message, detailText: 'Проверь варианты фраз и их уникальность в каталоге RE:Vision.', busy: false });
-          speakAndReturn(this, message);
+          speakAndClose(this, message);
           return;
         }
         const selected = matches[0];
@@ -732,14 +731,14 @@ export default {
         if (!supported.includes(action)) {
           const message = 'Команда найдена, но её действие не поддерживается этой версией Ревижн.';
           this.setData({ statusText: message, detailText: 'Action ID: ' + configuredAction, busy: false });
-          speakAndReturn(this, message);
+          speakAndClose(this, message);
           return;
         }
         if ((action.startsWith('windows_') && action !== 'windows_status'
               || ['wake', 'shutdown', 'status'].includes(action)) && !requestedName) {
           const message = 'Для этой пользовательской команды не задано целевое устройство. Добавь имя устройства в параметрах команды.';
           this.setData({ statusText: message, detailText: 'Команда не отправлена.', busy: false });
-          speakAndReturn(this, message);
+          speakAndClose(this, message);
           return;
         }
       }
@@ -758,7 +757,7 @@ export default {
           resultText: message,
           busy: false
         });
-        speakAndReturn(this, message);
+        speakAndClose(this, message);
         return;
       }
 
@@ -787,11 +786,11 @@ export default {
             message = result.accepted === true ? (windowsAction === 'launch' ? 'Команда запуска передана Windows Agent.' : windowsAction === 'ssh_launch' ? 'Команда передана Win SSH Agent по защищённому SSH-соединению.' : windowsAction === 'shutdown' ? 'Команда выключения передана через SSH RE:Vision.' : 'Команда Windows передана компьютеру.') : 'Windows Agent не подтвердил выполнение команды.';
           }
           this.setData({ statusText: message, detailText: (windowsAction === 'ssh_launch' || windowsAction === 'shutdown') ? (requestedName || 'Компьютер') + ' · SSH RE:Vision' : (requestedName || 'Компьютер по умолчанию') + ' · Windows Agent', resultText: message, busy: false });
-          speakAndReturn(this, message);
+          speakAndClose(this, message);
         } catch (error) {
           const message = windowsAction === 'ssh_launch' ? 'Не удалось выполнить команду через Win SSH Agent.' : windowsAction === 'shutdown' ? 'Не удалось выключить компьютер через SSH RE:Vision.' : 'Не удалось связаться с Windows Agent компьютера ' + (requestedName || 'по умолчанию') + '.';
           this.setData({ statusText: message, detailText: String(error && error.message || error), busy: false });
-          speakAndReturn(this, message);
+          speakAndClose(this, message);
         }
         return;
       }
@@ -800,7 +799,7 @@ export default {
         if (typeof toggleEnabled !== 'boolean') {
           const message = 'Уточни действие: включить или выключить Wi-Fi?';
           this.setData({ statusText: message, detailText: 'Не получил параметр enabled=true или enabled=false. Настройки не открывал.', busy: false });
-          speakAndReturn(this, message);
+          speakAndClose(this, message);
           return;
         }
         const requestedEnabled = toggleEnabled;
@@ -817,7 +816,7 @@ export default {
                 ? 'В этой версии приложения прямое включение Wi-Fi недоступно. Открыл настройки Wi-Fi: включи переключатель вручную.'
                 : 'В этой версии приложения прямое выключение Wi-Fi недоступно. Открыл настройки Wi-Fi: выключи переключатель вручную.';
               this.setData({ statusText: fallbackMessage, detailText: 'Обнови Android-приложение RE:Vision для обработки команды через Voice Bridge.', resultText: fallbackMessage, busy: false });
-              speakAndReturn(this, fallbackMessage);
+              speakAndClose(this, fallbackMessage);
               return;
             }
           }
@@ -847,7 +846,7 @@ export default {
         if (result.verified === true && result.enabled === requestedEnabled) {
           const message = requestedEnabled ? 'Wi-Fi включён. Состояние проверено.' : 'Wi-Fi выключен. Состояние проверено.';
           this.setData({ statusText: message, detailText: result.ssid ? 'Сеть: ' + result.ssid : '', resultText: message, busy: false });
-          speakAndReturn(this, message);
+          speakAndClose(this, message);
           return;
         }
         if (result.requiresUserAction === true || result.selectionPending === true) {
@@ -855,12 +854,12 @@ export default {
             ? 'Не удалось автоматически подтвердить включение Wi-Fi. Системная панель открыта — включи переключатель вручную.'
             : 'Не удалось автоматически подтвердить выключение Wi-Fi. Системная панель открыта — выключи переключатель вручную.';
           this.setData({ statusText: message, detailText: 'Переключение не подтверждено. Требуется действие в системных настройках.', resultText: message, busy: false });
-          speakAndReturn(this, message);
+          speakAndClose(this, message);
           return;
         }
         const message = 'Запрос на изменение Wi-Fi отправлен, но новое состояние не подтверждено.';
         this.setData({ statusText: message, detailText: JSON.stringify(result), resultText: message, busy: false });
-        speakAndReturn(this, message);
+        speakAndClose(this, message);
         return;
       }
 
@@ -886,7 +885,7 @@ export default {
           if (mapping.error === 'ambiguous') {
             const message = 'Голосовая фраза привязана к нескольким сетям. Исправь привязки в разделе «Имена команд».';
             this.setData({ statusText: message, detailText: 'Подключение не выполнялось.', resultText: message, busy: false });
-            speakAndReturn(this, message);
+            speakAndClose(this, message);
             return;
           }
 
@@ -916,7 +915,7 @@ export default {
               'Доверенных SSID: ' + (trustedNames.length ? trustedNames.join(' | ') : '[список пуст]')
             ].join('\\n');
             this.setData({ statusText: message, detailText: diagnostic, resultText: message, busy: false });
-            speakAndReturn(this, message);
+            speakAndClose(this, message);
             return;
           }
           targetNetwork = exactTrusted[0];
@@ -941,7 +940,7 @@ export default {
           if (result.backgroundConnect === true) {
             const message = 'Android принял запрос на подключение к сети ' + (result.targetSsid || targetNetwork) + '. Подключение ещё не подтверждено. Скажи: Ревижн, проверь Wi-Fi.';
             this.setData({ statusText: message, detailText: 'Запрос принят Android; ожидаю подтверждения фактического SSID.', resultText: message, busy: false });
-            speakAndReturn(this, message);
+            speakAndClose(this, message);
             return;
           }
           if (result.connected === true) {
@@ -949,14 +948,14 @@ export default {
               ? 'Ты уже подключён к сети ' + (result.targetSsid || targetNetwork) + '.'
               : 'Подключение к сети ' + (result.targetSsid || targetNetwork) + ' подтверждено.';
             this.setData({ statusText: message, detailText: 'Текущая сеть проверена через Android.', resultText: message, busy: false });
-            speakAndReturn(this, message);
+            speakAndClose(this, message);
             return;
           }
           const message = result.selectionClicked === true
             ? 'Сеть ' + (result.targetSsid || targetNetwork) + ' выбрана. Если Android запросит подтверждение, подтверди подключение. Затем скажи: Ревижн, проверь Wi-Fi.'
             : 'Открыл список Wi-Fi. Выбираю сохранённую сеть ' + (result.targetSsid || targetNetwork) + '. Затем скажи: Ревижн, проверь Wi-Fi.';
           this.setData({ statusText: message, detailText: 'Подключение ещё не подтверждено Android.', resultText: message, busy: false });
-          speakAndReturn(this, message);
+          speakAndClose(this, message);
           return;
         }
 
@@ -964,7 +963,7 @@ export default {
           ? 'Открыл список доступных сетей Wi-Fi. Выбери нужную точку на экране очков и подтверди подключение. Затем скажи: Ревижн, проверь Wi-Fi.'
           : 'Открыл список сетей Wi-Fi на очках. Выбери нужную точку доступа.';
         this.setData({ statusText: message, detailText: result.mode === 'panel' ? 'Системная панель Wi-Fi.' : 'Открыта системная страница выбора сети.', resultText: message, busy: false });
-        speakAndReturn(this, message);
+        speakAndClose(this, message);
         return;
       }
 
@@ -990,7 +989,7 @@ export default {
           ? 'Android ограничил доступ к имени сети.'
           : (ssid ? 'Текущая сеть: ' + ssid : 'SSID не получен от Android.');
         this.setData({ statusText: message, detailText: detail, resultText: message, busy: false });
-        speakAndReturn(this, message);
+        speakAndClose(this, message);
         return;
       }
 
@@ -1001,13 +1000,13 @@ export default {
             ? 'Android не выдал RE:Vision разрешение на сканирование Wi-Fi. Разреши доступ к местоположению в настройках приложения.'
             : (scan && scan.error ? scan.error : 'Не удалось получить список сетей.');
           this.setData({ statusText: why, busy: false });
-          speakAndReturn(this, why);
+          speakAndClose(this, why);
           return;
         }
         const names = (scan.networks || []).map(item => item.ssid);
         const message = names.length ? 'Вижу сети: ' + names.join(', ') : 'Список сетей пока пуст. Повтори запрос через несколько секунд.';
         this.setData({ statusText: message, detailText: 'Сканирование запрошено: ' + (scan.scanStarted ? 'да' : 'нет'), resultText: message, busy: false });
-        speakAndReturn(this, message);
+        speakAndClose(this, message);
         return;
       }
 
@@ -1020,7 +1019,7 @@ export default {
         const names = list.devices.map(item => item.name).filter(Boolean);
         const message = names.length ? 'Сохранённые устройства: ' + names.join(', ') : 'В RE:Vision пока нет сохранённых устройств.';
         this.setData({ statusText: message, detailText: '', resultText: message, busy: false });
-        speakAndReturn(this, message);
+        speakAndClose(this, message);
         return;
       }
 
@@ -1028,20 +1027,20 @@ export default {
       if (resolved.error === 'device_name_required') {
         const message = 'Не расслышал название устройства. Назови его ещё раз.';
         this.setData({ statusText: message, busy: false });
-        speakAndReturn(this, message);
+        speakAndClose(this, message);
         return;
       }
       if (resolved.error === 'device_ambiguous') {
         const names = resolved.matches.map(item => item.name).join(', ');
         const message = 'Нашёл несколько устройств: ' + names + '. Уточни, какое именно.';
         this.setData({ statusText: message, detailText: '', busy: false });
-        speakAndReturn(this, message);
+        speakAndClose(this, message);
         return;
       }
       if (!resolved.device) {
         const message = 'Устройство «' + requestedName + '» не найдено в RE:Vision.';
         this.setData({ statusText: message, busy: false });
-        speakAndReturn(this, message);
+        speakAndClose(this, message);
         return;
       }
 
@@ -1055,7 +1054,7 @@ export default {
           ? device.name + ' доступен в сети.'
           : device.name + ' сейчас не отвечает по сети.';
         this.setData({ statusText: message, detailText: state.checkedHost || '', resultText: message, busy: false });
-        speakAndReturn(this, message);
+        speakAndClose(this, message);
         return;
       }
 
@@ -1065,13 +1064,13 @@ export default {
       if (action === 'wake' && device.canWake !== true) {
         const message = 'Для ' + device.name + ' в RE:Vision не настроено включение Wake-on-LAN.';
         this.setData({ statusText: message, busy: false });
-        speakAndReturn(this, message);
+        speakAndClose(this, message);
         return;
       }
       if (action === 'shutdown' && device.canShutdown !== true) {
         const message = 'Для ' + device.name + ' в RE:Vision не настроено удалённое выключение SSH.';
         this.setData({ statusText: message, busy: false });
-        speakAndReturn(this, message);
+        speakAndClose(this, message);
         return;
       }
 
@@ -1091,13 +1090,13 @@ export default {
           if (state && state.ok === true && state.online === true) {
             const message = device.name + ' отвечает в сети. Компьютер доступен.';
             this.setData({ statusText: message, detailText: 'Доступность подтверждена проверкой сети.', resultText: message, busy: false });
-            speakAndReturn(this, message);
+            speakAndClose(this, message);
             return;
           }
         }
         const message = 'Команда включения отправлена, но ' + device.name + ' пока не ответил. Включение ещё не подтверждено.';
         this.setData({ statusText: message, detailText: 'Проверял доступность до 12 секунд.', resultText: message, busy: false });
-        speakAndReturn(this, message);
+        speakAndClose(this, message);
         return;
       }
 
@@ -1108,7 +1107,7 @@ export default {
         ? 'Команда выключения отправлена, но ' + device.name + ' всё ещё отвечает в сети. Выключение не подтверждено.'
         : 'После команды ' + device.name + ' перестал отвечать по сети. Это не является абсолютным подтверждением выключения.';
       this.setData({ statusText: message, detailText: 'Состояние питания не подтверждено напрямую.', resultText: message, busy: false });
-      speakAndReturn(this, message);
+      speakAndClose(this, message);
     } catch (error) {
       const raw = error && error.message ? String(error.message) : String(error);
       const lower = raw.toLowerCase();
@@ -1137,7 +1136,7 @@ export default {
         detail += ' Точная ошибка AIUI: ' + raw;
       }
       this.setData({ statusText: message, detailText: detail, busy: false });
-      speakAndReturn(this, message);
+      speakAndClose(this, message);
       console.error('RE:Vision action failed', { message: raw, stage: error && error.stage, statusCode: error && error.statusCode });
     }
   }
