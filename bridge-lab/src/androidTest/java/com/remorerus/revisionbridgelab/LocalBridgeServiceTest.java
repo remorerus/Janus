@@ -135,7 +135,7 @@ public final class LocalBridgeServiceTest {
         }
     }
 
-    @Test public void dashboardAndPingEndpointsNeverProxyToVoiceBridge() throws Exception {
+    @Test public void dashboardAndPingEndpointsNeverProxyToExternalServices() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         Intent service = new Intent(context, LocalBridgeService.class)
                 .setAction(LocalBridgeService.ACTION_START);
