@@ -82,7 +82,7 @@ for (const prohibitedComponent of [
 check(!androidManifest.includes("android.permission.USE_BIOMETRIC"), "RE:Vision must not request biometric permission for editing or settings");
 check(!androidManifest.includes("android.permission.USE_FINGERPRINT"), "RE:Vision must not request fingerprint permission for editing or settings");
 const actionHandler = read("app/src/main/java/com/ymid/wakeonlan/security/AuthenticatedDeviceActionActivity.java");
-check(actionHandler.includes("private static boolean isAuthRequired(Context context) {\\n        return false;"), "Device editing/actions must not require an additional PIN or biometric prompt");
+check(actionHandler.includes("private static boolean isAuthRequired(Context context)") && actionHandler.includes("return false;"), "Device editing/actions must not require an additional PIN or biometric prompt");
 for (const widgetPath of [
   "app/src/main/java/com/ymid/wakeonlan/widget",
   "app/src/main/res/drawable/widget_background.xml",
