@@ -525,6 +525,14 @@ export default {
       return;
     }
 
+    if (['windows_launch', 'windows_ssh_launch'].includes(action) &&
+        !decodeQueryValue(query && query.commandPhrase || '').trim()) {
+      const message = 'Не расслышал саму команду Windows. Повтори действие и имя компьютера.';
+      this.setData({ statusText: message, detailText: 'Пустая команда не отправлялась Windows Agent.', busy: false });
+      speakAndReturn(this, message);
+      return;
+    }
+
     this.setData({
       statusText: 'Проверяю связь с RE:Vision…',
       detailText: requestedName,
@@ -590,7 +598,7 @@ export default {
                   alternatives: parseCommandAlternatives(query && query.commandAlternatives)
                 }, 24000)
               : windowsAction === 'ssh_launch'
-                ? await request('/windows/ssh/execute', 'POST', token, { phrase: decodeQueryValue(query && query.commandPhrase || '').trim(), deviceName: requestedName || 'STUDIO' })
+                ? await request('/windows/ssh/execute', 'POST', token, { phrase: decodeQueryValue(query && query.commandPhrase || '').trim(), deviceName: requestedName }, 22000)
                 : await request('/windows/command/' + windowsAction.replace(/_/g, '-'), 'POST', token, { deviceName: requestedName });
           if (!result || result.ok !== true) throw new Error(result && result.error ? result.error : 'Windows Agent вернул неожиданный ответ');
           let message;
