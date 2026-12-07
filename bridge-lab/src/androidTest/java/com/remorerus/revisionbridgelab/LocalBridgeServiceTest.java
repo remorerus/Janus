@@ -225,9 +225,4 @@ public final class LocalBridgeServiceTest {
             client.close();
         }
     }
-
-
-        return wifi.isWifiEnabled() == desired;
-    }
-
 }
