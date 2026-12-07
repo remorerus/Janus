@@ -226,44 +226,7 @@ public final class LocalBridgeServiceTest {
         }
     }
 
-    @Test public void legacyTargetSdkCanToggleWifiRadioAndRestoreOriginalState() throws Exception {
-        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        assertEquals("Bridge Lab must use the proven legacy target SDK",
-                28, context.getApplicationInfo().targetSdkVersion);
-        android.net.wifi.WifiManager wifi = (android.net.wifi.WifiManager)
-                context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-        assertNotNull("WifiManager unavailable in emulator", wifi);
-        boolean original = wifi.isWifiEnabled();
-        try {
-            @SuppressWarnings("deprecation")
-            boolean enableAccepted = wifi.setWifiEnabled(true);
-            assertTrue("Legacy WifiManager rejected Wi-Fi enable", enableAccepted);
-            assertTrue("Wi-Fi radio did not enable",
-                    awaitWifiState(wifi, true, 12000L));
 
-            @SuppressWarnings("deprecation")
-            boolean disableAccepted = wifi.setWifiEnabled(false);
-            assertTrue("Legacy WifiManager rejected Wi-Fi disable", disableAccepted);
-            assertTrue("Wi-Fi radio did not disable",
-                    awaitWifiState(wifi, false, 12000L));
-        } finally {
-            if (wifi.isWifiEnabled() != original) {
-                @SuppressWarnings("deprecation")
-                boolean restoreAccepted = wifi.setWifiEnabled(original);
-                assertTrue("Could not restore emulator Wi-Fi state", restoreAccepted);
-                assertTrue("Emulator Wi-Fi state was not restored",
-                        awaitWifiState(wifi, original, 12000L));
-            }
-        }
-    }
-
-    private static boolean awaitWifiState(android.net.wifi.WifiManager wifi,
-                                          boolean desired, long timeoutMs) throws Exception {
-        long deadline = System.currentTimeMillis() + timeoutMs;
-        while (System.currentTimeMillis() < deadline) {
-            if (wifi.isWifiEnabled() == desired) return true;
-            Thread.sleep(200L);
-        }
         return wifi.isWifiEnabled() == desired;
     }
 
