@@ -7,8 +7,7 @@
 </script>
 
 <script setup>
-const BRIDGE_URL = 'http://127.0.0.1:38764/dashboard/status';
-const REFRESH_MS = 30000;
+const WS_URL = 'ws://127.0.0.1:38765/?token=revision-lab-only&client=widget-bridge-status';
 
 function formatWifi(wifi) {
   if (!wifi || wifi.enabled !== true) return 'Wi-Fi: ВЫКЛ';
@@ -46,9 +45,7 @@ function formatDevices(devices) {
     const name = String(device && device.name || 'Устройство').trim();
     const online = device && device.online === true;
     const ip = String(device && device.ip || '').trim();
-    const ipLabel = ip
-      ? 'IP ' + ip + (device.ipCurrent === true ? '' : ' · последний')
-      : 'IP —';
+    const ipLabel = ip ? 'IP ' + ip + (device.ipCurrent === true ? '' : ' · последний') : 'IP —';
     return {
       id: String(device && device.id != null ? device.id : (name + '-' + index)),
       name: name,
@@ -68,109 +65,111 @@ function formatDevices(devices) {
 export default {
   data: {
     title: 'RE:Vision',
-    wifi: 'Wi-Fi: проверка…',
+    wifi: 'Wi-Fi: подключение…',
     devices: [],
-    emptyText: 'Читаю устройства…',
+    emptyText: 'Подключаюсь к Bridge Lab…',
     moreText: '',
-    updated: 'Автообновление · 30 сек.',
+    updated: 'WebSocket · 30 сек.',
     state: 'loading',
     error: ''
   },
 
-  refreshStatus() {
-    if (this.refreshing === true) return;
-    if (typeof wx === 'undefined' || typeof wx.request !== 'function') {
+  applyPayload(body) {
+    if (!(body && body.ok === true && Array.isArray(body.devices))) {
+      const unauthorized = body && body.error === 'unauthorized';
+      const errorCode = body && body.error ? String(body.error) : '';
+      const detail = body && body.detail ? String(body.detail) : '';
+      const message = unauthorized
+        ? 'Проверь ключ Voice Bridge в настройках агента'
+        : errorCode === 'voice_bridge_unavailable'
+          ? 'Voice Bridge не ответил' + (detail ? ' · ' + detail : '')
+          : errorCode ? 'Ошибка моста: ' + errorCode + (detail ? ' · ' + detail : '')
+          : 'Не удалось прочитать статусы устройств';
       this.setData({
+        wifi: 'RE:Vision · нет ответа',
         devices: [],
-        emptyText: 'Нет доступа к локальному мосту',
+        emptyText: message,
         moreText: '',
+        updated: 'Проверка: ' + new Date().toLocaleTimeString(),
         state: 'offline',
-        error: 'AIUI runtime не предоставил wx.request'
+        error: ''
       });
       return;
     }
-
-    this.refreshing = true;
-    wx.request({
-      url: BRIDGE_URL,
-      method: 'GET',
-      dataType: 'json',
-      timeout: 30000,
-            success: (res) => {
-        this.refreshing = false;
-        const body = res && res.data;
-        if (!(res && Number(res.statusCode) >= 200 && Number(res.statusCode) < 300
-              && body && body.ok === true && Array.isArray(body.devices))) {
-          const unauthorized = res && Number(res.statusCode) === 401;
-          const errorCode = body && body.error ? String(body.error) : '';
-          const detail = body && body.detail ? String(body.detail) : '';
-          const statusMessage = unauthorized
-            ? 'Проверь ключ Voice Bridge в настройках агента'
-            : errorCode === 'voice_bridge_unavailable'
-              ? 'Voice Bridge не ответил' + (detail ? ' · ' + detail : '')
-              : errorCode
-                ? 'Ошибка моста: ' + errorCode + (detail ? ' · ' + detail : '')
-                : 'Не удалось прочитать статусы устройств';
-          this.setData({
-            wifi: 'RE:Vision · ' + (unauthorized ? 'ключ не принят' : 'нет ответа'),
-            devices: [],
-            emptyText: statusMessage,
-            moreText: '',
-            updated: 'Проверка: ' + new Date().toLocaleTimeString(),
-            state: 'offline',
-            error: ''
-          });
-          return;
-        }
-
-        const wifiLine = formatWifi(body.wifi);
-        const deviceView = formatDevices(body.devices);
-        const anyOnline = body.devices.some(item => item && item.online === true);
-        this.setData({
-          wifi: wifiLine,
-          devices: deviceView.rows,
-          emptyText: deviceView.emptyText,
-          moreText: deviceView.moreText,
-          updated: 'Обновлено ' + new Date().toLocaleTimeString(),
-          state: anyOnline ? 'online' : 'offline',
-          error: ''
-        });
-      },
-      fail: (error) => {
-        this.refreshing = false;
-        this.setData({
-          wifi: 'RE:Vision · нет связи',
-          devices: [],
-          emptyText: 'Локальный Bridge Lab недоступен',
-          moreText: '',
-          updated: 'Последняя проверка: ' + new Date().toLocaleTimeString(),
-          state: 'offline',
-          error: error && error.errMsg ? String(error.errMsg) : ''
-        });
-      }
+    const deviceView = formatDevices(body.devices);
+    const anyOnline = body.devices.some(item => item && item.online === true);
+    this.setData({
+      wifi: formatWifi(body.wifi),
+      devices: deviceView.rows,
+      emptyText: deviceView.emptyText,
+      moreText: deviceView.moreText,
+      updated: 'Обновлено ' + new Date().toLocaleTimeString(),
+      state: anyOnline ? 'online' : 'offline',
+      error: ''
     });
   },
 
-  onCreate() {},
+  connectWidgetSocket() {
+    if (this.socket || this.socketConnecting || !this.widgetAttached) return;
+    if (typeof wx === 'undefined' || typeof wx.connectSocket !== 'function') {
+      this.setData({ emptyText: 'AIUI: WebSocket API недоступен', state: 'offline' });
+      return;
+    }
+    this.socketConnecting = true;
+    const socket = wx.connectSocket({ url: WS_URL });
+    this.socket = socket;
+    socket.onOpen(() => {
+      if (this.socket !== socket) return;
+      this.socketConnecting = false;
+      socket.send(JSON.stringify({ type: 'widget_subscribe', topic: 'dashboard' }));
+    });
+    socket.onMessage((event) => {
+      if (this.socket !== socket) return;
+      let message;
+      try { message = JSON.parse(event && event.data); } catch (e) { return; }
+      if (message && message.type === 'widget_data' && message.topic === 'dashboard') {
+        this.applyPayload(message.payload);
+      } else if (message && message.type === 'widget_error') {
+        this.setData({ emptyText: 'Bridge Lab: ' + String(message.error || 'ошибка'), state: 'offline' });
+      }
+    });
+    socket.onClose(() => {
+      if (this.socket === socket) this.socket = null;
+      this.socketConnecting = false;
+      this.scheduleReconnect();
+    });
+    socket.onError(() => {
+      if (this.socket === socket) this.socket = null;
+      this.socketConnecting = false;
+      this.scheduleReconnect();
+    });
+  },
+
+  scheduleReconnect() {
+    if (!this.widgetAttached || this.reconnectTimer) return;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.connectWidgetSocket();
+    }, 3000);
+  },
 
   onAttach() {
-    if (this.refreshTimer) clearInterval(this.refreshTimer);
-    this.refreshStatus();
-    this.refreshTimer = setInterval(() => this.refreshStatus(), REFRESH_MS);
+    this.widgetAttached = true;
+    this.connectWidgetSocket();
   },
 
   onDetach() {
-    if (this.refreshTimer) {
-      clearInterval(this.refreshTimer);
-      this.refreshTimer = null;
-    }
+    this.widgetAttached = false;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    const socket = this.socket;
+    this.socket = null;
+    this.socketConnecting = false;
+    if (socket) socket.close();
   },
 
   onDestroy() {
-    if (this.refreshTimer) {
-      clearInterval(this.refreshTimer);
-      this.refreshTimer = null;
-    }
+    this.onDetach();
   }
 };
 </script>
