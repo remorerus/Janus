@@ -114,7 +114,7 @@ jobs:
           emulator-boot-timeout: 300
           script: |
             chmod +x ./gradlew
-            ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.ymid.wakeonlan.voice.VoiceOnlyActivityTest#launches_showsVoiceBridgeSetup
+            ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.ymid.wakeonlan.ui.MainActivityTest#launches_showsDeviceList
 
       # Diagnostics must never hold up APK production if the emulator is unhealthy.
       - name: Capture emulator diagnostics on smoke-test failure
@@ -167,15 +167,6 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 7
-
-      - name: Upload isolated diagnostic APK
-        if: always() && steps.unit_tests.outcome != 'cancelled'
-        uses: actions/upload-artifact@v4
-        with:
-          name: RE-Vision-Clean-Diagnostic-APK
-          path: app/build/outputs/apk/diagnostic/*.apk
-          if-no-files-found: error
-          retention-days: 14
 
       - name: Report validation status
         if: always()
