@@ -48,7 +48,7 @@ import org.json.JSONObject;
  * LocalBridgeService.
  *
  * Levels it helps to separate: process (PROCESS_START, pid), service (SERVICE_*),
- * WebSocket (WS_*, TCP_PROBE_*, WS_HANDSHAKE_PROBE) and AIUI client (WS_CLIENT_OPEN
+ * WebSocket (WS_*, TCP_PROBE_*, WS_HANDSHAKE_PROBE) and widget client (WS_CLIENT_OPEN
  * with handshake headers). It records facts only; it draws no conclusions.
  */
 public final class BridgeDiag {
@@ -70,7 +70,7 @@ public final class BridgeDiag {
     private static final Set<String> SYNC_EVENTS = new HashSet<>(Arrays.asList(
             "PROCESS_START", "PREVIOUS_PROCESS_EXIT", "SERVICE_DESTROY", "TASK_REMOVED",
             "SCREEN_OFF", "HEARTBEAT_GAP", "WIFI_TOGGLE_BEGIN", "WIFI_TOGGLE_RESULT",
-            "RADIO_SYSTEM_EVENT", "DEFAULT_NETWORK_LOST", "APP_TRIM_MEMORY", "APP_LOW_MEMORY", "AIUI_DIAG_BATCH_COMPLETE"));
+            "RADIO_SYSTEM_EVENT", "DEFAULT_NETWORK_LOST", "APP_TRIM_MEMORY", "APP_LOW_MEMORY"));
 
     private static final Object LOCK = new Object();
     private static final AtomicBoolean INITED = new AtomicBoolean();
