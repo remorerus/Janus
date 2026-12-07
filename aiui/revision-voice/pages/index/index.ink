@@ -132,9 +132,16 @@ export default {
       // through success; never treat the return value as a session identifier.
       wx.speech.startRecognition({
         success: (result) => {
+          const transcript = String(result && result.transcript || '').trim();
+          if (result && result.isFinal === false) {
+            this.setData({
+              statusText: 'Распознаю речь…',
+              detailText: transcript || 'AIUI продолжает распознавание.'
+            });
+            return;
+          }
           if (this._recognitionTimeout) clearTimeout(this._recognitionTimeout);
           this._recognitionTimeout = null;
-          const transcript = String(result && result.transcript || '').trim();
           console.log('[RE:Vision] native AIUI transcript received', {
             transcript,
             confidence: result && result.confidence,
