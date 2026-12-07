@@ -2,7 +2,6 @@ package com.ymid.wakeonlan.ui;
 
 import android.content.Intent;
 import android.graphics.Color;
-import android.net.Uri;
 import android.os.Bundle;
 import android.view.Menu;
 import android.view.View;
@@ -34,10 +33,8 @@ public class MainActivity extends AppCompatActivity implements ConsoleHeaderHost
 
     /** Set by the Assistant's "network scan" feature to land on the scan tab. */
     public static final String EXTRA_OPEN_SCAN = "openScan";
-    private static final String ISSUES_URL = "https://github.com/YmidOrtega/Janus/issues";
     private static final int MORE_BACKUP = 1;
     private static final int MORE_SETTINGS = 2;
-    private static final int MORE_ISSUES = 3;
 
     private ActivityMainBinding binding;
     private NavController navController;
@@ -146,8 +143,7 @@ public class MainActivity extends AppCompatActivity implements ConsoleHeaderHost
         Menu menu = popup.getMenu();
         menu.add(Menu.NONE, MORE_BACKUP, 0, R.string.drawer_menu_item_backup);
         menu.add(Menu.NONE, MORE_SETTINGS, 1, R.string.drawer_menu_item_settings);
-        menu.add(Menu.NONE, MORE_ISSUES, 2, R.string.drawer_menu_item_github);
-        menu.add(Menu.NONE, Menu.NONE, 3, getString(R.string.drawer_menu_header_version, BuildConfig.VERSION_NAME)).setEnabled(false);
+        menu.add(Menu.NONE, Menu.NONE, 2, getString(R.string.drawer_menu_header_version, BuildConfig.VERSION_NAME)).setEnabled(false);
         popup.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case MORE_BACKUP:
@@ -155,9 +151,6 @@ public class MainActivity extends AppCompatActivity implements ConsoleHeaderHost
                     return true;
                 case MORE_SETTINGS:
                     startActivity(new Intent(this, SettingsActivity.class));
-                    return true;
-                case MORE_ISSUES:
-                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(ISSUES_URL)));
                     return true;
                 default:
                     return false;
