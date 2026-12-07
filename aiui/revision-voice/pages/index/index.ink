@@ -1,64 +1,31 @@
 <script def>
 {
   "navigationBarTitleText": "RE:Vision",
-  "description": "Стартовая страница RE:Vision. Распознавание речи и выбор намерения выполняются штатным голосовым каналом Rokid AIUI. Не запускать SpeechRecognition из JavaScript."
+  "description": "Стартовая страница голосового агента Ревижн. Распознавание речи и выбор намерения выполняются штатным голосовым каналом Rokid AIUI. После выполнения команды и завершения голосового ответа агент автоматически закрывает своё окно."
 }
 </script>
 
 <script setup>
 export default {
   data: {
-    title: 'RE:Vision',
-    statusText: 'RE:Vision готов.',
+    title: 'Ревижн',
+    statusText: 'Ревижн готов.',
     detailText: 'Произнеси действие, затем имя устройства из списка RE:Vision.'
   },
 
   onLoad() {
     console.log('[RE:Vision] стартовая страница загружена; используется штатное распознавание Rokid AIUI');
     this.setData({
-      statusText: 'RE:Vision готов.',
+      statusText: 'Ревижн готов.',
       detailText: 'Например: «Пауза AIMP, студио локал».'
     });
   },
 
   onShow() {
     this.setData({
-      statusText: 'RE:Vision готов.',
+      statusText: 'Ревижн готов.',
       detailText: 'Ожидаю команду через голосовой канал Rokid AIUI.'
     });
-  },
-
-  // Three consecutive Back presses: intercept the first two; let Rokid's
-  // native default close the root agent window on the third.
-  backPressCount: 0,
-
-  onKeyUp(event) {
-    const code = String(event && event.code || '');
-    if (code !== 'Backspace') {
-      this.backPressCount = 0;
-      return;
-    }
-
-    this.backPressCount = (this.backPressCount || 0) + 1;
-    console.log('[RE:Vision] Back press', {
-      count: this.backPressCount,
-      exitOnThird: this.backPressCount >= 3
-    });
-
-    if (this.backPressCount < 3) {
-      if (event && typeof event.preventDefault === 'function') {
-        event.preventDefault();
-      }
-      this.setData({
-        statusText: 'Выход: ' + this.backPressCount + '/3',
-        detailText: 'Нажми «Назад» ещё ' + (3 - this.backPressCount) + ' раз(а), чтобы закрыть RE:Vision.'
-      });
-      return;
-    }
-
-    // Do not preventDefault on the third press. At the root page Rokid's
-    // documented Backspace default requests closing the current agent.
-    this.backPressCount = 0;
   },
 
   // Не перехватываем событие пробуждения. AIUI должен сам завершить
