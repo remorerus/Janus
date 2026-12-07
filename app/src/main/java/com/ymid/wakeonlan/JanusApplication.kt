@@ -4,6 +4,7 @@ import android.app.Application
 import com.ymid.wakeonlan.crash.CrashLogDirectory
 import com.ymid.wakeonlan.crash.CrashReporter
 import com.ymid.wakeonlan.persistence.DatabaseInstanceManager
+import com.ymid.wakeonlan.ui.LauncherIconManager
 import com.ymid.wakeonlan.ui.notifications.NotificationHelper
 import com.ymid.wakeonlan.voice.VoiceBridgeRecoveryService
 
@@ -11,8 +12,9 @@ import com.ymid.wakeonlan.voice.VoiceBridgeRecoveryService
  * Minimal application bootstrap for the voice-only RE:Vision package.
  *
  * Keep the encrypted device database because voice commands resolve saved
- * device names and SSH credentials through DeviceRepository. Do not start
- * device-monitoring or launcher-icon workers from this application.
+ * device names and SSH credentials through DeviceRepository. Register only
+ * the lifecycle callback needed by the existing manual UI; do not start
+ * continuous device-monitoring workers automatically.
  */
 class RevisionApplication : Application() {
     override fun onCreate() {
@@ -20,7 +22,10 @@ class RevisionApplication : Application() {
 
         CrashLogDirectory.ensure(this)
         CrashReporter.initialize(this)
-        CrashReporter.setOperation("application.initialize_voice_bridge")
+        CrashReporter.setOperation("application.initialize_revision_agent")
+
+        // Keep status-driven launcher icon changes from closing an open UI screen.
+        LauncherIconManager.register(this)
 
         // Notifications are used by the voice-triggered device actions and the
         // recovery foreground service.
