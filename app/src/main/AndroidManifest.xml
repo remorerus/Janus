@@ -24,16 +24,84 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.WakeOnLan">
 
-        <!-- The only visible screen is a small setup/status page for voice control. -->
+        <!-- Full RE:Vision manual interface. The AIUI agent opens this launcher entry. -->
         <activity
-            android:name=".voice.VoiceOnlyActivity"
+            android:name=".ui.MainActivity"
             android:exported="true"
-            android:label="@string/app_name">
+            android:windowSoftInputMode="adjustResize"
+            android:label="@string/title_activity_main" />
+
+        <activity-alias
+            android:name=".ui.MainActivityLauncherOff"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_off"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_off_round"
+            android:targetActivity=".ui.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+
+        <activity-alias
+            android:name=".ui.MainActivityLauncherOn"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_on"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_on_round"
+            android:targetActivity=".ui.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+
+        <activity
+            android:name=".ui.modify.AddDeviceActivity"
+            android:exported="false"
+            android:label="@string/title_activity_add_device"
+            android:theme="@style/Theme.WakeOnLan.NoDrawerActivity"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.modify.EditDeviceActivity"
+            android:exported="false"
+            android:label="@string/title_activity_edit_device"
+            android:theme="@style/Theme.WakeOnLan.NoDrawerActivity"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.modify.AddNetworkScanDeviceActivity"
+            android:exported="false"
+            android:label="@string/title_activity_add_device"
+            android:theme="@style/Theme.WakeOnLan.NoDrawerActivity"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".shortcuts.WakeDeviceActivity"
+            android:exported="false" />
+        <activity
+            android:name=".shortcuts.ShutdownDeviceActivity"
+            android:exported="false" />
+        <activity
+            android:name=".security.AuthenticatedDeviceActionActivity"
+            android:exported="false"
+            android:theme="@style/Theme.WakeOnLan.Invisible" />
+
+        <activity
+            android:name=".ui.onboarding.OnboardingActivity"
+            android:exported="false"
+            android:theme="@style/Theme.WakeOnLan.NoDrawerActivity" />
+        <activity
+            android:name=".ui.SettingsActivity"
+            android:exported="false" />
 
         <!-- Main loopback listener used by the existing 1.9.25 AIUI voice agent. -->
         <service
@@ -70,6 +138,10 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+        <meta-data
+            android:name="android.app.shortcuts"
+            android:resource="@xml/shortcuts" />
 
         <meta-data
             android:name="com.google.android.gms.version"
