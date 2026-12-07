@@ -38,10 +38,13 @@
 // Wi-Fi radio on/off uses the Android bridge POST /wifi/toggle; opening Settings is a separate explicit intent.
 const BRIDGE = 'http://127.0.0.1:38768';
 const LEGACY_BRIDGES = [
-  'http://127.0.0.1:38766', // RE:Vision Diagnostic currently installed on Rokid
-  'http://127.0.0.1:38761', // RE:Vision Release
-  'http://127.0.0.1:38763'  // older bridge compatibility
+  'http://127.0.0.1:38766', // RE:Vision Diagnostic
+  'http://127.0.0.1:38761'  // RE:Vision Release
 ];
+// The standalone Voice Bridge is preferred, but an installed legacy RE:Vision
+// service can still execute commands when the standalone package is absent.
+// Port 38763 belongs to Bridge Lab and must never be treated as Voice Bridge.
+let activeBridgeBaseUrl = BRIDGE;
 let lastVoiceConfigSyncAt = 0;
 let legacySyncRetryAfter = 0;
 
@@ -212,13 +215,16 @@ function requestAt(baseUrl, path, method, token, data, timeoutMs) {
 }
 
 function request(path, method, token, data, timeoutMs) {
-  return requestAt(BRIDGE, path, method, token, data, timeoutMs);
+  return requestAt(activeBridgeBaseUrl, path, method, token, data, timeoutMs);
 }
 
 // Import a fresh authenticated snapshot while the original RE:Vision app is
 // still available. After AssistServer closes that package, the standalone
 // Voice Bridge continues using its own encrypted copy.
 async function syncLegacyVoiceConfig(token, force) {
+  // Legacy RE:Vision already owns its settings; migration is only needed when
+  // the standalone Voice Bridge on 38768 is the selected destination.
+  if (activeBridgeBaseUrl !== BRIDGE) return null;
   const now = Date.now();
   if (!token || (!force && now - lastVoiceConfigSyncAt < 30000) || now < legacySyncRetryAfter) return null;
   let lastError = null;
@@ -256,19 +262,46 @@ async function syncLegacyVoiceConfig(token, force) {
   return null;
 }
 
+async function requestHealthWithFallback(timeoutMs) {
+  const candidates = [BRIDGE].concat(LEGACY_BRIDGES);
+  let lastError = null;
+  for (const candidate of candidates) {
+    try {
+      const health = await requestAt(candidate, '/health', 'GET', '', null, timeoutMs);
+      if (!health || health.ok !== true) {
+        const error = new Error('Сервис на ' + candidate + ' не подтвердил Voice Bridge /health');
+        error.stage = '/health';
+        lastError = error;
+        continue;
+      }
+      activeBridgeBaseUrl = candidate;
+      console.log('[RE:Vision] Voice Bridge endpoint selected', { baseUrl: candidate });
+      return health;
+    } catch (error) {
+      lastError = error;
+      console.warn('[RE:Vision] Voice Bridge endpoint unavailable', {
+        baseUrl: candidate, error: String(error && error.message || error)
+      });
+    }
+  }
+  activeBridgeBaseUrl = BRIDGE;
+  throw lastError || new Error('Не найден доступный Voice Bridge');
+}
+
 async function requestWithRetry(path, method, token, data, attempts, timeoutMs, onRetry) {
   let lastError;
   const total = attempts || 3;
   const retryDelays = [800, 1500, 3000, 5000, 8000, 8000];
   for (let attempt = 0; attempt < total; attempt += 1) {
     try {
+      // Discover the active service once per voice command. A failed standalone
+      // port must not cause endless retries while a legacy RE:Vision server is
+      // already listening on its own documented port.
+      if (path === '/health') return await requestHealthWithFallback(timeoutMs);
       return await request(path, method, token, data, timeoutMs);
     } catch (error) {
       lastError = error;
       const status = error && Number(error.statusCode || 0);
-      // Authentication and missing-route errors are configuration problems,
-      // not transient connection failures. Retry network errors and temporary
-      // server/rate-limit responses only.
       const retryable = !status || status === 408 || status === 429 || status >= 500;
       if (!retryable || attempt + 1 >= total) throw error;
       const waitMs = retryDelays[Math.min(attempt, retryDelays.length - 1)];
