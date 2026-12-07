@@ -7,14 +7,11 @@
 </script>
 
 <script setup>
-const STATUS_URL = 'http://127.0.0.1:38764/wifi/status';
-const REFRESH_MS = 5000;
+const WS_URL = 'ws://127.0.0.1:38765/?token=revision-lab-only&client=widget-wifi-connection';
 
 function pingLabel(wifi) {
   const state = String(wifi && wifi.gatewayPingState || 'unavailable');
-  if (state === 'ok' && wifi.gatewayPingMs !== undefined && wifi.gatewayPingMs !== null) {
-    return 'PING ' + String(wifi.gatewayPingMs) + ' ms';
-  }
+  if (state === 'ok' && wifi.gatewayPingMs !== undefined && wifi.gatewayPingMs !== null) return 'PING ' + String(wifi.gatewayPingMs) + ' ms';
   if (state === 'checking') return 'PING …';
   if (state === 'timeout') return 'PING нет ответа';
   if (state === 'error') return 'PING ошибка';
@@ -23,102 +20,93 @@ function pingLabel(wifi) {
 
 export default {
   data: {
-    network: 'Получение IP…',
+    network: 'Подключаюсь…',
     gateway: 'ШЛЮЗ …',
     ping: 'PING …',
     state: 'loading'
   },
 
-  refreshStatus() {
-    if (this.refreshing === true) return;
-    if (typeof wx === 'undefined' || typeof wx.request !== 'function') {
-      this.setData({
-        network: 'IP недоступен',
-        gateway: 'ШЛЮЗ —',
-        ping: 'PING —',
-        state: 'offline'
-      });
+  applyPayload(body) {
+    if (!body || body.ok !== true) {
+      this.setData({ network: 'IP недоступен', gateway: 'ШЛЮЗ —', ping: 'Bridge Lab недоступен', state: 'offline' });
       return;
     }
-
-    this.refreshing = true;
-    wx.request({
-      url: STATUS_URL,
-      method: 'GET',
-      dataType: 'json',
-      timeout: 10000,
-      success: (res) => {
-        this.refreshing = false;
-        const body = res && res.data;
-        if (!(res && Number(res.statusCode) >= 200 && Number(res.statusCode) < 300
-              && body && body.ok === true)) {
-          this.setData({
-            network: 'IP недоступен',
-            gateway: 'ШЛЮЗ —',
-            ping: 'Bridge Lab недоступен',
-            state: 'offline'
-          });
-          return;
-        }
-
-        if (body.enabled !== true) {
-          this.setData({
-            network: 'Wi-Fi выключен',
-            gateway: 'ШЛЮЗ —',
-            ping: 'PING —',
-            state: 'offline'
-          });
-          return;
-        }
-        if (body.connected !== true) {
-          this.setData({
-            network: 'Нет подключения',
-            gateway: 'ШЛЮЗ —',
-            ping: 'PING —',
-            state: 'offline'
-          });
-          return;
-        }
-
-        const ipAddress = String(body.ipAddress || '').trim();
-        const gatewayAddress = String(body.gatewayAddress || '').trim();
-        this.setData({
-          network: ipAddress ? 'IP ' + ipAddress : 'IP недоступен',
-          gateway: gatewayAddress ? 'GW ' + gatewayAddress : 'ШЛЮЗ не найден',
-          ping: pingLabel(body),
-          state: ipAddress ? 'online' : 'offline'
-        });
-      },
-      fail: () => {
-        this.refreshing = false;
-        this.setData({
-          network: 'Нет связи с RE:Vision',
-          gateway: 'ШЛЮЗ —',
-          ping: 'PING —',
-          state: 'offline'
-        });
-      }
+    if (body.enabled !== true) {
+      this.setData({ network: 'Wi-Fi выключен', gateway: 'ШЛЮЗ —', ping: 'PING —', state: 'offline' });
+      return;
+    }
+    if (body.connected !== true) {
+      this.setData({ network: 'Нет подключения', gateway: 'ШЛЮЗ —', ping: 'PING —', state: 'offline' });
+      return;
+    }
+    const ipAddress = String(body.ipAddress || '').trim();
+    const gatewayAddress = String(body.gatewayAddress || '').trim();
+    this.setData({
+      network: ipAddress ? 'IP ' + ipAddress : 'IP недоступен',
+      gateway: gatewayAddress ? 'GW ' + gatewayAddress : 'ШЛЮЗ не найден',
+      ping: pingLabel(body),
+      state: ipAddress ? 'online' : 'offline'
     });
   },
 
+  connectWidgetSocket() {
+    if (this.socket || this.socketConnecting || !this.widgetAttached) return;
+    if (typeof wx === 'undefined' || typeof wx.connectSocket !== 'function') {
+      this.setData({ network: 'WebSocket API недоступен', gateway: 'ШЛЮЗ —', ping: 'PING —', state: 'offline' });
+      return;
+    }
+    this.socketConnecting = true;
+    const socket = wx.connectSocket({ url: WS_URL });
+    this.socket = socket;
+    socket.onOpen(() => {
+      if (this.socket !== socket) return;
+      this.socketConnecting = false;
+      socket.send(JSON.stringify({ type: 'widget_subscribe', topic: 'wifi' }));
+    });
+    socket.onMessage((event) => {
+      if (this.socket !== socket) return;
+      let message;
+      try { message = JSON.parse(event && event.data); } catch (e) { return; }
+      if (message && message.type === 'widget_data' && message.topic === 'wifi') this.applyPayload(message.payload);
+      else if (message && message.type === 'widget_error') this.setData({ network: 'Bridge Lab: ошибка', gateway: 'ШЛЮЗ —', ping: 'PING —', state: 'offline' });
+    });
+    socket.onClose(() => {
+      if (this.socket === socket) this.socket = null;
+      this.socketConnecting = false;
+      this.scheduleReconnect();
+    });
+    socket.onError(() => {
+      if (this.socket === socket) this.socket = null;
+      this.socketConnecting = false;
+      this.scheduleReconnect();
+    });
+  },
+
+  scheduleReconnect() {
+    if (!this.widgetAttached || this.reconnectTimer) return;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.connectWidgetSocket();
+    }, 3000);
+  },
+
   onAttach() {
-    if (this.refreshTimer) clearInterval(this.refreshTimer);
-    this.refreshStatus();
-    this.refreshTimer = setInterval(() => this.refreshStatus(), REFRESH_MS);
+    this.widgetAttached = true;
+    this.connectWidgetSocket();
   },
 
   onDetach() {
-    if (this.refreshTimer) {
-      clearInterval(this.refreshTimer);
-      this.refreshTimer = null;
-    }
+    this.widgetAttached = false;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    const socket = this.socket;
+    this.socket = null;
+    this.socketConnecting = false;
+    if (socket) socket.close();
   },
 
   onDestroy() {
-    if (this.refreshTimer) {
-      clearInterval(this.refreshTimer);
-      this.refreshTimer = null;
-    }
+    this.onDetach();
   }
 };
 </script>
