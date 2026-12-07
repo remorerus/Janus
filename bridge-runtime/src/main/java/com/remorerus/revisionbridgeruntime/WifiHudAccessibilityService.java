@@ -1,10 +1,8 @@
 package com.remorerus.revisionbridgeruntime;
 
 import android.accessibilityservice.AccessibilityService;
-import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -12,12 +10,6 @@ import android.graphics.PixelFormat;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.net.ConnectivityManager;
-import android.net.Network;
-import android.net.NetworkCapabilities;
-import android.net.wifi.WifiInfo;
-import android.net.wifi.WifiManager;
-import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
@@ -27,10 +19,16 @@ import android.view.View;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+
+import org.java_websocket.client.WebSocketClient;
+import org.java_websocket.handshake.ServerHandshake;
+import org.json.JSONObject;
+
+import java.net.URI;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** Visual Wi-Fi HUD. Deliberately independent from both Voice Bridge and the Lab scene. */
+/** Visual Wi-Fi HUD. All displayed network state is supplied by Bridge Lab over its local WebSocket. */
 public final class WifiHudAccessibilityService extends AccessibilityService {
     private static final String TAG = "BridgeRuntimeWifiHUD";
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -39,33 +37,26 @@ public final class WifiHudAccessibilityService extends AccessibilityService {
     private TextView ssidText, statusText;
     private SignalView signalView;
     private LockView lockView;
-    private boolean receiverRegistered;
+    private volatile boolean serviceActive;
+    private volatile boolean connecting;
+    private volatile WebSocketClient wifiSocket;
+    private long reconnectDelayMs = 3000L;
     private String homePackage, lastForegroundPackage;
-
-    private final Runnable refresh = new Runnable() {
-        @Override public void run() { updateHud(); handler.postDelayed(this, 30_000L); }
-    };
+    private final Runnable reconnect = this::connectToBridgeLab;
     private final Runnable visibilityRefresh = () -> {
         String foreground = lastForegroundPackage;
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root != null && root.getPackageName() != null) foreground = root.getPackageName().toString();
         updateVisibility(foreground);
     };
-    private final BroadcastReceiver wifiReceiver = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) {
-            handler.removeCallbacks(refresh);
-            handler.postDelayed(refresh, 350L);
-        }
-    };
-
     @Override public void onServiceConnected() {
         super.onServiceConnected();
         resolveHomePackage();
         createHud();
         scheduleVisibility(null);
-        handler.removeCallbacks(refresh);
-        handler.post(refresh);
-        Log.i(TAG, "Independent Wi-Fi HUD connected");
+        serviceActive = true;
+        connectToBridgeLab();
+        Log.i(TAG, "Wi-Fi HUD connected; data source=Bridge Lab WebSocket 127.0.0.1:38765");
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null) return;
@@ -152,16 +143,6 @@ public final class WifiHudAccessibilityService extends AccessibilityService {
             panel = null; windowManager = null; ssidText = null; statusText = null;
             signalView = null; lockView = null; return;
         }
-        IntentFilter filter = new IntentFilter();
-        filter.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
-        filter.addAction(WifiManager.RSSI_CHANGED_ACTION);
-        filter.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
-        filter.addAction(WifiManager.SUPPLICANT_STATE_CHANGED_ACTION);
-        try {
-            if (Build.VERSION.SDK_INT >= 33) registerReceiver(wifiReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
-            else registerReceiver(wifiReceiver, filter);
-            receiverRegistered = true;
-        } catch (RuntimeException e) { Log.w(TAG, "Could not register Wi-Fi broadcasts", e); }
     }
 
     private void scheduleVisibility(CharSequence packageName) {
@@ -179,50 +160,112 @@ public final class WifiHudAccessibilityService extends AccessibilityService {
         }
     }
 
-    @SuppressWarnings("deprecation")
-    private void updateHud() {
-        if (Looper.myLooper() != Looper.getMainLooper()) { handler.post(this::updateHud); return; }
-        if (panel == null || ssidText == null || statusText == null) return;
+    private void connectToBridgeLab() {
+        if (!serviceActive || connecting) return;
+        WebSocketClient current = wifiSocket;
+        if (current != null && current.isOpen()) return;
+        connecting = true;
         try {
-            WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-            boolean enabled = wifi != null && wifi.isWifiEnabled();
-            WifiInfo info = wifi == null ? null : wifi.getConnectionInfo();
-            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
-            Network active = cm == null ? null : cm.getActiveNetwork();
-            NetworkCapabilities caps = cm == null || active == null ? null : cm.getNetworkCapabilities(active);
-            boolean connected = enabled && caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
-            String ssid = info == null ? "" : info.getSSID();
-            if (ssid == null || ssid.isEmpty() || "<unknown ssid>".equalsIgnoreCase(ssid)) ssid = "";
-            else if (ssid.length() > 1 && ssid.startsWith("\"") && ssid.endsWith("\""))
-                ssid = ssid.substring(1, ssid.length()-1);
-            ssidText.setText(connected && !ssid.isEmpty() ? ssid : "Wi-Fi");
-            statusText.setText(!enabled ? "Wi-Fi выключен"
-                    : !connected ? "Включён · нет подключения"
-                    : ssid.isEmpty() ? "Подключено · имя сети недоступно" : "Подключено");
-            boolean known = connected && info != null && wifi != null;
-            int level = known ? WifiManager.calculateSignalLevel(info.getRssi(), 5) : 0;
-            signalView.setSignal(connected ? level : 0, known);
-            boolean secured = false;
-            if (Build.VERSION.SDK_INT >= 31 && info != null) {
-                try { secured = info.getCurrentSecurityType() != 0; } catch (RuntimeException ignored) { }
-            }
-            lockView.setSecured(connected && secured);
-        } catch (RuntimeException e) {
-            Log.w(TAG, "Wi-Fi status refresh failed", e);
-            ssidText.setText("Wi-Fi");
-            statusText.setText("Не удалось прочитать состояние сети");
-            signalView.setSignal(0, false);
-            lockView.setSecured(false);
+            final WebSocketClient client = new WebSocketClient(
+                    URI.create("ws://127.0.0.1:38765/?token=revision-lab-only&client=runtime-wifi-hud")) {
+                @Override public void onOpen(ServerHandshake handshake) {
+                    connecting = false;
+                    reconnectDelayMs = 3000L;
+                    try {
+                        JSONObject request = new JSONObject();
+                        request.put("type", "widget_subscribe");
+                        request.put("topic", "wifi");
+                        send(request.toString());
+                        Log.i(TAG, "Bridge Lab WebSocket connected; subscribed topic=wifi");
+                    } catch (Exception e) {
+                        Log.e(TAG, "Could not subscribe to Bridge Lab Wi-Fi topic", e);
+                    }
+                }
+                @Override public void onMessage(String message) {
+                    try {
+                        JSONObject envelope = new JSONObject(message);
+                        String type = envelope.optString("type", "");
+                        if ("widget_data".equals(type) && "wifi".equals(envelope.optString("topic", ""))) {
+                            JSONObject payload = envelope.optJSONObject("payload");
+                            if (payload != null) handler.post(() -> updateHud(payload));
+                        } else if ("widget_error".equals(type) && "wifi".equals(envelope.optString("topic", ""))) {
+                            handler.post(() -> showBridgeUnavailable("Ошибка данных Bridge Lab"));
+                        }
+                    } catch (Exception e) {
+                        Log.w(TAG, "Invalid Bridge Lab Wi-Fi message", e);
+                    }
+                }
+                @Override public void onClose(int code, String reason, boolean remote) {
+                    connecting = false;
+                    if (wifiSocket == this) wifiSocket = null;
+                    Log.w(TAG, "Bridge Lab WebSocket closed: " + code + " " + reason);
+                    scheduleReconnect();
+                }
+                @Override public void onError(Exception error) {
+                    connecting = false;
+                    Log.w(TAG, "Bridge Lab WebSocket error", error);
+                    if (wifiSocket == this) wifiSocket = null;
+                    scheduleReconnect();
+                }
+            };
+            wifiSocket = client;
+            client.connect();
+        } catch (Exception e) {
+            connecting = false;
+            Log.e(TAG, "Could not create Bridge Lab WebSocket client", e);
+            scheduleReconnect();
         }
     }
 
+    private void scheduleReconnect() {
+        if (!serviceActive) return;
+        handler.removeCallbacks(reconnect);
+        handler.postDelayed(reconnect, reconnectDelayMs);
+        reconnectDelayMs = Math.min(15000L, reconnectDelayMs * 2L);
+        handler.post(() -> showBridgeUnavailable("Ожидание Bridge Lab…"));
+    }
+
+    private void updateHud(JSONObject state) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            handler.post(() -> updateHud(state));
+            return;
+        }
+        if (panel == null || ssidText == null || statusText == null || state == null) return;
+        boolean enabled = state.optBoolean("enabled", false);
+        boolean connected = state.optBoolean("connected", false);
+        boolean ssidAvailable = state.optBoolean("ssidAvailable", false);
+        String ssid = state.optString("ssid", "");
+        ssidText.setText(connected && ssidAvailable && !ssid.isEmpty() ? ssid : "Wi-Fi");
+        statusText.setText(!enabled ? "Wi-Fi выключен"
+                : !connected ? "Включён · нет подключения"
+                : !ssidAvailable || ssid.isEmpty() ? "Подключено · имя сети недоступно" : "Подключено");
+        int level = state.optInt("signalLevel", -1);
+        signalView.setSignal(connected ? level : 0, connected && level >= 0);
+        lockView.setSecured(connected && state.optBoolean("secured", false));
+    }
+
+    private void showBridgeUnavailable(String message) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            handler.post(() -> showBridgeUnavailable(message));
+            return;
+        }
+        if (panel == null || ssidText == null || statusText == null) return;
+        ssidText.setText("Bridge Lab");
+        statusText.setText(message);
+        signalView.setSignal(0, false);
+        lockView.setSecured(false);
+    }
+
     private void stopHud() {
-        handler.removeCallbacks(refresh);
+        serviceActive = false;
+        handler.removeCallbacks(reconnect);
         handler.removeCallbacks(visibilityRefresh);
         lastForegroundPackage = null;
-        if (receiverRegistered) {
-            try { unregisterReceiver(wifiReceiver); } catch (RuntimeException ignored) { }
-            receiverRegistered = false;
+        WebSocketClient client = wifiSocket;
+        wifiSocket = null;
+        connecting = false;
+        if (client != null) {
+            try { client.close(); } catch (RuntimeException e) { Log.w(TAG, "Bridge Lab socket close failed", e); }
         }
         if (windowManager != null && panel != null) {
             try { windowManager.removeViewImmediate(panel); } catch (RuntimeException e) { Log.w(TAG, "HUD remove failed", e); }
