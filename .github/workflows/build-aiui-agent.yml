@@ -45,6 +45,9 @@ jobs:
       - name: Validate RE:Vision Voice Bridge contract
         run: node .github/scripts/validate-voice-bridge-contract.mjs
 
+      - name: Run AIUI command-routing tests
+        run: node --test ./aiui/revision-voice/tests/*.test.mjs
+
       - name: Install AIX CLI
         run: npm install --global @yodaos-pkg/aix-cli
 
