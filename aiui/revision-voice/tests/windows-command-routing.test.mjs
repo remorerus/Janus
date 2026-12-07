@@ -216,6 +216,9 @@ test('onVoiceWakeup cancels host assistant, reads the wx.speech transcript and r
   assert.equal(page._voiceInteractionActive, true);
   page.onKeyUp({ code: 'GlobalHook' });
   assert.equal(page._voiceInteractionActive, true, 'GlobalHook must not start or replace the active ASR session');
+  await recognitionOptions.success({ transcript: 'Пауза', confidence: 0.42, isFinal: false });
+  assert.equal(navigation, null, 'interim text must not execute a partial command');
+  assert.equal(page._voiceInteractionActive, true, 'interim recognition must keep the session active');
   await recognitionOptions.success({ transcript: 'Пауза AIMP, студио локал', confidence: 0.94, isFinal: true });
   assert.ok(navigation, 'recognized command must navigate to the existing action page');
   const parsed = new URL(navigation.url, 'https://revision.local');
@@ -251,4 +254,97 @@ test('when native AIUI ASR is unavailable, the host default is not cancelled', (
   page.onVoiceWakeup({ keyword: 'Hi Rokid', preventDefault() { prevented += 1; } });
   assert.equal(prevented, 0);
   assert.ok(page.data.statusText.includes('недоступен'));
+});
+
+
+test('LanguageModel tool calls use the existing RE:Vision action contract', async () => {
+  const indexPage = readFileSync(new URL('../pages/index/index.ink', import.meta.url), 'utf8');
+  const scriptStart = indexPage.indexOf('<script setup>');
+  const scriptEnd = indexPage.indexOf('</script>', scriptStart);
+  const setup = indexPage.slice(scriptStart + '<script setup>'.length, scriptEnd);
+  let toolListener = null;
+  let createdOptions = null;
+  let navigation = null;
+  let destroyed = false;
+  const session = {
+    addEventListener(name, listener) {
+      assert.equal(name, 'toolcall');
+      toolListener = listener;
+    },
+    async prompt(transcript) {
+      assert.equal(transcript, 'Включи Wi-Fi');
+      toolListener({
+        functionName: 'revision_action',
+        arguments: { action: 'wifi_enable' }
+      });
+      return '';
+    },
+    destroy() { destroyed = true; }
+  };
+  const LanguageModel = {
+    async availability() { return 'available'; },
+    async create(options) { createdOptions = options; return session; }
+  };
+  const context = {
+    wx: { navigateTo(options) { navigation = options; } },
+    LanguageModel,
+    console: { log() {}, warn() {}, error() {} },
+    setTimeout() { return 1; },
+    clearTimeout() {},
+    encodeURIComponent
+  };
+  const executable = setup.replace('export default {', 'globalThis.pageDefinition = {');
+  vm.runInNewContext(executable, context, { timeout: 1500 });
+  const page = Object.assign({}, context.pageDefinition, {
+    data: {},
+    setData(values) { Object.assign(this.data, values); }
+  });
+  await page.routeRecognizedCommand('Включи Wi-Fi');
+  assert.ok(createdOptions && Array.isArray(createdOptions.tools));
+  assert.equal(createdOptions.tools[0].function.name, 'revision_action');
+  assert.ok(navigation, 'model tool call must open the existing action page');
+  assert.equal(new URL(navigation.url, 'https://revision.local').searchParams.get('action'), 'wifi_enable');
+  assert.equal(destroyed, true, 'model session must be released after command routing');
+  assert.equal(page._voiceInteractionActive, false);
+});
+
+test('LanguageModel cannot dispatch a Windows command without an explicit target device', async () => {
+  const indexPage = readFileSync(new URL('../pages/index/index.ink', import.meta.url), 'utf8');
+  const scriptStart = indexPage.indexOf('<script setup>');
+  const scriptEnd = indexPage.indexOf('</script>', scriptStart);
+  const setup = indexPage.slice(scriptStart + '<script setup>'.length, scriptEnd);
+  let navigation = null;
+  const session = {
+    addEventListener(name, listener) {
+      this.listener = listener;
+    },
+    async prompt() {
+      this.listener({
+        functionName: 'revision_action',
+        arguments: { action: 'windows_launch', commandPhrase: 'пауза AIMP' }
+      });
+      return '';
+    },
+    destroy() {}
+  };
+  const context = {
+    wx: { navigateTo(options) { navigation = options; } },
+    LanguageModel: {
+      async availability() { return 'available'; },
+      async create() { return session; }
+    },
+    console: { log() {}, warn() {}, error() {} },
+    setTimeout() { return 1; },
+    clearTimeout() {},
+    encodeURIComponent
+  };
+  const executable = setup.replace('export default {', 'globalThis.pageDefinition = {');
+  vm.runInNewContext(executable, context, { timeout: 1500 });
+  const page = Object.assign({}, context.pageDefinition, {
+    data: {},
+    setData(values) { Object.assign(this.data, values); }
+  });
+  await page.routeRecognizedCommand('Пауза AIMP');
+  assert.equal(navigation, null, 'a missing device name must never select a default computer');
+  assert.ok(page.data.statusText.includes('имя устройства'));
 });
