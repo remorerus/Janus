@@ -1,0 +1,22 @@
+name: RE:Vision voice routing tests
+
+on:
+  push:
+    branches:
+      - fix/revision-hi-rokid-voice-routing-2026-12-07
+    paths:
+      - "aiui/revision-voice/**"
+      - ".github/workflows/test-aiui-voice-routing.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run AIUI voice and command-routing tests
+        run: node --test ./aiui/revision-voice/tests/*.test.mjs
