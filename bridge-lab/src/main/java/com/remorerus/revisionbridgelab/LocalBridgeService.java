@@ -70,7 +70,6 @@ public final class LocalBridgeService extends Service {
     private volatile Long gatewayPingMs;
     private volatile long gatewayPingMeasuredAtMs;
     private BroadcastReceiver screenReceiver;
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Handler recoveryHandler = new Handler(Looper.getMainLooper());
     private static final long[] RESTART_DELAYS_MS = {1000L, 2000L, 5000L, 10000L, 30000L};
     private final Runnable restartServerRunnable = this::startServer;
@@ -268,7 +267,7 @@ public final class LocalBridgeService extends Service {
 
     /**
      * Widget data is pushed over the authenticated Bridge Lab WebSocket.
-     * Voice Bridge remains the authoritative source for device and ping data.
+     * Device and ping topics are served only from Bridge Lab-owned data sources.
      */
     private void subscribeWidget(WebSocket conn, JSONObject request) throws Exception {
         String topic = request.optString("topic", "").trim();
@@ -638,60 +637,6 @@ public final class LocalBridgeService extends Service {
         state.put("secured", secured);
         state.put("securityAvailable", securityAvailable);
         return state;
-    }
-
-    private void openSystemScreen(String action, JSONObject response, String mode) throws Exception {
-        boolean opened = launchActivity(new Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        response.put("ok", opened);
-        response.put("accepted", opened);
-        response.put("opened", opened);
-        response.put("mode", mode);
-        if (!opened) response.put("error", "system_screen_launch_blocked");
-    }
-
-    private boolean launchActivity(Intent intent) {
-        CountDownLatch latch = new CountDownLatch(1);
-        AtomicReference<Boolean> launched = new AtomicReference<>(false);
-        mainHandler.post(() -> {
-            try { startActivity(intent); launched.set(true); }
-            catch (Exception e) { Log.e("RevisionBridgeLab", "Unable to launch activity: " + intent.getAction(), e); }
-            finally { latch.countDown(); }
-        });
-        try { return latch.await(3, TimeUnit.SECONDS) && Boolean.TRUE.equals(launched.get()); }
-        catch (InterruptedException e) { Thread.currentThread().interrupt(); return false; }
-    }
-
-    private boolean isAllowedAiuiDiagEvent(String eventName) {
-        switch (eventName) {
-            case "CONNECT_START":
-            case "WEBSOCKET_OPEN":
-            case "WEBSOCKET_ERROR":
-            case "WEBSOCKET_CLOSE":
-            case "COMMAND_SEND_ERROR":
-            case "COMMAND_RESPONSE":
-            case "RESPONSE_PARSE_ERROR":
-            case "TIMEOUT":
-            case "RETRY_SCHEDULED":
-            case "WEBSOCKET_CREATE_ERROR":
-            case "DIAG_REPORT_SEND_ERROR":
-            case "DIAG_REPORT_NOT_ACCEPTED":
-                return true;
-            default:
-                return false;
-        }
-    }
-
-    private String safeDiagCommand(String value) {
-        if (value == null) return "unknown";
-        String clean = value.trim();
-        return clean.matches("[A-Za-z0-9_]{1,32}") ? clean : "unknown";
-    }
-
-    private String safeDiagValue(String value, int maxLength) {
-        if (value == null) return "";
-        String clean = value.replace('\n', ' ').replace('\r', ' ').trim();
-        clean = clean.replaceAll("[^A-Za-z0-9_.=:-]", "_");
-        return clean.length() > maxLength ? clean.substring(0, maxLength) : clean;
     }
 
     /** Identify local clients without writing the LAB_TOKEN into diagnostics. */
