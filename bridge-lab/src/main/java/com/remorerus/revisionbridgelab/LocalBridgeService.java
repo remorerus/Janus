@@ -125,7 +125,7 @@ public final class LocalBridgeService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        BridgeDiag.log("SERVICE_START_COMMAND", "action=" + (intent == null ? "null-intent(restart)" : intent.getAction())
+        BridgeDiag.log("SERVICE_START_INTENT", "action=" + (intent == null ? "null-intent(restart)" : intent.getAction())
                 + " flags=" + flags + " startId=" + startId + " listening=" + listening
                 + " serverObject=" + (server != null) + " starting=" + serverStarting);
         // Re-enter the guarded startup path; stale object/start states are handled below.
