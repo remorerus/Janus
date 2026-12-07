@@ -152,7 +152,7 @@ export default {
             statusText: 'Команда услышана.',
             detailText: transcript
           });
-          this.routeRecognizedCommand(transcript);
+          return this.routeRecognizedCommand(transcript);
         },
         fail: (error) => {
           if (this._recognitionTimeout) clearTimeout(this._recognitionTimeout);
