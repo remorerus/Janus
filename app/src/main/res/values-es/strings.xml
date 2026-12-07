@@ -41,11 +41,6 @@
     <string name="device_list_empty_hint">Toca el icono \"+\" para agregar tu primer dispositivo</string>
     <string name="edit_device_delete_title">Eliminar dispositivo</string>
     <string name="edit_device_delete_message">¿Seguro que deseas eliminar este dispositivo?</string>
-    <string name="tile_name_device_one">WOL Dispositivo 1</string>
-    <string name="tile_name_device_two">WOL Dispositivo 2</string>
-    <string name="tile_name_device_three">WOL Dispositivo 3</string>
-    <string name="tile_no_device_found">Dispositivo no encontrado</string>
-    <string name="tile_subtitle">Wake on LAN</string>
     <string name="wol_toast_sending_packet">Paquete mágico enviado a %1$s</string>
     <string name="modify_device_unsaved_changes_title">Cambios sin guardar</string>
     <string name="modify_device_unsaved_changes_message">¿Deseas guardar los cambios?</string>

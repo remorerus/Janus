@@ -25,6 +25,7 @@ on:
       - revision-voice-agent-restored-1.9.25-2026-12-01
       - fix/revision-1.9.25-38761-voice-stability-2026-12-06
       - build/revision-voice-only-2026-12-06
+      - revision-1.9.26-clean-no-widgets-no-wifi-overlay-2026-12-07
     paths:
       - "app/**"
       - "*.gradle"

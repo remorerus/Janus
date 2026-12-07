@@ -1,6 +1,10 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 
 const read = (path) => readFileSync(path, "utf8");
+const collectSourceFiles = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+  const path = dir + "/" + entry.name;
+  return entry.isDirectory() ? collectSourceFiles(path) : /\.(java|kt|xml)$/.test(entry.name) ? [path] : [];
+});
 const service = read("app/src/main/java/com/ymid/wakeonlan/voice/VoiceBridgeAccessibilityService.java");
 const recovery = read("app/src/main/java/com/ymid/wakeonlan/voice/VoiceBridgeRecoveryService.java");
 const agent = read("aiui/revision-voice/pages/device-action/index.ink");
@@ -54,6 +58,10 @@ const androidManifest = read("app/src/main/AndroidManifest.xml");
 check(!androidManifest.includes("android.appwidget.action.APPWIDGET_UPDATE"), "Android app must not register home-screen widgets");
 check(!androidManifest.includes(".widget.DeviceWidgetProvider"), "Android app must not declare a home-screen widget provider");
 check(!androidManifest.includes(".widget.WidgetConfigureActivity"), "Android app must not declare a widget configuration activity");
+check(!androidManifest.includes("android.permission.SYSTEM_ALERT_WINDOW"), "RE:Vision must not request permission for system overlay windows");
+const androidSource = collectSourceFiles("app/src/main").map(read).join("\n");
+check(!/SYSTEM_ALERT_WINDOW|TYPE_APPLICATION_OVERLAY/.test(androidSource), "RE:Vision must not contain system overlay implementation");
+check(!/extends\s+(AppWidgetProvider|TileService|ControlsProviderService)/.test(androidSource), "RE:Vision must not contain Android widgets, Quick Settings tiles, or Quick Access providers");
 
 check(androidManifest.includes(".ui.MainActivity"), "Android app must expose the full RE:Vision manual interface");
 check(androidManifest.includes(".ui.MainActivityLauncherOff"), "RE:Vision launcher alias must be registered");
@@ -85,6 +93,8 @@ const actionHandler = read("app/src/main/java/com/ymid/wakeonlan/security/Authen
 check(actionHandler.includes("private static boolean isAuthRequired(Context context)") && actionHandler.includes("return false;"), "Device editing/actions must not require an additional PIN or biometric prompt");
 for (const widgetPath of [
   "app/src/main/java/com/ymid/wakeonlan/widget",
+  "app/src/main/java/com/ymid/wakeonlan/quicksettings",
+  "app/src/main/java/com/ymid/wakeonlan/quickaccess",
   "app/src/main/res/drawable/widget_background.xml",
   "app/src/main/res/layout/widget_device.xml",
   "app/src/main/res/xml/widget_device_info.xml",
@@ -94,9 +104,12 @@ for (const widgetPath of [
 }
 
 
+check(read("app/src/main/java/com/ymid/wakeonlan/ui/list/status/pool/StatusTestType.java").includes("LIST") && !/TILE|QUICK_ACCESS/.test(read("app/src/main/java/com/ymid/wakeonlan/ui/list/status/pool/StatusTestType.java")), "Status tester must not retain widget or Quick Access polling modes");
+check(existsSync("app/src/main/java/com/ymid/wakeonlan/ui/TrustedWifiDialogFragment.java"), "Normal in-app trusted Wi-Fi settings must remain available");
+
 if (failures.length) {
   console.error("RE:Vision Voice Bridge contract validation failed:");
   for (const failure of failures) console.error(" - " + failure);
   process.exit(1);
 }
-console.log("RE:Vision voice-only contract OK: AIUI + Android use 38761/38762; voice routes, recovery supervision, Studio/STUDIO resolution, and minimal Android launcher are present.");
+console.log("RE:Vision clean voice-only contract OK: no widgets, Quick Settings, Quick Access, or system overlays; Wi-Fi voice routes and normal in-app network settings remain available.");

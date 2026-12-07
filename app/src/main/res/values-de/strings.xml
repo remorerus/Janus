@@ -41,11 +41,6 @@
     <string name="device_list_empty_image">Computer Illustration</string>
     <string name="edit_device_delete_title">Gerät löschen</string>
     <string name="edit_device_delete_message">Möchten Sie dieses Gerät wirklich löschen?</string>
-    <string name="tile_name_device_one">WOL Gerät 1</string>
-    <string name="tile_name_device_two">WOL Gerät 2</string>
-    <string name="tile_name_device_three">WOL Gerät 3</string>
-    <string name="tile_no_device_found">Gerät nicht gefunden</string>
-    <string name="tile_subtitle">Wake on Lan</string>
     <string name="wol_toast_sending_packet">Magic Paket wird an %1$s gesendet</string>
     <string name="modify_device_unsaved_changes_title">Ungesicherte Änderungen</string>
     <string name="modify_device_unsaved_changes_message">Möchten Sie die Änderungen speichern?</string>
@@ -77,7 +72,6 @@
     <string name="add_device_error_secure_on_password_invalid">Passwort muss entweder leer oder eine gültige MAC oder IP Adresse sein</string>
     <string name="drawer_menu_item_github">Fehler melden</string>
     <string name="drawer_menu_header_version">Version %1$s</string>
-    <string name="quick_access_device_subtitle">Gerät einschalten</string>
     <string name="shortcut_wake_device_error">Gerät kann nicht geweckt werden</string>
     <string name="device_title_status">Status</string>
     <string name="remote_shutdown_send_command">Herunterfahren wird auf %1$s ausgeführt</string>
@@ -141,7 +135,6 @@
     <string name="onboarding_slide3_title">Benachrichtigt bleiben</string>
     <string name="onboarding_slide3_description">Erhalten Sie Benachrichtigungen wenn Ihr Gerät online oder offline geht</string>
 
-    <!-- Widget -->
 
     <!-- SSH-Schlüssel -->
     <string name="ssh_auth_type">SSH-Authentifizierung</string>
