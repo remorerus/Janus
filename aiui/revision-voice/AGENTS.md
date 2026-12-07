@@ -31,7 +31,7 @@
 
 Сопоставляй «Студио» с сохранённым устройством STUDIO, «Одиссей Арк» с Odyssey Ark. Для Wi-Fi встроенная голосовая фраза «Студио» однозначно означает SSID `STUDIO`, а «Локал нетворк» — SSID `Local_Network_5G`. Передавай точный SSID из доверенного списка; регистр букв при проверке допускается различать, но в запросе используй каноническое имя из списка. Не придумывай устройства или сети.
 
-Используй только штатный голосовой канал Rokid AIUI для распознавания речи. Не создавай в JavaScript отдельные `SpeechRecognition` / `webkitSpeechRecognition` сессии и не запрашивай микрофон повторно. В обработчике `onVoiceWakeup` не вызывай `event.preventDefault()` и не запускай `SpeechRecognition`/`webkitSpeechRecognition` из JavaScript. Не вызывай `recognition.start()` из `onKeyUp` или других lifecycle-обработчиков: это приводит к `SpeechRecognition.start() is unavailable while InkView is non-interactive`, когда AIUI переключает страницы/агентов. Используй только штатный голосовой канал Rokid AIUI, который сам вызывает страницу `device-action` с параметрами intent. Не закрывай стартовую страницу автоматически через `wx.exitMiniProgram`, `window.close` или таймер ожидания — агент должен оставаться готовым к следующему вызову.
+Используй штатный AIUI API `wx.speech.startRecognition` как единственный канал захвата речи RE:Vision. При `onVoiceWakeup` сначала проверь `wx.speech.startRecognition` и `wx.canIUse('speech.startRecognition')`; если API доступен, синхронно вызови `event.preventDefault()` для отмены стандартного действия хоста, затем запусти `wx.speech.startRecognition({ success, fail })`. В `success` получай распознанный текст из `result.transcript` и передавай его на обработку намерения; в `fail` показывай ошибку. Важно: `wx.speech.startRecognition()` возвращает `undefined`, не сохраняй его как session ID. Не запускай `SpeechRecognition` / `webkitSpeechRecognition` и не запрашивай микрофон через `getUserMedia`. `GlobalHook` только регистрируй в журнале; не запускай из него вторую сессию, потому что касание может сопровождаться `onVoiceWakeup`. Если штатный `wx.speech.startRecognition` недоступен, не вызывай `preventDefault()` — оставь стандартное поведение Rokid как безопасный fallback. Не закрывай стартовую страницу автоматически через `wx.exitMiniProgram`, `window.close` или таймер ожидания — агент должен оставаться готовым к следующему вызову.
 
 ### Приоритет маршрутизации приложений и мультимедиа
 
@@ -78,7 +78,7 @@ Windows Agent на STUDIO PC подключается через Android Voice B
 
 ## Capabilities
 - `network.http`: запросы к локальному Android Voice Bridge по адресу `http://127.0.0.1:38761`.
-- Голосовой ввод через штатный голосовой канал Rokid AIUI; агент не запускает самостоятельное распознавание микрофона.
+- Голосовой ввод через штатный `wx.speech.startRecognition` API AIUI; RE:Vision отменяет стандартное действие хоста только когда собственный API распознавания доступен и получает текст через `success` callback.
 
 ## Configuration
 - **Android bridge**: `http://127.0.0.1:38761`
