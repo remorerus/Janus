@@ -9,22 +9,23 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
-import android.provider.Settings;
 import android.view.Gravity;
-import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import org.java_websocket.client.WebSocketClient;
-import org.java_websocket.handshake.ServerHandshake;
 import org.json.JSONObject;
 
-import java.net.URI;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 
 public final class MainActivity extends Activity {
     private TextView status;
+
     private int dp(float value) {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
@@ -35,9 +36,7 @@ public final class MainActivity extends Activity {
         BridgeDiag.log("MAIN_ACTIVITY_CREATE", "serviceFlagBefore=" + BridgeDiag.isServiceAlive());
         getWindow().setStatusBarColor(Color.rgb(16, 21, 29));
         getWindow().setNavigationBarColor(Color.rgb(16, 21, 29));
-        if (Build.VERSION.SDK_INT >= 23) {
-            getWindow().getDecorView().setSystemUiVisibility(0);
-        }
+        if (Build.VERSION.SDK_INT >= 23) getWindow().getDecorView().setSystemUiVisibility(0);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -45,7 +44,7 @@ public final class MainActivity extends Activity {
         root.setBackgroundColor(Color.rgb(16, 21, 29));
 
         TextView heading = new TextView(this);
-        heading.setText("RE:Vision Bridge Lab EXP");
+        heading.setText("RE:Vision Bridge Lab");
         heading.setTextColor(Color.rgb(239, 244, 250));
         heading.setTextSize(19);
         heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -53,8 +52,6 @@ public final class MainActivity extends Activity {
         root.addView(heading, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        // Status has its own bounded scroll area: long JSON and diagnostics cannot
-        // push the command controls off-screen.
         ScrollView statusScroll = new ScrollView(this);
         statusScroll.setFillViewport(false);
         statusScroll.setVerticalScrollBarEnabled(true);
@@ -64,43 +61,29 @@ public final class MainActivity extends Activity {
         status.setTextSize(13);
         status.setLineSpacing(dp(2), 1.0f);
         status.setPadding(dp(12), dp(10), dp(12), dp(10));
-        status.setText("Проверяю службу…");
+        status.setText("Запускаю локальную службу…");
         statusScroll.addView(status);
         LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(112));
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f);
         statusParams.bottomMargin = dp(10);
         root.addView(statusScroll, statusParams);
 
-        // The command list scrolls independently and always retains its own space.
-        ScrollView commandsScroll = new ScrollView(this);
-        commandsScroll.setFillViewport(false);
-        commandsScroll.setVerticalScrollBarEnabled(true);
-        LinearLayout commands = new LinearLayout(this);
-        commands.setOrientation(LinearLayout.VERTICAL);
-        commands.setPadding(0, 0, 0, dp(4));
-        addButton(commands, "Запустить / восстановить службу", this::startServiceAndCheck);
-        addButton(commands, "Включить управление Wi-Fi (спец. возможности)",
-                () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-        addButton(commands, "Разрешить чтение имени Wi-Fi", this::requestWifiPermission);
-        addButton(commands, "Проверить канал и Wi-Fi", () -> sendCommand("status", null));
-        addButton(commands, "Подключиться к Studio", () -> sendCommand("connect_wifi", "Studio"));
-        addButton(commands, "Подключиться к Local_Network_5G", () -> sendCommand("connect_wifi", "Local_Network_5G"));
-        addButton(commands, "Включить Wi-Fi", () -> sendCommand("wifi_enable", null));
-        addButton(commands, "Выключить Wi-Fi", () -> sendCommand("wifi_disable", null));
-        addButton(commands, "Открыть настройки Wi-Fi", () -> sendCommand("open_wifi_settings", null));
-        addButton(commands, "Открыть Janus", () -> sendCommand("open_janus", null));
-        addButton(commands, "Журнал диагностики", () -> startActivity(new Intent(this, DiagViewerActivity.class)));
-        addButton(commands, "Остановить службу", () -> {
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.VERTICAL);
+        actions.setPadding(0, 0, 0, dp(4));
+        addButton(actions, "Запустить / восстановить локальную службу", this::startServiceAndCheck);
+        addButton(actions, "Разрешить чтение имени Wi-Fi", this::requestWifiPermission);
+        addButton(actions, "Журнал диагностики",
+                () -> startActivity(new Intent(this, DiagViewerActivity.class)));
+        addButton(actions, "Остановить службу", () -> {
             stopService(new Intent(this, LocalBridgeService.class));
-            status.setText("Служба остановлена.");
-            statusScroll.scrollTo(0, 0);
+            status.setText("Локальная служба остановлена.");
         });
-        commandsScroll.addView(commands);
-        root.addView(commandsScroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f));
+        root.addView(actions, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         TextView note = new TextView(this);
-        note.setText("WebSocket: 127.0.0.1:38765  •  HTTP-виджеты: 127.0.0.1:38764  •  Команды Wi-Fi требуют включённой службы специальных возможностей.");
+        note.setText("Только локальный статус и данные виджетов. Голосовые и произвольные команды не принимаются.");
         note.setTextColor(Color.rgb(151, 163, 179));
         note.setTextSize(10);
         note.setPadding(dp(2), dp(8), dp(2), 0);
@@ -124,81 +107,81 @@ public final class MainActivity extends Activity {
                 && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, 401);
         } else {
-            status.setText("Разрешение на чтение имени Wi-Fi уже предоставлено.");
+            status.setText("Разрешение на чтение имени Wi-Fi уже предоставлено.\n\n");
+            refreshLocalStatus();
         }
     }
 
     private void startServiceAndCheck() {
         try {
             BridgeDiag.log("ACTIVITY_START_SERVICE", "serviceFlagBefore=" + BridgeDiag.isServiceAlive());
-            Intent i = new Intent(this, LocalBridgeService.class);
-            i.setAction(LocalBridgeService.ACTION_START);
-            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
-            status.setText("Запускаю Foreground Service…");
-            status.postDelayed(() -> sendCommand("status", null), 1200);
+            Intent intent = new Intent(this, LocalBridgeService.class);
+            intent.setAction(LocalBridgeService.ACTION_START);
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent); else startService(intent);
+            status.setText("Запускаю локальную службу…");
+            status.postDelayed(this::refreshLocalStatus, 1200L);
         } catch (Exception e) {
-            status.setText("Не удалось запустить службу: " + e.getMessage());
+            status.setText("Не удалось запустить локальную службу: " + e.getMessage());
+        }
+    }
+
+    private void refreshLocalStatus() {
+        new Thread(() -> {
+            String result;
+            try {
+                JSONObject health = new JSONObject(readLocalEndpoint("/health"));
+                JSONObject wifi = new JSONObject(readLocalEndpoint("/wifi/status"));
+                JSONObject snapshot = new JSONObject();
+                snapshot.put("service", health.optString("service", "RevisionBridgeLab"));
+                snapshot.put("ok", health.optBoolean("ok"));
+                snapshot.put("httpPort", health.optInt("httpPort"));
+                snapshot.put("webSocketPort", health.optInt("webSocketPort"));
+                snapshot.put("wifi", wifi);
+                result = snapshot.toString(2);
+            } catch (Exception e) {
+                result = "Локальный канал пока недоступен: " + e.getClass().getSimpleName()
+                        + (e.getMessage() == null ? "" : " — " + e.getMessage());
+            }
+            final String display = result;
+            runOnUiThread(() -> status.setText(display));
+        }, "bridge-lab-local-status").start();
+    }
+
+    private String readLocalEndpoint(String path) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection)
+                new URL("http://127.0.0.1:38764" + path).openConnection();
+        connection.setRequestMethod("GET");
+        connection.setConnectTimeout(1500);
+        connection.setReadTimeout(2500);
+        try {
+            int code = connection.getResponseCode();
+            if (code < 200 || code >= 300) throw new IllegalStateException("HTTP " + code);
+            try (InputStream input = connection.getInputStream();
+                 ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[1024];
+                int count;
+                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                return output.toString("UTF-8");
+            }
+        } finally {
+            connection.disconnect();
         }
     }
 
     private void addButton(LinearLayout root, String label, Runnable action) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setAllCaps(false);
-        b.setTextSize(13);
-        b.setTextColor(Color.rgb(231, 238, 247));
-        b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        b.setPadding(dp(12), 0, dp(12), 0);
-        b.setMinHeight(dp(44));
-        b.setBackground(cardBackground());
+        Button button = new Button(this);
+        button.setText(label);
+        button.setAllCaps(false);
+        button.setTextSize(13);
+        button.setTextColor(Color.rgb(231, 238, 247));
+        button.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        button.setPadding(dp(12), 0, dp(12), 0);
+        button.setMinHeight(dp(44));
+        button.setBackground(cardBackground());
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(46));
         params.bottomMargin = dp(6);
-        root.addView(b, params);
-        b.setOnClickListener(v -> action.run());
-    }
-
-    private void sendCommand(String command, String network) {
-        status.setText("Команда: " + command + "…");
-        new Thread(() -> {
-            WebSocketClient client = null;
-            try {
-                client = new WebSocketClient(new URI("ws://127.0.0.1:38765/bridge?token="
-                        + LocalBridgeService.LAB_TOKEN)) {
-                    @Override public void onOpen(ServerHandshake handshake) {
-                        try {
-                            JSONObject request = new JSONObject();
-                            request.put("type", "command");
-                            request.put("command", command);
-                            if (network != null) request.put("network", network);
-                            send(request.toString());
-                        } catch (Exception e) {
-                            runOnUiThread(() -> status.setText("Ошибка формирования команды: " + e.getMessage()));
-                        }
-                    }
-                    @Override public void onMessage(String message) {
-                        String readable = message;
-                        try {
-                            readable = new JSONObject(message).toString(2);
-                        } catch (Exception ignored) {
-                            // Preserve non-JSON diagnostic responses as received.
-                        }
-                        final String displayMessage = readable;
-                        runOnUiThread(() -> status.setText("Ответ Android:\n" + displayMessage));
-                        close();
-                    }
-                    @Override public void onClose(int code, String reason, boolean remote) {}
-                    @Override public void onError(Exception ex) {
-                        runOnUiThread(() -> status.setText("Ошибка WebSocket: " + ex.getMessage()));
-                    }
-                };
-                client.addHeader("X-RBL-Client", "mainactivity");
-                boolean connected = client.connectBlocking(6, java.util.concurrent.TimeUnit.SECONDS);
-                if (!connected) runOnUiThread(() -> status.setText("Нет соединения: служба или WebSocket не отвечают."));
-            } catch (Exception e) {
-                String message = e.getMessage();
-                runOnUiThread(() -> status.setText("Ошибка: " + message));
-            }
-        }, "bridge-lab-client").start();
+        root.addView(button, params);
+        button.setOnClickListener(v -> action.run());
     }
 }
