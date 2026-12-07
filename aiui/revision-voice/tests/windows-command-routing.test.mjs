@@ -61,12 +61,17 @@ function pathOf(call) {
   return new URL(call.url).pathname;
 }
 
-test('native Rokid input permissions and start call stay in project 95', () => {
+test('voice wakeup takes over the host only when the native AIUI ASR API is available', () => {
   const app = JSON.parse(readFileSync(new URL('../app.json', import.meta.url), 'utf8'));
   const indexPage = readFileSync(new URL('../pages/index/index.ink', import.meta.url), 'utf8');
   assert.ok(app.permissions.includes('RECORD_AUDIO'));
-  assert.ok(indexPage.includes('wx.speech.startRecognition()'));
-  assert.ok(indexPage.includes("event.code === 'GlobalHook'"));
+  assert.match(indexPage, /event\.preventDefault\(\)/);
+  assert.match(indexPage, /wx\.speech\.startRecognition\(\s*\{/);
+  assert.match(indexPage, /success:\s*\(result\)\s*=>/);
+  assert.match(indexPage, /result\.transcript/);
+  assert.match(indexPage, /LanguageModel\.create/);
+  assert.doesNotMatch(indexPage, /const sessionId\s*=\s*wx\.speech\.startRecognition/);
+  assert.doesNotMatch(indexPage, /this\.startAgentRecognition\('GlobalHook'\)/);
 });
 
 test('query decoding and recognition alternatives are bounded and safe', () => {
@@ -173,4 +178,77 @@ test('legacy custom Wi-Fi mappings stored with the old name field remain recogni
   ]);
   const resolved = JSON.parse(JSON.stringify(hooks.resolveWifiCommandNetwork('Гости')));
   assert.deepEqual(resolved, { ssid: 'Guest_WiFi', error: '' });
+});
+
+
+test('onVoiceWakeup cancels host assistant, reads the wx.speech transcript and routes the command', async () => {
+  const indexPage = readFileSync(new URL('../pages/index/index.ink', import.meta.url), 'utf8');
+  const scriptStart = indexPage.indexOf('<script setup>');
+  const scriptEnd = indexPage.indexOf('</script>', scriptStart);
+  const setup = indexPage.slice(scriptStart + '<script setup>'.length, scriptEnd);
+  let recognitionOptions = null;
+  let navigation = null;
+  const wx = {
+    canIUse(name) { return name === 'speech.startRecognition'; },
+    speech: {
+      startRecognition(options) { recognitionOptions = options; }
+    },
+    navigateTo(options) { navigation = options; }
+  };
+  const context = {
+    wx,
+    console: { log() {}, warn() {}, error() {} },
+    setTimeout() { return 1; },
+    clearTimeout() {},
+    Date,
+    encodeURIComponent
+  };
+  const executable = setup.replace('export default {', 'globalThis.pageDefinition = {');
+  vm.runInNewContext(executable, context, { timeout: 1500 });
+  const page = Object.assign({}, context.pageDefinition, {
+    data: {},
+    setData(values) { Object.assign(this.data, values); }
+  });
+  let prevented = 0;
+  page.onVoiceWakeup({ keyword: 'Hi Rokid', preventDefault() { prevented += 1; } });
+  assert.equal(prevented, 1, 'host default must be cancelled before RE:Vision starts ASR');
+  assert.ok(recognitionOptions && typeof recognitionOptions.success === 'function');
+  assert.equal(page._voiceInteractionActive, true);
+  page.onKeyUp({ code: 'GlobalHook' });
+  assert.equal(page._voiceInteractionActive, true, 'GlobalHook must not start or replace the active ASR session');
+  await recognitionOptions.success({ transcript: 'Пауза AIMP, студио локал', confidence: 0.94, isFinal: true });
+  assert.ok(navigation, 'recognized command must navigate to the existing action page');
+  const parsed = new URL(navigation.url, 'https://revision.local');
+  assert.equal(parsed.searchParams.get('action'), 'windows_launch');
+  assert.equal(parsed.searchParams.get('deviceName'), 'Студио локал');
+  assert.equal(parsed.searchParams.get('commandPhrase'), 'пауза AIMP');
+  assert.equal(page._voiceInteractionActive, false, 'voice ownership must reset after routing');
+});
+
+test('when native AIUI ASR is unavailable, the host default is not cancelled', () => {
+  const indexPage = readFileSync(new URL('../pages/index/index.ink', import.meta.url), 'utf8');
+  const scriptStart = indexPage.indexOf('<script setup>');
+  const scriptEnd = indexPage.indexOf('</script>', scriptStart);
+  const setup = indexPage.slice(scriptStart + '<script setup>'.length, scriptEnd);
+  let prevented = 0;
+  const wx = {
+    canIUse() { return false; },
+    speech: { startRecognition() { throw new Error('must not start'); } }
+  };
+  const context = {
+    wx,
+    console: { log() {}, warn() {}, error() {} },
+    setTimeout() { return 1; },
+    clearTimeout() {},
+    Date
+  };
+  const executable = setup.replace('export default {', 'globalThis.pageDefinition = {');
+  vm.runInNewContext(executable, context, { timeout: 1500 });
+  const page = Object.assign({}, context.pageDefinition, {
+    data: {},
+    setData(values) { Object.assign(this.data, values); }
+  });
+  page.onVoiceWakeup({ keyword: 'Hi Rokid', preventDefault() { prevented += 1; } });
+  assert.equal(prevented, 0);
+  assert.ok(page.data.statusText.includes('недоступен'));
 });
