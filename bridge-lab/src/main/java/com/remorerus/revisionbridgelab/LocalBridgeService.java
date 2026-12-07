@@ -25,25 +25,19 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.provider.Settings;
 import android.util.Log;
 
 import org.java_websocket.WebSocket;
 import org.java_websocket.handshake.ClientHandshake;
 import org.java_websocket.server.WebSocketServer;
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
-import java.net.HttpURLConnection;
 import java.net.ServerSocket;
 import java.net.Socket;
-import java.net.URL;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -56,7 +50,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class LocalBridgeService extends Service {
@@ -64,20 +57,13 @@ public final class LocalBridgeService extends Service {
     public static final String LAB_TOKEN = "revision-lab-only";
     private static final int WS_PORT = 38765;
     private static final int HTTP_PORT = 38764;
-    private static final long DASHBOARD_CACHE_MS = 20_000L;
-    private static final long PING_HISTORY_CACHE_MS = 4_500L;
     private static final String CHANNEL = "revision_bridge_lab";
-    private static final String[] JANUS_PACKAGES = {"com.ymid.wakeonlan.diagnostic", "com.ymid.wakeonlan"};
     private WebSocketServer server;
     private volatile ServerSocket httpServerSocket;
     private volatile Thread httpServerThread;
     private final ExecutorService httpWorkers = Executors.newFixedThreadPool(3);
     private final ScheduledExecutorService widgetPushExecutor = Executors.newScheduledThreadPool(3);
     private final ConcurrentHashMap<WebSocket, ScheduledFuture<?>> widgetSubscriptions = new ConcurrentHashMap<>();
-    private volatile JSONObject dashboardCache;
-    private volatile long dashboardCacheAtMs;
-    private volatile JSONObject pingHistoryCache;
-    private volatile long pingHistoryCacheAtMs;
     private final AtomicBoolean gatewayPingRunning = new AtomicBoolean(false);
     private volatile String gatewayPingAddress = "";
     private volatile String gatewayPingState = "unavailable";
@@ -177,7 +163,7 @@ public final class LocalBridgeService extends Service {
                     // The journal's own probe is recognised first and never counted as a client.
                     if (handshake.hasFieldValue(BridgeDiag.PROBE_HEADER)) {
                         conn.setAttachment("probe");
-                        BridgeDiag.log("WS_PROBE_OPEN", "journal probe, closing; it can never run commands");
+                        BridgeDiag.log("WS_PROBE_OPEN", "journal probe, closing; not a widget client");
                         conn.close(1000, "probe");
                         return;
                     }
@@ -221,24 +207,9 @@ public final class LocalBridgeService extends Service {
                             ack.put("type", "widget_unsubscribed");
                             conn.send(ack.toString());
                         }
-                        else if (request != null && "command".equals(request.optString("type"))) {
-                            String cmdName = request.optString("command", "");
-                            BridgeDiag.log("COMMAND_RECEIVED", "command=" + cmdName);
-                            JSONObject result = handleCommand(request);
-                            BridgeDiag.log("COMMAND_EXECUTED", "command=" + cmdName + " ok=" + result.optBoolean("ok")
-                                    + " verified=" + result.optBoolean("verified")
-                                    + " error=" + result.optString("error", "-"));
-                            if ("status".equals(cmdName)) {
-                                BridgeDiag.logStatusSnapshot(result);
-                            }
-                            conn.send(result.toString());
-                        }
                         else {
-                            JSONObject response = new JSONObject();
-                            response.put("ok", true);
-                            response.put("service", "RevisionBridgeLab");
-                            response.put("echo", message);
-                            conn.send(response.toString());
+                            BridgeDiag.log("WS_MESSAGE_REJECTED", "widget protocol only");
+                            conn.close(1008, "widget protocol only");
                         }
                     } catch (Exception e) {
                         try {
@@ -336,10 +307,9 @@ public final class LocalBridgeService extends Service {
                     payload = wifiStatus();
                     payload.put("ok", true);
                     payload.put("service", "RevisionBridgeLab");
-                } else if ("dashboard".equals(topic)) {
-                    payload = cachedVoiceSnapshot("/dashboard/status", DASHBOARD_CACHE_MS, true);
                 } else {
-                    payload = cachedVoiceSnapshot("/ping/history", PING_HISTORY_CACHE_MS, false);
+                    payload = widgetErrorJson("local_data_not_configured");
+                    payload.put("topic", topic);
                 }
                 JSONObject message = new JSONObject();
                 message.put("type", "widget_data");
@@ -450,12 +420,10 @@ public final class LocalBridgeService extends Service {
                     body.put("service", "RevisionBridgeLab");
                     break;
                 case "/dashboard/status":
-                    body = cachedVoiceSnapshot(path, DASHBOARD_CACHE_MS, true);
-                    if (!body.optBoolean("ok")) status = 503;
-                    break;
                 case "/ping/history":
-                    body = cachedVoiceSnapshot(path, PING_HISTORY_CACHE_MS, false);
-                    if (!body.optBoolean("ok")) status = 503;
+                    body = widgetErrorJson("local_data_not_configured");
+                    body.put("source", "BridgeLab");
+                    status = 503;
                     break;
                 default:
                     body = widgetErrorJson("not_found");
@@ -474,74 +442,6 @@ public final class LocalBridgeService extends Service {
         } finally {
             try { socket.close(); } catch (IOException ignored) {}
         }
-    }
-
-    private synchronized JSONObject cachedVoiceSnapshot(String path, long ttlMs, boolean dashboard) {
-        long now = System.currentTimeMillis();
-        JSONObject cached = dashboard ? dashboardCache : pingHistoryCache;
-        long cachedAt = dashboard ? dashboardCacheAtMs : pingHistoryCacheAtMs;
-        if (cached != null && now - cachedAt <= ttlMs) {
-            try {
-                JSONObject result = new JSONObject(cached.toString());
-                result.put("bridgeLabCached", true);
-                result.put("bridgeLabStale", false);
-                return result;
-            } catch (Exception ignored) {}
-        }
-        HttpURLConnection connection = null;
-        try {
-            String upstreamPath = dashboard
-                    ? "/widget-data/dashboard"
-                    : "/widget-data/ping-history";
-            // Voice Bridge owns the imported device data; Bridge Lab only serves
-            // the widget-facing HTTP facade and keeps its existing short cache.
-            connection = (HttpURLConnection) new URL("http://127.0.0.1:38768" + upstreamPath).openConnection();
-            connection.setRequestMethod("GET");
-            connection.setConnectTimeout(2500);
-            // Dashboard refresh may include live LAN discovery plus SSH/Agent verification.
-            // Keep this below the widget's 30-second request deadline with a safety margin.
-            connection.setReadTimeout(dashboard ? 25000 : 5000);
-            connection.setRequestProperty("Accept", "application/json");
-            int code = connection.getResponseCode();
-            if (code < 200 || code >= 300) throw new IOException("voice_bridge_http_" + code);
-            String responseText;
-            try (InputStream input = connection.getInputStream()) { responseText = readUtf8(input); }
-            JSONObject fresh = new JSONObject(responseText);
-            if (!fresh.optBoolean("ok", false)) throw new IOException("voice_bridge_payload_not_ok");
-            if (dashboard) {
-                dashboardCache = new JSONObject(fresh.toString());
-                dashboardCacheAtMs = now;
-            } else {
-                pingHistoryCache = new JSONObject(fresh.toString());
-                pingHistoryCacheAtMs = now;
-            }
-            fresh.put("bridgeLabCached", false);
-            fresh.put("bridgeLabStale", false);
-            return fresh;
-        } catch (Exception error) {
-            BridgeDiag.log("WIDGET_PROXY_ERROR", "path=" + path + " type=" + error.getClass().getSimpleName());
-            if (cached != null) {
-                try {
-                    JSONObject stale = new JSONObject(cached.toString());
-                    stale.put("bridgeLabCached", true);
-                    stale.put("bridgeLabStale", true);
-                    return stale;
-                } catch (Exception ignored) {}
-            }
-            JSONObject failure = widgetErrorJson("voice_bridge_unavailable");
-            try { failure.put("detail", error.getClass().getSimpleName()); } catch (Exception ignored) {}
-            return failure;
-        } finally {
-            if (connection != null) connection.disconnect();
-        }
-    }
-
-    private String readUtf8(InputStream input) throws IOException {
-        ByteArrayOutputStream output = new ByteArrayOutputStream();
-        byte[] buffer = new byte[4096];
-        int count;
-        while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
-        return output.toString("UTF-8");
     }
 
     private JSONObject widgetErrorJson(String code) {
@@ -642,339 +542,6 @@ public final class LocalBridgeService extends Service {
         recoveryHandler.removeCallbacks(restartServerRunnable);
         recoveryHandler.postDelayed(restartServerRunnable, delay);
         Log.w("RevisionBridgeLab", "WebSocket recovery scheduled in " + delay + " ms");
-    }
-
-    private JSONObject handleCommand(JSONObject request) throws Exception {
-        String command = request.optString("command", "");
-        JSONObject response = new JSONObject();
-        response.put("service", "RevisionBridgeLab");
-        response.put("command", command);
-        switch (command) {
-            case "aiui_diag_report": {
-                JSONArray events = request.optJSONArray("events");
-                if (events == null || events.length() < 1 || events.length() > 40) {
-                    response.put("ok", false);
-                    response.put("error", "invalid_aiui_diag_batch");
-                    response.put("detail", "Ожидается от 1 до 40 диагностических событий.");
-                    break;
-                }
-                String reportId = safeDiagValue(request.optString("reportId", ""), 32);
-                int accepted = 0;
-                long firstTimeMs = Long.MAX_VALUE;
-                long lastTimeMs = 0L;
-                for (int i = 0; i < events.length(); i++) {
-                    JSONObject item = events.optJSONObject(i);
-                    if (item == null) continue;
-                    String eventName = item.optString("event", "");
-                    if (!isAllowedAiuiDiagEvent(eventName)) continue;
-                    String clientCommand = safeDiagCommand(item.optString("command", ""));
-                    int attempt = Math.max(0, Math.min(3, item.optInt("attempt", 0)));
-                    long eventTimeMs = Math.max(0L, item.optLong("timeMs", 0L));
-                    String detail = safeDiagValue(item.optString("detail", ""), 100);
-                    BridgeDiag.log("AIUI_DIAG_EVENT", "clientTimeMs=" + eventTimeMs
-                            + " command=" + clientCommand + " attempt=" + attempt
-                            + " event=" + eventName + " detail=[" + detail + "]");
-                    if (eventTimeMs > 0) {
-                        firstTimeMs = Math.min(firstTimeMs, eventTimeMs);
-                        lastTimeMs = Math.max(lastTimeMs, eventTimeMs);
-                    }
-                    accepted++;
-                }
-                response.put("ok", accepted == events.length());
-                response.put("received", accepted);
-                response.put("reportId", reportId);
-                if (accepted != events.length()) {
-                    response.put("error", "invalid_aiui_diag_event");
-                    response.put("detail", "Некоторые события не прошли проверку.");
-                } else {
-                    BridgeDiag.log("AIUI_DIAG_BATCH_COMPLETE", "reportId=" + reportId
-                            + " count=" + accepted + " firstClientTimeMs=" + firstTimeMs
-                            + " lastClientTimeMs=" + lastTimeMs);
-                }
-                break;
-            }
-            case "status":
-                response.put("ok", true);
-                response.put("running", listening);
-                response.put("serverState", listening ? "LISTENING"
-                        : (serverStarting ? "STARTING"
-                        : (server != null ? "SERVER_OBJECT_NOT_LISTENING"
-                        : (recoveryAttempt > 0 ? "RECOVERING" : "STOPPED"))));
-                response.put("serverObjectPresent", server != null);
-                response.put("recoveryAttempt", recoveryAttempt);
-                response.put("uptimeMs", Math.max(0, System.currentTimeMillis() - startedAt));
-                response.put("widgetHttpPort", HTTP_PORT);
-                response.put("accessibilityEnabled", WifiAccessibilityService.isEnabled(this));
-                response.put("accessibilityConnected", WifiAccessibilityService.isConnected());
-                response.put("accessibilityDiagnostic", WifiAccessibilityService.getLastUiDiagnostic());
-                response.put("wifi", wifiStatus());
-                response.put("diagnostics", BridgeDiag.environmentSnapshot(this));
-                break;
-            case "open_accessibility_settings":
-                openSystemScreen(Settings.ACTION_ACCESSIBILITY_SETTINGS, response, "accessibility_settings");
-                response.put("accessibilityEnabled", WifiAccessibilityService.isEnabled(this));
-                break;
-            case "open_wifi_settings":
-                openSystemScreen(Settings.ACTION_WIFI_SETTINGS, response, "wifi_settings");
-                break;
-            case "connect_wifi": {
-                String network = request.optString("network", "").trim();
-                String ssid;
-                if ("Studio".equalsIgnoreCase(network) || "Студио".equalsIgnoreCase(network)) ssid = "Studio";
-                else if ("Local_Network_5G".equalsIgnoreCase(network)
-                        || "Локал Нетворк".equalsIgnoreCase(network)) ssid = "Local_Network_5G";
-                else {
-                    response.put("ok", false);
-                    response.put("error", "unknown_network");
-                    response.put("detail", "Разрешены только Studio и Local_Network_5G.");
-                    break;
-                }
-                if (!WifiAccessibilityService.isEnabled(this)
-                        || !WifiAccessibilityService.isConnected()) {
-                    response.put("ok", false);
-                    response.put("error", "accessibility_not_ready");
-                    response.put("detail", "Служба RE:Vision — управление Wi-Fi не подключена. Открой специальные возможности, выключи и снова включи эту службу, затем повтори команду.");
-                    response.put("targetSsid", ssid);
-                    break;
-                }
-                JSONObject current = wifiStatus();
-                if (current.optBoolean("connected") && ssid.equalsIgnoreCase(current.optString("ssid"))) {
-                    response.put("ok", true);
-                    response.put("alreadyConnected", true);
-                    response.put("verified", true);
-                    response.put("targetSsid", ssid);
-                    response.put("wifi", current);
-                    response.put("message", "Уже подключено к " + ssid + ".");
-                    break;
-                }
-                WifiAccessibilityService.queueNetwork(this, ssid);
-                boolean opened = launchActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                response.put("ok", opened);
-                response.put("opened", opened);
-                response.put("targetSsid", ssid);
-                response.put("selectionPending", opened);
-                response.put("selectionRequired", false);
-                response.put("verified", false);
-                response.put("wifi", wifiStatus());
-                response.put("message", opened
-                        ? "Список Wi-Fi открыт. Мост попробует выбрать сохранённую сеть " + ssid
-                            + ". Если Android запросит пароль или подтверждение, потребуется ручное действие."
-                        : "Не удалось открыть системные настройки Wi-Fi.");
-                if (!opened) response.put("error", "wifi_settings_unavailable");
-                break;
-            }
-            case "wifi_enable":
-            case "wifi_disable": {
-                long toggleStartedAt = SystemClock.elapsedRealtime();
-                boolean enabled = "wifi_enable".equals(command);
-                JSONObject before = wifiStatus();
-                BridgeDiag.log("WIFI_TOGGLE_BEGIN", "requestedEnabled=" + enabled
-                        + " beforeEnabled=" + before.optBoolean("enabled")
-                        + " beforeConnected=" + before.optBoolean("connected")
-                        + " a11yEnabled=" + WifiAccessibilityService.isEnabled(this)
-                        + " a11yConnected=" + WifiAccessibilityService.isConnected()
-                        + " locationFineGranted="
-                        + (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
-                                == android.content.pm.PackageManager.PERMISSION_GRANTED));
-                // RV101 research found a Rokid-specific persisted setting consumed by
-                // AssistServer. Request only the documented/proven ON value here.
-                // OFF is intentionally not sent: symmetry has not been verified on-device.
-                if (enabled) requestRokidWifiEnableSetting(response);
-                if (before.optBoolean("enabled") == enabled) {
-                    response.put("ok", true);
-                    response.put("verified", true);
-                    response.put("alreadyInRequestedState", true);
-                    response.put("wifi", before);
-                    response.put("message", enabled ? "Wi-Fi уже включён." : "Wi-Fi уже выключен.");
-                    BridgeDiag.log("WIFI_TOGGLE_RESULT", "requestedEnabled=" + enabled
-                            + " method=already_in_requested_state verified=true"
-                            + " elapsedMs=" + (SystemClock.elapsedRealtime() - toggleStartedAt)
-                            + " afterEnabled=" + before.optBoolean("enabled")
-                            + " afterConnected=" + before.optBoolean("connected"));
-                    break;
-                }
-                // First try the same legacy API path used by the original Voice Bridge.
-                // This lab APK deliberately targets API 28; Android 10+ still allows
-                // setWifiEnabled() for legacy-target apps (subject to OEM policy).
-                boolean legacyAccepted = false;
-                try {
-                    WifiManager wifiManager = (WifiManager) getApplicationContext()
-                            .getSystemService(WIFI_SERVICE);
-                    legacyAccepted = wifiManager != null && wifiManager.setWifiEnabled(enabled);
-                    response.put("legacyApiAccepted", legacyAccepted);
-                } catch (RuntimeException e) {
-                    response.put("legacyApiError", e.getClass().getSimpleName()
-                            + (e.getMessage() == null ? "" : ": " + e.getMessage()));
-                    Log.w("RevisionBridgeLab", "Legacy WifiManager toggle rejected; trying Accessibility fallback", e);
-                }
-                if (legacyAccepted && waitForWifiState(enabled, 12000L)) {
-                    JSONObject actual = wifiStatus();
-                    response.put("ok", true);
-                    response.put("verified", true);
-                    response.put("method", "WifiManager.setWifiEnabled(targetSdk=28)");
-                    response.put("requestedEnabled", enabled);
-                    response.put("wifi", actual);
-                    response.put("message", enabled
-                            ? "Wi-Fi включён через совместимый системный API и проверен."
-                            : "Wi-Fi выключен через совместимый системный API и проверен.");
-                    BridgeDiag.log("WIFI_TOGGLE_RESULT", "requestedEnabled=" + enabled
-                            + " method=WifiManager.setWifiEnabled"
-                            + " legacyAccepted=true verified=true"
-                            + " elapsedMs=" + (SystemClock.elapsedRealtime() - toggleStartedAt)
-                            + " beforeEnabled=" + before.optBoolean("enabled")
-                            + " afterEnabled=" + actual.optBoolean("enabled")
-                            + " afterConnected=" + actual.optBoolean("connected"));
-                    break;
-                }
-
-                // If OEM policy rejects the legacy API or it does not reach the
-                // requested state, fall back to the system UI + Accessibility.
-                if (!WifiAccessibilityService.isEnabled(this)
-                        || !WifiAccessibilityService.isConnected()) {
-                    response.put("ok", false);
-                    response.put("error", legacyAccepted ? "legacy_api_not_verified" : "accessibility_not_ready");
-                    response.put("detail", legacyAccepted
-                            ? "Системный API принял запрос, но Wi-Fi не перешёл в нужное состояние; Accessibility fallback не подключён."
-                            : "Системный API не разрешил переключение, а служба RE:Vision — управление Wi-Fi не подключена.");
-                    JSONObject actual = wifiStatus();
-                    response.put("wifi", actual);
-                    BridgeDiag.log("WIFI_TOGGLE_RESULT", "requestedEnabled=" + enabled
-                            + " method=legacy_api_no_a11y_fallback"
-                            + " legacyAccepted=" + legacyAccepted + " verified=false"
-                            + " error=" + response.optString("error", "-")
-                            + " elapsedMs=" + (SystemClock.elapsedRealtime() - toggleStartedAt)
-                            + " beforeEnabled=" + before.optBoolean("enabled")
-                            + " afterEnabled=" + actual.optBoolean("enabled")
-                            + " a11yEnabled=" + WifiAccessibilityService.isEnabled(this)
-                            + " a11yConnected=" + WifiAccessibilityService.isConnected());
-                    break;
-                }
-                WifiAccessibilityService.queueWifiToggle(this, enabled);
-                Intent panel = new Intent("android.settings.panel.action.INTERNET_CONNECTIVITY")
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                boolean opened = launchActivity(panel);
-                if (!opened) opened = launchActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                boolean verified = opened && waitForWifiState(enabled, 12000L);
-                if (!verified) WifiAccessibilityService.clearPending(this);
-                JSONObject actual = wifiStatus();
-                response.put("ok", verified);
-                response.put("opened", opened);
-                response.put("requestedEnabled", enabled);
-                response.put("verified", verified);
-                response.put("wifi", actual);
-                response.put("accessibilityEnabled", WifiAccessibilityService.isEnabled(this));
-                response.put("accessibilityConnected", WifiAccessibilityService.isConnected());
-                response.put("accessibilityDiagnostic", WifiAccessibilityService.getLastUiDiagnostic());
-                response.put("message", verified
-                        ? (enabled ? "Wi-Fi включён и проверен." : "Wi-Fi выключен и проверен.")
-                        : (opened
-                            ? "Android открыл панель, но фактическое состояние Wi-Fi не изменилось. Команда не выполнена."
-                            : "Не удалось открыть системную панель Wi-Fi."));
-                BridgeDiag.log("WIFI_TOGGLE_RESULT", "requestedEnabled=" + enabled
-                        + " method=accessibility_ui"
-                        + " legacyAccepted=" + legacyAccepted + " panelOpened=" + opened
-                        + " verified=" + verified
-                        + " elapsedMs=" + (SystemClock.elapsedRealtime() - toggleStartedAt)
-                        + " beforeEnabled=" + before.optBoolean("enabled")
-                        + " afterEnabled=" + actual.optBoolean("enabled")
-                        + " afterConnected=" + actual.optBoolean("connected")
-                        + " a11yEnabled=" + WifiAccessibilityService.isEnabled(this)
-                        + " a11yConnected=" + WifiAccessibilityService.isConnected()
-                        + " a11yInterrupted=" + WifiAccessibilityService.isInterrupted());
-                if (!verified) {
-                    response.put("error", opened ? "wifi_toggle_not_verified" : "wifi_panel_unavailable");
-                    response.put("detail", opened
-                            ? "Не удалось подтвердить переключение Wi-Fi за 12 секунд. Фактическое состояние enabled=" + actual.optBoolean("enabled") + ". Accessibility enabled=" + WifiAccessibilityService.isEnabled(this) + ", connected=" + WifiAccessibilityService.isConnected() + ". Диагностика: " + WifiAccessibilityService.getLastUiDiagnostic()
-                            : "Android не смог открыть панель управления Wi-Fi.");
-                }
-                break;
-            }
-            case "open_janus": {
-                Intent launch = null;
-                String targetPackage = "";
-                for (String candidate : JANUS_PACKAGES) {
-                    launch = getPackageManager().getLaunchIntentForPackage(candidate);
-                    if (launch != null) {
-                        targetPackage = candidate;
-                        break;
-                    }
-                }
-                if (launch == null) {
-                    response.put("ok", false);
-                    response.put("error", "janus_not_found");
-                    response.put("checkedPackages", new JSONArray(JANUS_PACKAGES));
-                    response.put("detail", "Не найдено установленное приложение RE:Vision.");
-                    break;
-                }
-                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                boolean launched = launchActivity(launch);
-                response.put("ok", launched);
-                response.put("accepted", launched);
-                if (!launched) response.put("error", "janus_launch_blocked");
-                response.put("package", targetPackage);
-                response.put("message", "Запрос на открытие RE:Vision передан Android.");
-                break;
-            }
-            default:
-                response.put("ok", false);
-                response.put("error", "unknown_command");
-                response.put("detail", "Неизвестная команда: " + command);
-        }
-        return response;
-    }
-
-    static Intent createRokidWifiEnableIntent() {
-        Intent intent = new Intent("com.rokid.os.master.assist.server.cmd");
-        intent.setPackage("com.rokid.os.sprite.assistserver");
-        intent.putExtra("cmd_type", "setting_change");
-        intent.putExtra("value",
-                "[{\"key\":\"settings_wifi_enable\",\"value\":\"true\"}]");
-        return intent;
-    }
-
-    /**
-     * Ask RV101 AssistServer to persist its Wi-Fi-enabled preference.
-     *
-     * sendBroadcast() has no delivery/result acknowledgement; the caller must
-     * still verify WifiManager state and must not treat this request as success.
-     */
-    private void requestRokidWifiEnableSetting(JSONObject response) {
-        try {
-            sendBroadcast(createRokidWifiEnableIntent());
-            BridgeDiag.log("WIFI_ASSISTSERVER_BROADCAST",
-                    "setting=settings_wifi_enable=true receiverConfirmed=false");
-            response.put("rokidAssistServerBroadcastRequested", true);
-            response.put("rokidAssistServerSetting", "settings_wifi_enable=true");
-            response.put("rokidAssistServerReceiverConfirmed", false);
-        } catch (Exception e) {
-            BridgeDiag.log("WIFI_ASSISTSERVER_BROADCAST_ERROR",
-                    e.getClass().getSimpleName());
-            Log.w("RevisionBridgeLab", "Rokid AssistServer Wi-Fi preference request failed", e);
-            try {
-                response.put("rokidAssistServerBroadcastRequested", false);
-                response.put("rokidAssistServerError", e.getClass().getSimpleName());
-            } catch (Exception ignored) {}
-        }
-    }
-
-    private boolean waitForWifiState(boolean desired, long timeoutMs) {
-        long deadline = System.currentTimeMillis() + timeoutMs;
-        while (System.currentTimeMillis() < deadline) {
-            try {
-                WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
-                if (wifi != null && wifi.isWifiEnabled() == desired) return true;
-            } catch (SecurityException e) {
-                Log.w("RevisionBridgeLab", "Cannot verify Wi-Fi state", e);
-            }
-            try { Thread.sleep(200L); }
-            catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return false;
-            }
-        }
-        return false;
     }
 
     private JSONObject wifiStatus() throws Exception {
