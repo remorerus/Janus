@@ -107,14 +107,9 @@ public final class LocalBridgeService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         startedAt = System.currentTimeMillis();
-        BridgeDiag.init(this);
-        widgetDeviceMonitor = new WidgetDeviceMonitor(this);
-        widgetDeviceMonitor.start();
-        BridgeDiag.startHeartbeat();
-        BridgeDiag.setServiceAlive(true);
-        BridgeDiag.log("SERVICE_CREATE", "startedAt=" + startedAt);
-        try { screenReceiver = BridgeDiag.registerScreen(this); }
-        catch (RuntimeException e) { BridgeDiag.log("SCREEN_RECEIVER_ERROR", String.valueOf(e)); }
+
+        // Promote the service immediately. Database/provider initialization and the
+        // first mirror sync must never consume Android's foreground-service deadline.
         createChannel();
         Notification n = new Notification.Builder(this, CHANNEL)
                 .setContentTitle("RE:Vision Bridge Lab")
@@ -122,6 +117,16 @@ public final class LocalBridgeService extends Service {
                 .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
                 .setOngoing(true).build();
         startForeground(WS_PORT, n);
+
+        BridgeDiag.init(this);
+        BridgeDiag.startHeartbeat();
+        BridgeDiag.setServiceAlive(true);
+        BridgeDiag.log("SERVICE_CREATE", "startedAt=" + startedAt);
+        try { screenReceiver = BridgeDiag.registerScreen(this); }
+        catch (RuntimeException e) { BridgeDiag.log("SCREEN_RECEIVER_ERROR", String.valueOf(e)); }
+
+        widgetDeviceMonitor = new WidgetDeviceMonitor(this);
+        widgetDeviceMonitor.start();
         startServer();
         startHttpServer();
         recoveryHandler.postDelayed(watchdogRunnable, WATCHDOG_INTERVAL_MS);
