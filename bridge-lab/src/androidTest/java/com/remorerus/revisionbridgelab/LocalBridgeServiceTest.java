@@ -6,7 +6,6 @@ import android.content.Intent;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import org.java_websocket.client.WebSocketClient;
-import org.java_websocket.handshake.ClientHandshake;
 import org.java_websocket.handshake.ServerHandshake;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -18,11 +17,10 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.net.Socket;
 import java.net.ServerSocket;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.io.InputStreamReader;
 import java.io.BufferedReader;
-import org.java_websocket.WebSocket;
-import org.java_websocket.server.WebSocketServer;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -72,36 +70,29 @@ public final class LocalBridgeServiceTest {
         Intent service = new Intent(context, LocalBridgeService.class)
                 .setAction(LocalBridgeService.ACTION_START);
         context.stopService(service);
-        Thread.sleep(500L);
         Activity activity = launchForegroundHost(context);
 
-        CountDownLatch blockerStarted = new CountDownLatch(1);
-        WebSocketServer blocker = new WebSocketServer(new InetSocketAddress(
-                InetAddress.getByName("127.0.0.1"), 38765)) {
-            @Override public void onOpen(WebSocket conn, ClientHandshake handshake) {}
-            @Override public void onClose(WebSocket conn, int code, String reason, boolean remote) {}
-            @Override public void onMessage(WebSocket conn, String message) {}
-            @Override public void onError(WebSocket conn, Exception ex) {}
-            @Override public void onStart() { blockerStarted.countDown(); }
-        };
-        blocker.setReuseAddr(true);
-
+        ServerSocket blocker = null;
+        boolean recovered = false;
         try {
-            blocker.start();
-            assertTrue("Port-conflict fixture did not start",
-                    blockerStarted.await(5, TimeUnit.SECONDS));
+            // stopService() is asynchronous. Wait until the previous service has
+            // actually released the WebSocket port before creating the conflict.
+            assertTrue("WebSocket port was not released by the previous service",
+                    waitForPortBindable(10000L));
+
+            blocker = new ServerSocket();
+            blocker.setReuseAddress(false);
+            blocker.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 38765));
 
             context.startForegroundService(service);
-            // Allow the lab server's first bind attempt and first backoff retry to occur.
+            // Let the service encounter the occupied port and schedule recovery.
             Thread.sleep(1500L);
         } finally {
-            try { blocker.stop(1000); } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw e;
+            if (blocker != null) {
+                try { blocker.close(); } catch (IOException ignored) {}
             }
         }
 
-        boolean recovered = false;
         long deadline = System.currentTimeMillis() + 15000L;
         while (System.currentTimeMillis() < deadline && !recovered) {
             recovered = canReadLiveStatus();
@@ -112,6 +103,20 @@ public final class LocalBridgeServiceTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync(activity::finish);
         assertTrue("Bridge Lab did not recover its WebSocket listener after the port became free",
                 recovered);
+    }
+
+    private static boolean waitForPortBindable(long timeoutMs) throws Exception {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            try (ServerSocket probe = new ServerSocket()) {
+                probe.setReuseAddress(false);
+                probe.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 38765));
+                return true;
+            } catch (IOException occupied) {
+                Thread.sleep(200L);
+            }
+        }
+        return false;
     }
 
     @Test public void widgetHttpGatewayServesLocalHealthAndWifiSnapshot() throws Exception {
