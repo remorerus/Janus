@@ -44,7 +44,7 @@ final class WidgetDeviceMonitor {
     private static final String KEY_LAST_SYNC = "last_sync_at";
     private static final int HISTORY_LIMIT = 24;
     private static final long SYNC_INTERVAL_SECONDS = 60L;
-    private static final long PING_INTERVAL_SECONDS = 30L;
+    private static final long PING_INTERVAL_SECONDS = 15L;
 
     private final Context context;
     private final ContentResolver resolver;
