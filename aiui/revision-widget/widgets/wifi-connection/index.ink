@@ -137,17 +137,17 @@ export default {
   border-radius: 0;
 }
 .network {
-  font-size: 9px;
+  font-size: 10px;
   line-height: 1.0;
   font-weight: 700;
 }
 .gateway {
-  font-size: 6px;
+  font-size: 7px;
   line-height: 1.0;
   opacity: 0.85;
 }
 .ping {
-  font-size: 8px;
+  font-size: 9px;
   line-height: 1.0;
   font-weight: 700;
 }
