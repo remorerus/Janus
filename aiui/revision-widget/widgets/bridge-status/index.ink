@@ -216,11 +216,11 @@ export default {
   margin-bottom: 2px;
 }
 .title {
-  font-size: 15px;
+  font-size: 18px;
   font-weight: 700;
 }
 .wifi-line {
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1.0;
   opacity: 0.9;
   margin-bottom: 2px;
@@ -249,22 +249,22 @@ export default {
   align-items: center;
 }
 .device-name {
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
 }
 .device-state {
-  font-size: 9px;
+  font-size: 11px;
   opacity: 0.8;
 }
 .device-details, .empty, .more {
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1.2;
 }
 .more, .empty {
   opacity: 0.75;
 }
 .updated {
-  font-size: 9px;
+  font-size: 10px;
   opacity: 0.65;
   margin-top: 2px;
 }
