@@ -83,7 +83,7 @@ jobs:
               "KEY_PASSWORD=" + values["KEY_PASSWORD"],
           ]
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
-              env_file.write("\\n".join(commands) + "\\n")
+              env_file.write("\n".join(commands) + "\n")
           PY
           test -s "$UPLOAD_KEYSTORE_PATH"
 
