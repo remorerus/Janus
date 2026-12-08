@@ -36,7 +36,7 @@ public final class LocalBridgeServiceTest {
         Activity activity = InstrumentationRegistry.getInstrumentation().startActivitySync(launch);
         Intent service = new Intent(context, LocalBridgeService.class).setAction(LocalBridgeService.ACTION_START);
         context.startForegroundService(service);
-        InstrumentationRegistry.getInstrumentation().runOnMainSync(activity::finish);
+        assertTrue("Bridge Lab HTTP listener did not start", waitForHttpHealth());
 
         CountDownLatch closeLatch = new CountDownLatch(1);
         AtomicReference<Integer> closeCode = new AtomicReference<>();
@@ -64,6 +64,7 @@ public final class LocalBridgeServiceTest {
         } finally {
             client.close();
             context.stopService(service);
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(activity::finish);
         }
     }
     @Test public void serviceRestartsWebSocketAfterPortConflictIsReleased() throws Exception {
@@ -72,6 +73,7 @@ public final class LocalBridgeServiceTest {
                 .setAction(LocalBridgeService.ACTION_START);
         context.stopService(service);
         Thread.sleep(500L);
+        Activity activity = launchForegroundHost(context);
 
         CountDownLatch blockerStarted = new CountDownLatch(1);
         WebSocketServer blocker = new WebSocketServer(new InetSocketAddress(
@@ -107,6 +109,7 @@ public final class LocalBridgeServiceTest {
         }
 
         context.stopService(service);
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(activity::finish);
         assertTrue("Bridge Lab did not recover its WebSocket listener after the port became free",
                 recovered);
     }
@@ -137,10 +140,12 @@ public final class LocalBridgeServiceTest {
 
     @Test public void dashboardAndPingEndpointsNeverProxyToExternalServices() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        Activity activity = launchForegroundHost(context);
         Intent service = new Intent(context, LocalBridgeService.class)
                 .setAction(LocalBridgeService.ACTION_START);
         context.startForegroundService(service);
         try {
+            assertTrue("Bridge Lab HTTP listener did not start", waitForHttpHealth());
             for (String path : new String[]{"/dashboard/status", "/ping/history"}) {
                 HttpURLConnection connection = (HttpURLConnection)
                         new URL("http://127.0.0.1:38764" + path).openConnection();
@@ -168,7 +173,31 @@ public final class LocalBridgeServiceTest {
             }
         } finally {
             context.stopService(service);
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(activity::finish);
         }
+    }
+
+    private static Activity launchForegroundHost(Context context) {
+        Intent launch = new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return InstrumentationRegistry.getInstrumentation().startActivitySync(launch);
+    }
+
+    private static boolean waitForHttpHealth() throws Exception {
+        long deadline = System.currentTimeMillis() + 10000L;
+        while (System.currentTimeMillis() < deadline) {
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL("http://127.0.0.1:38764/health").openConnection();
+                connection.setConnectTimeout(500);
+                connection.setReadTimeout(1000);
+                if (connection.getResponseCode() == 200) return true;
+            } catch (Exception ignored) {
+                Thread.sleep(200L);
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }
+        return false;
     }
 
     private static String readWidgetEndpoint(String path) throws Exception {
