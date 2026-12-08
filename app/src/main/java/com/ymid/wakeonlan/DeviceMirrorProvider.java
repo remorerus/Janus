@@ -50,6 +50,26 @@ public final class DeviceMirrorProvider extends ContentProvider {
         Context context = getContext();
         if (context == null) return error("provider_unavailable");
         context.enforceCallingPermission(PERMISSION, "Janus device mirror permission required");
+        if ("probe_ssh".equals(method)) {
+            int deviceId;
+            try { deviceId = Integer.parseInt(arg == null ? "" : arg.trim()); }
+            catch (NumberFormatException invalid) { return error("invalid_device_id"); }
+            if (deviceId < 0) return error("invalid_device_id");
+            try {
+                DeviceEntity row = DatabaseInstanceManager.getInstance(context)
+                        .deviceDao().getById(deviceId);
+                if (row == null) return error("device_not_found");
+                com.ymid.wakeonlan.persistence.models.Device device =
+                        new com.ymid.wakeonlan.persistence.mapper.DeviceEntityMapper().entityToModel(row);
+                String activeAddress = extras == null ? "" : extras.getString("activeAddress", "");
+                Bundle result = new Bundle();
+                result.putInt("ssh", com.ymid.wakeonlan.voice.DeviceConnectionStatusProbe
+                        .probeSsh(context, device, activeAddress));
+                return result;
+            } catch (Exception failure) {
+                return error("ssh_probe_failed");
+            }
+        }
         if ("probe_windows_agent".equals(method)) {
             String deviceId = arg == null ? "" : arg.trim();
             if (deviceId.isEmpty() || deviceId.length() > 128) return error("invalid_agent_id");

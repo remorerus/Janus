@@ -19,8 +19,6 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.net.InetAddress;
-import java.net.InetSocketAddress;
-import java.net.Socket;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.Executors;
@@ -294,20 +292,28 @@ final class WidgetDeviceMonitor {
         appendMeasurement(deviceId, state.get(), latency.get(), sshState, probeAgent(device));
     }
 
-    /** 2 means the SSH TCP port is open; authentication is deliberately not attempted. */
+    /**
+     * Ask Janus to run its existing SSHJ + Android Keystore authentication probe.
+     * Only the integer result crosses the signature-protected provider boundary.
+     * 1=authenticated, 2=TCP reachable but authentication failed, 0=unreachable,
+     * -1=SSH credentials/key are not configured.
+     */
     private int probeSsh(JSONObject device, java.util.List<String> candidates) {
-        if (!device.optBoolean("sshConfigured", false)) return -1;
-        int port = device.optInt("sshPort", 22);
-        if (port < 1 || port > 65535) return -1;
-        java.util.LinkedHashSet<String> hosts = new java.util.LinkedHashSet<>(candidates);
-        addAddress(hosts, device.optString("sshAddress", ""));
-        for (String host : hosts) {
-            try (Socket socket = new Socket()) {
-                socket.connect(new InetSocketAddress(host, port), 800);
-                return 2;
-            } catch (Exception ignored) { }
+        if (device == null) return -1;
+        int deviceId = device.optInt("id", -1);
+        if (deviceId < 0) return -1;
+        try {
+            Bundle extras = new Bundle();
+            extras.putString("activeAddress",
+                    candidates == null || candidates.isEmpty() ? "" : candidates.get(0));
+            Bundle response = resolver.call(DEVICES_URI, "probe_ssh",
+                    String.valueOf(deviceId), extras);
+            if (response == null) return 0;
+            return response.getInt("ssh", 0);
+        } catch (Exception error) {
+            Log.w(TAG, "Authenticated SSH status probe failed for device " + deviceId, error);
+            return 0;
         }
-        return 0;
     }
 
     /** Verify pairing through Janus' protected provider; no secret enters Bridge Lab. */
