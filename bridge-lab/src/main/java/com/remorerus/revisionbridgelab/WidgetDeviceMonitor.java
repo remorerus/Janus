@@ -3,6 +3,10 @@ package com.remorerus.revisionbridgelab;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.database.ContentObserver;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.RouteInfo;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -151,60 +155,159 @@ final class WidgetDeviceMonitor {
         if (current == null) return;
         JSONArray devices = current.optJSONArray("devices");
         if (devices == null) return;
+        ConnectivityManager connectivity = (ConnectivityManager)
+                context.getSystemService(Context.CONNECTIVITY_SERVICE);
+        Network activeNetwork = null;
+        LinkProperties activeLinks = null;
+        try {
+            activeNetwork = connectivity == null ? null : connectivity.getActiveNetwork();
+            activeLinks = activeNetwork == null || connectivity == null
+                    ? null : connectivity.getLinkProperties(activeNetwork);
+        } catch (SecurityException error) {
+            Log.w(TAG, "Cannot inspect active network routes; using configured profile order", error);
+        }
         for (int i = 0; i < devices.length() && started.get(); i++) {
             JSONObject device = devices.optJSONObject(i);
             if (device == null) continue;
             int id = device.optInt("id", -1);
-            String address = device.optString("monitorAddress", "").trim();
-            if (id < 0 || address.isEmpty()) {
+            java.util.List<String> candidates = profileAddresses(device);
+            candidates = prioritizeForActiveRoutes(candidates, activeLinks);
+            if (id < 0 || candidates.isEmpty()) {
                 appendMeasurement(id, "no_target", null, -1);
                 continue;
             }
-            probe(device);
+            probe(device, candidates, activeNetwork);
         }
     }
 
-    private void probe(JSONObject device) {
-        int deviceId = device.optInt("id", -1);
-        String address = device.optString("monitorAddress", "").trim();
-        AtomicReference<String> state = new AtomicReference<>("error");
-        AtomicReference<Long> latency = new AtomicReference<>(null);
-        int sshState = probeSsh(device);
-        try {
-            InetAddress target = InetAddress.getByName(address);
-            Ping ping = new Ping(target, new Ping.PingListener() {
-                @Override public void onPing(long timeMs) {
-                    if (timeMs >= 0L) {
-                        state.set("ok");
-                        latency.set(timeMs);
-                    } else {
-                        state.set("timeout");
+    /**
+     * Build the target list from Janus' primary and additional named Wi-Fi profiles.
+     * Profiles are metadata only; no credential-bearing fields are read or mirrored.
+     */
+    private java.util.List<String> profileAddresses(JSONObject device) {
+        java.util.LinkedHashSet<String> addresses = new java.util.LinkedHashSet<>();
+        addAddress(addresses, device.optString("statusIp", ""));
+        if (addresses.isEmpty()) addAddress(addresses, device.optString("broadcastAddress", ""));
+        JSONArray profiles = device.optJSONArray("networkProfiles");
+        if (profiles == null) {
+            String raw = device.optString("networkProfilesJson", "");
+            try { if (!raw.isEmpty()) profiles = new JSONArray(raw); }
+            catch (Exception ignored) { }
+        }
+        if (profiles != null) {
+            for (int i = 0; i < profiles.length(); i++) {
+                JSONObject profile = profiles.optJSONObject(i);
+                if (profile == null) continue;
+                String status = profile.optString("statusIp", "");
+                String broadcast = profile.optString("broadcastAddress", "");
+                addAddress(addresses, status.isEmpty() ? broadcast : status);
+            }
+        }
+        // Keep the original snapshot field as a backward-compatible last resort.
+        if (addresses.isEmpty()) addAddress(addresses, device.optString("monitorAddress", ""));
+        return new java.util.ArrayList<>(addresses);
+    }
+
+    private void addAddress(java.util.Set<String> values, String address) {
+        if (address == null) return;
+        String value = address.trim();
+        if (!value.isEmpty()) values.add(value);
+    }
+
+    /** Prefer addresses matching the most-specific route of the currently active network. */
+    private java.util.List<String> prioritizeForActiveRoutes(
+            java.util.List<String> candidates, LinkProperties properties) {
+        if (candidates == null || candidates.size() < 2 || properties == null) {
+            return candidates == null ? new java.util.ArrayList<>() : new java.util.ArrayList<>(candidates);
+        }
+        final class Scored {
+            final String host;
+            final int prefix;
+            final int index;
+            Scored(String host, int prefix, int index) {
+                this.host = host; this.prefix = prefix; this.index = index;
+            }
+        }
+        java.util.List<Scored> scored = new java.util.ArrayList<>();
+        for (int i = 0; i < candidates.size(); i++) {
+            String host = candidates.get(i);
+            int bestPrefix = -1;
+            try {
+                InetAddress target = InetAddress.getByName(host);
+                for (RouteInfo route : properties.getRoutes()) {
+                    if (route != null && route.getDestination() != null
+                            && route.getDestination().contains(target)) {
+                        bestPrefix = Math.max(bestPrefix,
+                                route.getDestination().getPrefixLength());
                     }
                 }
-                @Override public void onPingException(Exception error) {
-                    state.set("error");
-                }
-            });
-            ping.setTimeoutMs(1200);
-            ping.run();
-        } catch (Exception error) {
-            state.set("error");
+            } catch (Exception ignored) { }
+            scored.add(new Scored(host, bestPrefix, i));
+        }
+        scored.sort((left, right) -> {
+            int routeOrder = Integer.compare(right.prefix, left.prefix);
+            return routeOrder != 0 ? routeOrder : Integer.compare(left.index, right.index);
+        });
+        java.util.List<String> ordered = new java.util.ArrayList<>();
+        for (Scored item : scored) ordered.add(item.host);
+        return ordered;
+    }
+
+    private void probe(JSONObject device, java.util.List<String> candidates, Network activeNetwork) {
+        int deviceId = device.optInt("id", -1);
+        AtomicReference<String> state = new AtomicReference<>("error");
+        AtomicReference<Long> latency = new AtomicReference<>(null);
+        int sshState = probeSsh(device, candidates);
+        for (String address : candidates) {
+            if (!started.get()) return;
+            AtomicReference<String> candidateState = new AtomicReference<>("error");
+            AtomicReference<Long> candidateLatency = new AtomicReference<>(null);
+            try {
+                InetAddress target = InetAddress.getByName(address);
+                Ping ping = new Ping(target, new Ping.PingListener() {
+                    @Override public void onPing(long timeMs) {
+                        if (timeMs >= 0L) {
+                            candidateState.set("ok");
+                            candidateLatency.set(timeMs);
+                        } else {
+                            candidateState.set("timeout");
+                        }
+                    }
+                    @Override public void onPingException(Exception error) {
+                        candidateState.set("error");
+                    }
+                });
+                ping.setTimeoutMs(1200);
+                // Bind ICMP probing to Android's active network, just as RE:Vision does.
+                if (activeNetwork != null) ping.setNetwork(activeNetwork);
+                ping.run();
+            } catch (Exception error) {
+                candidateState.set("error");
+            }
+            if ("ok".equals(candidateState.get())) {
+                state.set("ok");
+                latency.set(candidateLatency.get());
+                break;
+            }
+            if ("timeout".equals(candidateState.get())) state.set("timeout");
         }
         appendMeasurement(deviceId, state.get(), latency.get(), sshState);
     }
 
     /** 2 means the SSH TCP port is open; authentication is deliberately not attempted. */
-    private int probeSsh(JSONObject device) {
+    private int probeSsh(JSONObject device, java.util.List<String> candidates) {
         if (!device.optBoolean("sshConfigured", false)) return -1;
-        String host = device.optString("sshAddress", "").trim();
         int port = device.optInt("sshPort", 22);
-        if (host.isEmpty() || port < 1 || port > 65535) return -1;
-        try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress(host, port), 800);
-            return 2;
-        } catch (Exception ignored) {
-            return 0;
+        if (port < 1 || port > 65535) return -1;
+        java.util.LinkedHashSet<String> hosts = new java.util.LinkedHashSet<>(candidates);
+        addAddress(hosts, device.optString("sshAddress", ""));
+        for (String host : hosts) {
+            try (Socket socket = new Socket()) {
+                socket.connect(new InetSocketAddress(host, port), 800);
+                return 2;
+            } catch (Exception ignored) { }
         }
+        return 0;
     }
 
     private void appendMeasurement(int deviceId, String state, Long latencyMs, int sshState) {
