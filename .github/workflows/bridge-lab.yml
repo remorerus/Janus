@@ -11,6 +11,7 @@ on:
       - "bridge-lab/**"
       - "shared-build.gradle"
       - "settings.gradle"
+      - "proguard-rules.pro"
       - ".github/workflows/bridge-lab.yml"
   workflow_dispatch:
 concurrency:
