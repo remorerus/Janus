@@ -12,7 +12,7 @@ if (firebaseConfigured) {
 
 android {
     defaultConfig {
-        versionCode 136 // Legacy PIN export for standalone Voice Bridge migration
+        versionCode 137 // Diagnostic build with read-only Bridge Lab device mirror
         buildConfigField 'boolean', 'FIREBASE_CONFIGURED', firebaseConfigured.toString()
         buildConfigField 'boolean', 'VOICE_BRIDGE_STANDALONE', 'false'
     }
