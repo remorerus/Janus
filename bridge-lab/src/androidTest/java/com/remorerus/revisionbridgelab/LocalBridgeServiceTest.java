@@ -72,17 +72,17 @@ public final class LocalBridgeServiceTest {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         Intent service = new Intent(context, LocalBridgeService.class)
                 .setAction(LocalBridgeService.ACTION_START);
-        context.stopService(service);
+        // MainActivity automatically starts Bridge Lab in onCreate(). Launch it
+        // first, wait for startup, then stop that instance before creating the
+        // deliberate port conflict. Stopping before launch would be ineffective:
+        // the Activity would immediately start the service again.
         Activity activity = launchForegroundHost(context);
+        assertTrue("Bridge Lab HTTP listener did not start", waitForHttpHealth());
+        stopBridgeServiceAndWait(context, service);
 
         ServerSocket blocker = null;
         boolean recovered = false;
         try {
-            // stopService() is asynchronous. Wait until the previous service has
-            // actually released the WebSocket port before creating the conflict.
-            assertTrue("WebSocket port was not released by the previous service",
-                    waitForPortBindable(10000L));
-
             blocker = new ServerSocket();
             blocker.setReuseAddress(false);
             blocker.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 38765));
