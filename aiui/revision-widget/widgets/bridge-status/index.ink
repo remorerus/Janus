@@ -257,14 +257,14 @@ export default {
   opacity: 0.8;
 }
 .device-details, .empty, .more {
-  font-size: 16px;
+  font-size: 11px;
   line-height: 1.2;
 }
 .more, .empty {
   opacity: 0.75;
 }
 .updated {
-  font-size: 16px;
+  font-size: 11px;
   opacity: 0.65;
   margin-top: 2px;
 }
