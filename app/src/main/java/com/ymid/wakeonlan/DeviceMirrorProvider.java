@@ -61,8 +61,13 @@ public final class DeviceMirrorProvider extends ContentProvider {
                 item.put("groupName", safe(row.groupName));
                 String address = firstNonBlank(row.statusIp, row.sshAddress);
                 item.put("monitorAddress", address);
+                item.put("ip", address);
+                item.put("ipCurrent", !safe(row.statusIp).isEmpty());
                 item.put("addressSource", !safe(row.statusIp).isEmpty() ? "statusIp"
                         : (!safe(row.sshAddress).isEmpty() ? "sshAddress" : "none"));
+                item.put("sshAddress", safe(row.sshAddress));
+                item.put("sshPort", row.sshPort == null ? 22 : row.sshPort.intValue());
+                item.put("sshConfigured", !safe(row.sshAddress).isEmpty());
                 devices.put(item);
             }
             JSONObject snapshot = new JSONObject();
