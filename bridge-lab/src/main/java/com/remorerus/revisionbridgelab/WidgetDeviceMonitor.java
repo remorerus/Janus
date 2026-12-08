@@ -15,6 +15,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.Executors;
@@ -155,16 +157,19 @@ final class WidgetDeviceMonitor {
             int id = device.optInt("id", -1);
             String address = device.optString("monitorAddress", "").trim();
             if (id < 0 || address.isEmpty()) {
-                appendMeasurement(id, "no_target", null);
+                appendMeasurement(id, "no_target", null, -1);
                 continue;
             }
-            probe(id, address);
+            probe(device);
         }
     }
 
-    private void probe(int deviceId, String address) {
+    private void probe(JSONObject device) {
+        int deviceId = device.optInt("id", -1);
+        String address = device.optString("monitorAddress", "").trim();
         AtomicReference<String> state = new AtomicReference<>("error");
         AtomicReference<Long> latency = new AtomicReference<>(null);
+        int sshState = probeSsh(device);
         try {
             InetAddress target = InetAddress.getByName(address);
             Ping ping = new Ping(target, new Ping.PingListener() {
@@ -185,10 +190,24 @@ final class WidgetDeviceMonitor {
         } catch (Exception error) {
             state.set("error");
         }
-        appendMeasurement(deviceId, state.get(), latency.get());
+        appendMeasurement(deviceId, state.get(), latency.get(), sshState);
     }
 
-    private void appendMeasurement(int deviceId, String state, Long latencyMs) {
+    /** 2 means the SSH TCP port is open; authentication is deliberately not attempted. */
+    private int probeSsh(JSONObject device) {
+        if (!device.optBoolean("sshConfigured", false)) return -1;
+        String host = device.optString("sshAddress", "").trim();
+        int port = device.optInt("sshPort", 22);
+        if (host.isEmpty() || port < 1 || port > 65535) return -1;
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress(host, port), 800);
+            return 2;
+        } catch (Exception ignored) {
+            return 0;
+        }
+    }
+
+    private void appendMeasurement(int deviceId, String state, Long latencyMs, int sshState) {
         if (deviceId < 0) return;
         synchronized (lock) {
             JSONObject history = readHistoryLocked();
@@ -200,6 +219,7 @@ final class WidgetDeviceMonitor {
                 sample.put("at", System.currentTimeMillis());
                 sample.put("state", state);
                 sample.put("latencyMs", latencyMs == null ? JSONObject.NULL : latencyMs);
+                sample.put("ssh", sshState);
                 samples.put(sample);
                 while (samples.length() > HISTORY_LIMIT) samples.remove(0);
                 history.put(key, samples);
@@ -240,9 +260,12 @@ final class WidgetDeviceMonitor {
                     JSONArray samples = history.optJSONArray(String.valueOf(item.optInt("id", -1)));
                     JSONObject latest = samples == null || samples.length() == 0
                             ? null : samples.optJSONObject(samples.length() - 1);
-                    item.put("pingState", latest == null ? "not_checked" : latest.optString("state", "unknown"));
+                    String pingState = latest == null ? "not_checked" : latest.optString("state", "unknown");
+                    item.put("pingState", pingState);
+                    item.put("online", "ok".equals(pingState));
                     item.put("pingMs", latest == null ? JSONObject.NULL : latest.opt("latencyMs"));
                     item.put("lastPingAt", latest == null ? JSONObject.NULL : latest.opt("at"));
+                    item.put("ssh", latest == null ? -1 : latest.optInt("ssh", -1));
                     output.put(item);
                 }
             }
@@ -276,9 +299,21 @@ final class WidgetDeviceMonitor {
                     JSONArray samples = history.optJSONArray(id);
                     if (samples == null) samples = new JSONArray();
                     JSONObject entry = new JSONObject();
+                    entry.put("id", device.optInt("id", -1));
                     entry.put("deviceId", device.optInt("id", -1));
                     entry.put("name", device.optString("name", ""));
                     entry.put("measurements", new JSONArray(samples.toString()));
+                    JSONArray samplesMs = new JSONArray();
+                    String latestState = "unknown";
+                    for (int sampleIndex = 0; sampleIndex < samples.length(); sampleIndex++) {
+                        JSONObject sample = samples.optJSONObject(sampleIndex);
+                        if (sample == null) continue;
+                        latestState = sample.optString("state", "unknown");
+                        if (!sample.isNull("latencyMs")) samplesMs.put(sample.optLong("latencyMs"));
+                    }
+                    entry.put("samplesMs", samplesMs);
+                    entry.put("state", "ok".equals(latestState) ? "online"
+                            : ("unknown".equals(latestState) ? "unknown" : "offline"));
                     deviceHistory.put(entry);
                     for (int n = 0; n < samples.length(); n++) {
                         JSONObject sample = samples.optJSONObject(n);
