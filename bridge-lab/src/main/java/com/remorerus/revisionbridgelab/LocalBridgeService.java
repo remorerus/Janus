@@ -63,6 +63,7 @@ public final class LocalBridgeService extends Service {
     private volatile Thread httpServerThread;
     private final ExecutorService httpWorkers = Executors.newFixedThreadPool(3);
     private final ScheduledExecutorService widgetPushExecutor = Executors.newScheduledThreadPool(3);
+    private WidgetDeviceMonitor widgetDeviceMonitor;
     private final ConcurrentHashMap<WebSocket, ScheduledFuture<?>> widgetSubscriptions = new ConcurrentHashMap<>();
     private final AtomicBoolean gatewayPingRunning = new AtomicBoolean(false);
     private volatile String gatewayPingAddress = "";
@@ -107,6 +108,8 @@ public final class LocalBridgeService extends Service {
         super.onCreate();
         startedAt = System.currentTimeMillis();
         BridgeDiag.init(this);
+        widgetDeviceMonitor = new WidgetDeviceMonitor(this);
+        widgetDeviceMonitor.start();
         BridgeDiag.startHeartbeat();
         BridgeDiag.setServiceAlive(true);
         BridgeDiag.log("SERVICE_CREATE", "startedAt=" + startedAt);
@@ -306,10 +309,16 @@ public final class LocalBridgeService extends Service {
                     payload = wifiStatus();
                     payload.put("ok", true);
                     payload.put("service", "RevisionBridgeLab");
+                } else if ("dashboard".equals(topic)) {
+                    payload = widgetDeviceMonitor == null
+                            ? widgetErrorJson("device_monitor_unavailable")
+                            : widgetDeviceMonitor.dashboardStatus();
                 } else {
-                    payload = widgetErrorJson("local_data_not_configured");
-                    payload.put("topic", topic);
+                    payload = widgetDeviceMonitor == null
+                            ? widgetErrorJson("device_monitor_unavailable")
+                            : widgetDeviceMonitor.pingHistory();
                 }
+                payload.put("topic", topic);
                 JSONObject message = new JSONObject();
                 message.put("type", "widget_data");
                 message.put("topic", topic);
@@ -419,10 +428,16 @@ public final class LocalBridgeService extends Service {
                     body.put("service", "RevisionBridgeLab");
                     break;
                 case "/dashboard/status":
+                    body = widgetDeviceMonitor == null
+                            ? widgetErrorJson("device_monitor_unavailable")
+                            : widgetDeviceMonitor.dashboardStatus();
+                    if (!body.optBoolean("ok")) status = 503;
+                    break;
                 case "/ping/history":
-                    body = widgetErrorJson("local_data_not_configured");
-                    body.put("source", "BridgeLab");
-                    status = 503;
+                    body = widgetDeviceMonitor == null
+                            ? widgetErrorJson("device_monitor_unavailable")
+                            : widgetDeviceMonitor.pingHistory();
+                    if (!body.optBoolean("ok")) status = 503;
                     break;
                 default:
                     body = widgetErrorJson("not_found");
@@ -717,6 +732,10 @@ public final class LocalBridgeService extends Service {
         for (ScheduledFuture<?> task : widgetSubscriptions.values()) task.cancel(false);
         widgetSubscriptions.clear();
         widgetPushExecutor.shutdownNow();
+        if (widgetDeviceMonitor != null) {
+            widgetDeviceMonitor.stop();
+            widgetDeviceMonitor = null;
+        }
         recoveryHandler.removeCallbacks(watchdogRunnable);
         listening = false;
         serverStarting = false;
