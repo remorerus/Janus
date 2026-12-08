@@ -33,7 +33,6 @@ android {
         }
         diagnostic {
             initWith release
-            applicationIdSuffix '.diagnostic'
             versionNameSuffix '-diagnostic'
             debuggable true
             minifyEnabled false
