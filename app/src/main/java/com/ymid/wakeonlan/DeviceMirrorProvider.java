@@ -33,6 +33,8 @@ public final class DeviceMirrorProvider extends ContentProvider {
     public static final Uri DEVICES_URI = Uri.parse("content://" + AUTHORITY + "/devices");
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private volatile boolean observerStarted;
+    private LiveData<List<DeviceEntity>> deviceLiveData;
+    private Observer<List<DeviceEntity>> deviceObserver;
 
     @Override
     public boolean onCreate() {
@@ -91,14 +93,15 @@ public final class DeviceMirrorProvider extends ContentProvider {
         if (observerStarted || getContext() == null) return;
         observerStarted = true;
         try {
-            LiveData<List<DeviceEntity>> live = DatabaseInstanceManager.getInstance(getContext())
+            deviceLiveData = DatabaseInstanceManager.getInstance(getContext())
                     .deviceDao().getAllAsObservable();
-            live.observeForever(new Observer<List<DeviceEntity>>() {
+            deviceObserver = new Observer<List<DeviceEntity>>() {
                 @Override public void onChanged(List<DeviceEntity> ignored) {
                     Context context = getContext();
                     if (context != null) context.getContentResolver().notifyChange(DEVICES_URI, null);
                 }
-            });
+            };
+            deviceLiveData.observeForever(deviceObserver);
         } catch (RuntimeException error) {
             observerStarted = false;
         }
