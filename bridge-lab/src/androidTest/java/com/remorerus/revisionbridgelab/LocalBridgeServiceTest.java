@@ -159,8 +159,9 @@ public final class LocalBridgeServiceTest {
                     }
                     org.json.JSONObject json = new org.json.JSONObject(body);
                     assertFalse(json.toString(), json.optBoolean("ok"));
-                    assertEquals("local_data_not_configured", json.optString("error"));
-                    assertEquals("BridgeLab", json.optString("source"));
+                    assertEquals("janus_unavailable_no_cached_snapshot", json.optString("error"));
+                    String expectedSource = path.equals("/dashboard/status") ? "Janus" : "BridgeLab";
+                    assertEquals(expectedSource, json.optString("source"));
                 } finally {
                     connection.disconnect();
                 }
