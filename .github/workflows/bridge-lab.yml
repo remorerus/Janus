@@ -5,8 +5,11 @@ on:
       - revision-widget-bridge-split-exp-2026-12-05
       - fix/bridge-runtime-isolation-dashboard-2026-12-05
       - fix/bridge-lab-widget-only-no-voice-commands-2026-12-08
+      - feat/bridge-lab-sqlcipher-device-mirror-ping-history-2026-12-08
     paths:
+      - "app/**"
       - "bridge-lab/**"
+      - "shared-build.gradle"
       - "settings.gradle"
       - ".github/workflows/bridge-lab.yml"
   workflow_dispatch:
@@ -51,3 +54,59 @@ jobs:
           script: |
             chmod +x ./gradlew
             ./gradlew --no-daemon :bridge-lab:connectedDebugAndroidTest
+      - name: Prepare release signing key for paired diagnostic APKs
+        env:
+          SIGNING_BUNDLE: ${{ secrets.REVISION_SIGNING_BUNDLE }}
+        run: |
+          python3 - <<'PY'
+          import base64, os, pathlib
+          raw = os.environ.get("SIGNING_BUNDLE", "")
+          if not raw.strip():
+              raise SystemExit("Missing GitHub Actions secret: REVISION_SIGNING_BUNDLE")
+          values = {}
+          for line in raw.splitlines():
+              if "=" in line:
+                  key, value = line.split("=", 1)
+                  values[key.strip()] = value.strip()
+          required = ("KEYSTORE_BASE64", "KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD")
+          missing = [key for key in required if not values.get(key)]
+          if missing:
+              raise SystemExit("Signing bundle is missing required fields: " + ", ".join(missing))
+          key_path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "revision-signing.jks"
+          key_path.write_bytes(base64.b64decode(values["KEYSTORE_BASE64"], validate=True))
+          for key in required[1:]:
+              print("::add-mask::" + values[key])
+          commands = [
+              "UPLOAD_KEYSTORE_PATH=" + str(key_path),
+              "KEYSTORE_PASSWORD=" + values["KEYSTORE_PASSWORD"],
+              "KEY_ALIAS=" + values["KEY_ALIAS"],
+              "KEY_PASSWORD=" + values["KEY_PASSWORD"],
+          ]
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+              env_file.write("\\n".join(commands) + "\\n")
+          PY
+          test -s "$UPLOAD_KEYSTORE_PATH"
+
+      - name: Build signed Diagnostic APKs
+        run: |
+          ./gradlew --no-daemon :app:assembleDiagnostic :bridge-lab:assembleDiagnostic \
+            -PUPLOAD_KEYSTORE_PATH="$UPLOAD_KEYSTORE_PATH" \
+            -PKEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" \
+            -PKEY_ALIAS="$KEY_ALIAS" \
+            -PKEY_PASSWORD="$KEY_PASSWORD"
+
+      - name: Verify paired Diagnostic APKs
+        run: |
+          test -s app/build/outputs/apk/diagnostic/app-diagnostic.apk
+          test -s bridge-lab/build/outputs/apk/diagnostic/bridge-lab-diagnostic.apk
+          ls -lh app/build/outputs/apk/diagnostic/*.apk bridge-lab/build/outputs/apk/diagnostic/*.apk
+
+      - name: Upload paired Diagnostic APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: RE-Vision-Bridge-Lab-Device-Mirror-Diagnostic
+          path: |
+            app/build/outputs/apk/diagnostic/*.apk
+            bridge-lab/build/outputs/apk/diagnostic/*.apk
+          if-no-files-found: error
+          retention-days: 14
