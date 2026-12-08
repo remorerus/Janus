@@ -54,6 +54,20 @@ public final class DeviceMirrorProvider extends ContentProvider {
         try {
             List<DeviceEntity> rows = DatabaseInstanceManager.getInstance(context)
                     .deviceDao().getAll();
+            // The visible device order is stored by DeviceListFragment in SharedPreferences,
+            // not in the Room table. Apply that exact order to every external mirror snapshot.
+            String savedOrder = context.getSharedPreferences("revision_device_order", Context.MODE_PRIVATE)
+                    .getString("device_ids", "");
+            if (savedOrder != null && !savedOrder.trim().isEmpty()) {
+                java.util.Map<Integer, Integer> rank = new java.util.HashMap<>();
+                String[] ids = savedOrder.split(",");
+                for (int i = 0; i < ids.length; i++) {
+                    try { rank.put(Integer.parseInt(ids[i].trim()), i); }
+                    catch (NumberFormatException ignored) { }
+                }
+                java.util.Collections.sort(rows, java.util.Comparator.comparingInt(
+                        row -> rank.getOrDefault(row.id, Integer.MAX_VALUE)));
+            }
             JSONArray devices = new JSONArray();
             for (DeviceEntity row : rows) {
                 if (row == null) continue;
