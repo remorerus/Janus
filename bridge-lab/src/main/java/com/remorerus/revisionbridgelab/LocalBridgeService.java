@@ -313,6 +313,7 @@ public final class LocalBridgeService extends Service {
                     payload = widgetDeviceMonitor == null
                             ? widgetErrorJson("device_monitor_unavailable")
                             : widgetDeviceMonitor.dashboardStatus();
+                    if (widgetDeviceMonitor != null) payload.put("wifi", wifiStatus());
                 } else {
                     payload = widgetDeviceMonitor == null
                             ? widgetErrorJson("device_monitor_unavailable")
@@ -431,6 +432,7 @@ public final class LocalBridgeService extends Service {
                     body = widgetDeviceMonitor == null
                             ? widgetErrorJson("device_monitor_unavailable")
                             : widgetDeviceMonitor.dashboardStatus();
+                    if (widgetDeviceMonitor != null) body.put("wifi", wifiStatus());
                     if (!body.optBoolean("ok")) status = 503;
                     break;
                 case "/ping/history":
