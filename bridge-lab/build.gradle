@@ -10,8 +10,8 @@ android {
         // Keep the proven legacy Android Wi-Fi compatibility mode.
         // Android 10+ permits WifiManager.setWifiEnabled() for legacy apps targeting <= 28.
         targetSdk 28
-        versionCode 4
-        versionName '0.7-widget-hud'
+        versionCode 5
+        versionName '0.8-widget-mirror-diagnostic'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 
