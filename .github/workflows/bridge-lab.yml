@@ -22,7 +22,7 @@ permissions:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -31,17 +31,12 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Build experimental Lab APK
+
+      - name: Compile Bridge Lab Debug
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon :bridge-lab:assembleDebug
-      - name: Upload experimental Lab APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: RE-Vision-Bridge-Lab-Experimental-APK
-          path: bridge-lab/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 14
+
       - name: Run loopback instrumentation tests
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
@@ -54,7 +49,8 @@ jobs:
           script: |
             chmod +x ./gradlew
             ./gradlew --no-daemon :bridge-lab:connectedDebugAndroidTest
-      - name: Prepare release signing key for paired diagnostic APKs
+
+      - name: Prepare signing key for paired Release APKs
         env:
           SIGNING_BUNDLE: ${{ secrets.REVISION_SIGNING_BUNDLE }}
         run: |
@@ -87,26 +83,26 @@ jobs:
           PY
           test -s "$RUNNER_TEMP/revision-signing.jks"
 
-      - name: Build signed Diagnostic APKs
+      - name: Build signed Release APKs
         run: |
-          ./gradlew --no-daemon :app:assembleDiagnostic :bridge-lab:assembleDiagnostic \
+          ./gradlew --no-daemon :app:assembleRelease :bridge-lab:assembleRelease \
             -PUPLOAD_KEYSTORE_PATH="$UPLOAD_KEYSTORE_PATH" \
             -PKEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" \
             -PKEY_ALIAS="$KEY_ALIAS" \
             -PKEY_PASSWORD="$KEY_PASSWORD"
 
-      - name: Verify paired Diagnostic APKs
+      - name: Verify paired Release APKs
         run: |
-          test -s app/build/outputs/apk/diagnostic/app-diagnostic.apk
-          test -s bridge-lab/build/outputs/apk/diagnostic/bridge-lab-diagnostic.apk
-          ls -lh app/build/outputs/apk/diagnostic/*.apk bridge-lab/build/outputs/apk/diagnostic/*.apk
+          test -s app/build/outputs/apk/release/app-release.apk
+          test -s bridge-lab/build/outputs/apk/release/bridge-lab-release.apk
+          ls -lh app/build/outputs/apk/release/app-release.apk bridge-lab/build/outputs/apk/release/bridge-lab-release.apk
 
-      - name: Upload paired Diagnostic APKs
+      - name: Upload paired Release APKs
         uses: actions/upload-artifact@v4
         with:
-          name: RE-Vision-Bridge-Lab-Device-Mirror-Diagnostic
+          name: RE-Vision-Bridge-Lab-Device-Mirror-Release
           path: |
-            app/build/outputs/apk/diagnostic/*.apk
-            bridge-lab/build/outputs/apk/diagnostic/*.apk
+            app/build/outputs/apk/release/app-release.apk
+            bridge-lab/build/outputs/apk/release/bridge-lab-release.apk
           if-no-files-found: error
           retention-days: 14
