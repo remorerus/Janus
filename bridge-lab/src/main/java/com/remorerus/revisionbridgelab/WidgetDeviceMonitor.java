@@ -281,9 +281,10 @@ final class WidgetDeviceMonitor {
         JSONObject result = new JSONObject();
         JSONObject current = snapshot;
         try {
-            result.put("ok", true);
+            result.put("ok", current != null);
             result.put("service", "RevisionBridgeLab");
             result.put("source", "BridgeLab");
+            if (current == null) result.put("error", "janus_unavailable_no_cached_snapshot");
             result.put("syncState", syncState);
             result.put("lastSyncAt", lastSyncAt);
             JSONArray devices = current == null ? new JSONArray() : current.optJSONArray("devices");
