@@ -61,12 +61,19 @@ public final class DeviceMirrorProvider extends ContentProvider {
                 item.put("id", row.id);
                 item.put("name", safe(row.name));
                 item.put("groupName", safe(row.groupName));
-                String address = firstNonBlank(row.statusIp, row.sshAddress);
-                item.put("monitorAddress", address);
+                // Mirror all non-secret network targets. The active Wi-Fi profile is
+                // selected by Bridge Lab from Android's current LinkProperties/routes.
+                String address = firstNonBlank(row.statusIp,
+                        firstNonBlank(row.broadcastAddress, row.sshAddress));
+                item.put("monitorAddress", address); // legacy fallback
                 item.put("ip", address);
                 item.put("ipCurrent", !safe(row.statusIp).isEmpty());
                 item.put("addressSource", !safe(row.statusIp).isEmpty() ? "statusIp"
-                        : (!safe(row.sshAddress).isEmpty() ? "sshAddress" : "none"));
+                        : (!safe(row.broadcastAddress).isEmpty() ? "broadcastAddress"
+                        : (!safe(row.sshAddress).isEmpty() ? "sshAddress" : "none")));
+                item.put("statusIp", safe(row.statusIp));
+                item.put("broadcastAddress", safe(row.broadcastAddress));
+                item.put("networkProfilesJson", safe(row.networkProfilesJson));
                 item.put("sshAddress", safe(row.sshAddress));
                 item.put("sshPort", row.sshPort == null ? 22 : row.sshPort.intValue());
                 item.put("sshConfigured", !safe(row.sshAddress).isEmpty());
