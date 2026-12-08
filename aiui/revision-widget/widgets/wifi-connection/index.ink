@@ -142,12 +142,12 @@ export default {
   font-weight: 700;
 }
 .gateway {
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.0;
   opacity: 0.85;
 }
 .ping {
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.0;
   font-weight: 700;
 }
