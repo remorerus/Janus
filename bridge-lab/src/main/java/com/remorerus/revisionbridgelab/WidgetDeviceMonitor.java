@@ -134,7 +134,8 @@ final class WidgetDeviceMonitor {
             if (device != null) activeIds.add(String.valueOf(device.optInt("id", -1)));
         }
         JSONObject history = readHistoryLocked();
-        JSONArray keys = new JSONArray(history.names() == null ? new JSONArray() : history.names());
+        JSONArray keys = history.names();
+        if (keys == null) keys = new JSONArray();
         for (int i = 0; i < keys.length(); i++) {
             String key = keys.optString(i);
             if (!activeIds.contains(key)) history.remove(key);
