@@ -137,7 +137,7 @@ export default {
   border-radius: 0;
 }
 .network {
-  font-size: 19px;
+  font-size: 9px;
   line-height: 1.0;
   font-weight: 700;
 }
@@ -147,7 +147,7 @@ export default {
   opacity: 0.85;
 }
 .ping {
-  font-size: 16px;
+  font-size: 11px;
   line-height: 1.0;
   font-weight: 700;
 }
