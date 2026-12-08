@@ -1,4 +1,5 @@
 name: RE:Vision Bridge Lab Widget Gateway Experiment
+run-name: Bridge Lab verification — ${{ github.ref_name }} @ ${{ github.sha }}
 on:
   push:
     branches:
