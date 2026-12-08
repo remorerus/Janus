@@ -132,6 +132,10 @@ public class DeviceListFragment extends Fragment {
         }
         requireContext().getSharedPreferences(ORDER_PREFS, Context.MODE_PRIVATE)
                 .edit().putString(ORDER_KEY, value.toString()).apply();
+        // A manual reorder is a SharedPreferences change, not a Room mutation.
+        // Notify Bridge Lab immediately so all widgets receive the new order.
+        requireContext().getContentResolver().notifyChange(
+                com.ymid.wakeonlan.DeviceMirrorProvider.DEVICES_URI, null);
     }
 
     private void moveDevice(Device selected, int direction) {
