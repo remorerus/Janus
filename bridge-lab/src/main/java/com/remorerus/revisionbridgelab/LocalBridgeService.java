@@ -280,7 +280,7 @@ public final class LocalBridgeService extends Service {
     private void subscribeWidget(WebSocket conn, JSONObject request) throws Exception {
         String topic = request.optString("topic", "").trim();
         final long intervalMs;
-        if ("dashboard".equals(topic)) intervalMs = 30_000L;
+        if ("dashboard".equals(topic)) intervalMs = 5_000L;
         else if ("wifi".equals(topic) || "ping-history".equals(topic)) intervalMs = 5_000L;
         else {
             JSONObject error = new JSONObject();
