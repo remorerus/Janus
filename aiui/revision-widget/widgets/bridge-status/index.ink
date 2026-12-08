@@ -32,6 +32,8 @@ function formatAgent(value) {
     case 2: return 'Agent · нет ключа';
     case 3: return 'Agent · ключ отклонён';
     case 0: return 'Agent OFF';
+    case 4: return 'Agent · не сопряжён на ПК';
+    case 5: return 'Agent · ID не совпал';
     case -1: return 'Agent не сопряжён';
     default: return 'Agent …';
   }
@@ -180,7 +182,6 @@ export default {
       <text class="title">{{title}}</text>
       <view class="indicator {{state}}"></view>
     </view>
-    <text class="wifi-line">{{wifi}}</text>
     <view class="devices">
       <view class="device-row" ink:for="{{devices}}" ink:key="id">
         <view class="device-heading">
@@ -192,7 +193,6 @@ export default {
       <text class="empty" ink:if="{{emptyText}}">{{emptyText}}</text>
       <text class="more" ink:if="{{moreText}}">{{moreText}}</text>
     </view>
-    <text class="updated">{{updated}}</text>
   </view>
 </widget>
 
@@ -216,7 +216,7 @@ export default {
   margin-bottom: 2px;
 }
 .title {
-  font-size: 20px;
+  font-size: 25px;
   font-weight: 700;
 }
 .wifi-line {
@@ -249,15 +249,15 @@ export default {
   align-items: center;
 }
 .device-name {
-  font-size: 16px;
+  font-size: 20px;
   font-weight: 700;
 }
 .device-state {
-  font-size: 12px;
+  font-size: 16px;
   opacity: 0.8;
 }
 .device-details, .empty, .more {
-  font-size: 12px;
+  font-size: 16px;
   line-height: 1.2;
 }
 .more, .empty {

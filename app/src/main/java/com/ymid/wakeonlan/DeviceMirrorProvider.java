@@ -21,6 +21,10 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.List;
+import java.util.Set;
+import java.util.HashSet;
+import java.util.Locale;
+import java.net.URL;
 
 /**
  * Read-only, signature-protected projection of the Janus device registry.
@@ -46,6 +50,14 @@ public final class DeviceMirrorProvider extends ContentProvider {
         Context context = getContext();
         if (context == null) return error("provider_unavailable");
         context.enforceCallingPermission(PERMISSION, "Janus device mirror permission required");
+        if ("probe_windows_agent".equals(method)) {
+            String deviceId = arg == null ? "" : arg.trim();
+            if (deviceId.isEmpty() || deviceId.length() > 128) return error("invalid_agent_id");
+            Bundle result = new Bundle();
+            result.putInt("agent", com.ymid.wakeonlan.voice.WindowsAgentClient
+                    .probePairedDevice(context, deviceId));
+            return result;
+        }
         if (!"read_devices_snapshot".equals(method)) return error("unsupported_method");
 
         // Observe Room invalidations in Janus. Bridge Lab receives a ContentObserver
@@ -68,6 +80,8 @@ public final class DeviceMirrorProvider extends ContentProvider {
                 java.util.Collections.sort(rows, java.util.Comparator.comparingInt(
                         row -> rank.getOrDefault(row.id, Integer.MAX_VALUE)));
             }
+            List<com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity> pairedAgents =
+                    new com.ymid.wakeonlan.persistence.WindowsAgentDeviceRegistry(context).getAll();
             JSONArray devices = new JSONArray();
             for (DeviceEntity row : rows) {
                 if (row == null) continue;
@@ -91,6 +105,10 @@ public final class DeviceMirrorProvider extends ContentProvider {
                 item.put("sshAddress", safe(row.sshAddress));
                 item.put("sshPort", row.sshPort == null ? 22 : row.sshPort.intValue());
                 item.put("sshConfigured", !safe(row.sshAddress).isEmpty());
+                com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity pairedAgent =
+                        findPairedAgent(row, pairedAgents);
+                item.put("agentConfigured", pairedAgent != null);
+                item.put("agentDeviceId", pairedAgent == null ? "" : safe(pairedAgent.deviceId));
                 devices.put(item);
             }
             JSONObject snapshot = new JSONObject();
@@ -104,6 +122,65 @@ public final class DeviceMirrorProvider extends ContentProvider {
         } catch (Exception error) {
             return error("database_read_failed");
         }
+    }
+
+
+    /** Associate a Janus device with exactly one enabled pairing; never mirror its secret. */
+    private static com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity findPairedAgent(
+            DeviceEntity device,
+            List<com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity> agents) {
+        if (device == null || agents == null) return null;
+        String wantedName = normalizeName(device.name);
+        Set<String> deviceHosts = new HashSet<>();
+        addHost(deviceHosts, device.statusIp);
+        addHost(deviceHosts, device.sshAddress);
+        addHost(deviceHosts, device.broadcastAddress);
+        try {
+            JSONArray profiles = new JSONArray(safe(device.networkProfilesJson));
+            for (int i = 0; i < profiles.length(); i++) {
+                JSONObject profile = profiles.optJSONObject(i);
+                if (profile == null) continue;
+                addHost(deviceHosts, profile.optString("statusIp", ""));
+                addHost(deviceHosts, profile.optString("broadcastAddress", ""));
+            }
+        } catch (Exception ignored) { }
+        com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity match = null;
+        int matches = 0;
+        for (com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity agent : agents) {
+            if (agent == null || !agent.enabled) continue;
+            boolean same = !wantedName.isEmpty() && wantedName.equals(normalizeName(agent.displayName));
+            try {
+                JSONArray aliases = new JSONArray(safe(agent.voiceAliasesJson));
+                for (int i = 0; !same && i < aliases.length(); i++)
+                    same = wantedName.equals(normalizeName(aliases.optString(i, "")));
+            } catch (Exception ignored) { }
+            if (!same && !deviceHosts.isEmpty()) {
+                Set<String> agentHosts = new HashSet<>();
+                addHost(agentHosts, agent.baseUrl);
+                try {
+                    JSONArray endpoints = new JSONArray(safe(agent.endpointUrlsJson));
+                    for (int i = 0; i < endpoints.length(); i++)
+                        addHost(agentHosts, endpoints.optString(i, ""));
+                } catch (Exception ignored) { }
+                for (String host : deviceHosts) if (agentHosts.contains(host)) { same = true; break; }
+            }
+            if (same) { match = agent; matches++; }
+        }
+        return matches == 1 ? match : null;
+    }
+
+    private static String normalizeName(String value) {
+        return safe(value).toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{Punct}]+", "");
+    }
+
+    private static void addHost(Set<String> hosts, String endpoint) {
+        String value = safe(endpoint);
+        if (value.isEmpty()) return;
+        try {
+            if (!value.contains("://")) value = "http://" + value;
+            String host = new URL(value).getHost();
+            if (!host.isEmpty()) hosts.add(host.toLowerCase(Locale.ROOT));
+        } catch (Exception ignored) { }
     }
 
     private void ensureObserverOnMain() {

@@ -173,7 +173,7 @@ final class WidgetDeviceMonitor {
             java.util.List<String> candidates = profileAddresses(device);
             candidates = prioritizeForActiveRoutes(candidates, activeLinks);
             if (id < 0 || candidates.isEmpty()) {
-                appendMeasurement(id, "no_target", null, -1);
+                appendMeasurement(id, "no_target", null, -1, probeAgent(device));
                 continue;
             }
             probe(device, candidates, activeNetwork);
@@ -291,7 +291,7 @@ final class WidgetDeviceMonitor {
             }
             if ("timeout".equals(candidateState.get())) state.set("timeout");
         }
-        appendMeasurement(deviceId, state.get(), latency.get(), sshState);
+        appendMeasurement(deviceId, state.get(), latency.get(), sshState, probeAgent(device));
     }
 
     /** 2 means the SSH TCP port is open; authentication is deliberately not attempted. */
@@ -310,7 +310,21 @@ final class WidgetDeviceMonitor {
         return 0;
     }
 
-    private void appendMeasurement(int deviceId, String state, Long latencyMs, int sshState) {
+    /** Verify pairing through Janus' protected provider; no secret enters Bridge Lab. */
+    private int probeAgent(JSONObject device) {
+        if (device == null || !device.optBoolean("agentConfigured", false)) return -1;
+        String agentId = device.optString("agentDeviceId", "").trim();
+        if (agentId.isEmpty()) return -1;
+        try {
+            Bundle response = resolver.call(DEVICES_URI, "probe_windows_agent", agentId, null);
+            return response == null ? 0 : response.getInt("agent", 0);
+        } catch (Exception error) {
+            Log.w(TAG, "Windows Agent status probe failed", error);
+            return 0;
+        }
+    }
+
+    private void appendMeasurement(int deviceId, String state, Long latencyMs, int sshState, int agentState) {
         if (deviceId < 0) return;
         synchronized (lock) {
             JSONObject history = readHistoryLocked();
@@ -323,6 +337,7 @@ final class WidgetDeviceMonitor {
                 sample.put("state", state);
                 sample.put("latencyMs", latencyMs == null ? JSONObject.NULL : latencyMs);
                 sample.put("ssh", sshState);
+                sample.put("agent", agentState);
                 samples.put(sample);
                 while (samples.length() > HISTORY_LIMIT) samples.remove(0);
                 history.put(key, samples);
@@ -369,6 +384,7 @@ final class WidgetDeviceMonitor {
                     item.put("pingMs", latest == null ? JSONObject.NULL : latest.opt("latencyMs"));
                     item.put("lastPingAt", latest == null ? JSONObject.NULL : latest.opt("at"));
                     item.put("ssh", latest == null ? -1 : latest.optInt("ssh", -1));
+                    item.put("agent", latest == null ? -1 : latest.optInt("agent", -1));
                     output.put(item);
                 }
             }

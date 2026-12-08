@@ -582,6 +582,61 @@ public final class WindowsAgentClient {
         return 0;
     }
 
+
+    /**
+     * Bridge Lab status probe. HMAC credentials are read and used only inside Janus.
+     * 1=authenticated, 2=missing local key, 3=key rejected, 4=not paired on PC,
+     * 0=unreachable, -1=no enabled pairing.
+     */
+    public static int probePairedDevice(Context context, String deviceId) {
+        if (deviceId == null || deviceId.trim().isEmpty()) return -1;
+        try {
+            com.ymid.wakeonlan.persistence.WindowsAgentDeviceRegistry registry =
+                    new com.ymid.wakeonlan.persistence.WindowsAgentDeviceRegistry(context);
+            com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity paired =
+                    registry.get(deviceId.trim());
+            if (paired == null || !paired.enabled) return -1;
+            if (Strings.isNullOrEmpty(paired.clientSecret)) return 2;
+            java.util.LinkedHashSet<String> routes = new java.util.LinkedHashSet<>();
+            addAgentBase(routes, paired.baseUrl);
+            try {
+                org.json.JSONArray endpoints = new org.json.JSONArray(
+                        paired.endpointUrlsJson == null ? "[]" : paired.endpointUrlsJson);
+                for (int i = 0; i < endpoints.length(); i++)
+                    addAgentBase(routes, endpoints.optString(i, ""));
+            } catch (Exception ignored) { }
+            boolean statusResponded = false, pairedOnPc = false, rejectedKey = false;
+            for (String route : routes) {
+                try {
+                    JSONObject identity = request(route, "GET", "/v1/discovery", "", null, 900);
+                    if (!"revision-discovery-v1".equals(identity.optString("protocol"))) continue;
+                    if (!deviceId.trim().equals(identity.optString("deviceId", ""))) continue;
+                    JSONObject status = request(route, "GET", "/v1/status", "", null, 900);
+                    if (!deviceId.trim().equals(status.optString("deviceId", ""))) continue;
+                    statusResponded = true;
+                    if (!status.optBoolean("paired", false)) continue;
+                    pairedOnPc = true;
+                    try {
+                        JSONObject verified = authenticatedRequest(route, paired.clientSecret,
+                                "/v1/pairing/verify", "", 900);
+                        if (verified.optBoolean("authenticated", false)
+                                && deviceId.trim().equals(verified.optString("deviceId", ""))) {
+                            saveVerifiedRoute(context, identity, route, paired.clientSecret);
+                            return 1;
+                        }
+                        rejectedKey = true;
+                    } catch (Exception error) {
+                        if (isUnauthorized(error)) rejectedKey = true;
+                    }
+                } catch (Exception ignored) { }
+            }
+            if (rejectedKey) return 3;
+            if (statusResponded && !pairedOnPc) return 4;
+            if (pairedOnPc) return 2;
+            return 0;
+        } catch (Exception error) { return 0; }
+    }
+
     private static void addAgentBase(java.util.Set<String> bases, String endpoint) {
         if (endpoint == null || endpoint.trim().isEmpty()) return;
         try {
