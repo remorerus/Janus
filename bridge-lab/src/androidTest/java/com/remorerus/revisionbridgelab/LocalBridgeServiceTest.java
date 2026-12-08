@@ -8,6 +8,8 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import org.java_websocket.client.WebSocketClient;
 import org.java_websocket.handshake.ServerHandshake;
 import org.junit.Test;
+import org.junit.FixMethodOrder;
+import org.junit.runners.MethodSorters;
 import org.junit.runner.RunWith;
 import java.net.URI;
 import java.net.InetAddress;
@@ -27,8 +29,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
 public final class LocalBridgeServiceTest {
-    @Test public void websocketRejectsCommandMessagesAndAcceptsOnlyWidgetProtocol() throws Exception {
+    @Test public void test03WebsocketRejectsCommandMessagesAndAcceptsOnlyWidgetProtocol() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         Intent launch = new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         Activity activity = InstrumentationRegistry.getInstrumentation().startActivitySync(launch);
@@ -61,11 +64,11 @@ public final class LocalBridgeServiceTest {
             assertNull("server must not answer command messages", error.get());
         } finally {
             client.close();
-            context.stopService(service);
+            stopBridgeServiceAndWait(context, service);
             InstrumentationRegistry.getInstrumentation().runOnMainSync(activity::finish);
         }
     }
-    @Test public void serviceRestartsWebSocketAfterPortConflictIsReleased() throws Exception {
+    @Test public void test01ServiceRestartsWebSocketAfterPortConflictIsReleased() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         Intent service = new Intent(context, LocalBridgeService.class)
                 .setAction(LocalBridgeService.ACTION_START);
@@ -99,10 +102,16 @@ public final class LocalBridgeServiceTest {
             if (!recovered) Thread.sleep(300L);
         }
 
-        context.stopService(service);
+        stopBridgeServiceAndWait(context, service);
         InstrumentationRegistry.getInstrumentation().runOnMainSync(activity::finish);
         assertTrue("Bridge Lab did not recover its WebSocket listener after the port became free",
                 recovered);
+    }
+
+    private static void stopBridgeServiceAndWait(Context context, Intent service) throws Exception {
+        context.stopService(service);
+        assertTrue("Bridge Lab WebSocket port remained bound after service stop",
+                waitForPortBindable(10000L));
     }
 
     private static boolean waitForPortBindable(long timeoutMs) throws Exception {
@@ -119,7 +128,7 @@ public final class LocalBridgeServiceTest {
         return false;
     }
 
-    @Test public void widgetHttpGatewayServesLocalHealthAndWifiSnapshot() throws Exception {
+    @Test public void test04WidgetHttpGatewayServesLocalHealthAndWifiSnapshot() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         Intent launch = new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         Activity activity = InstrumentationRegistry.getInstrumentation().startActivitySync(launch);
@@ -143,7 +152,7 @@ public final class LocalBridgeServiceTest {
         }
     }
 
-    @Test public void dashboardAndPingEndpointsNeverProxyToExternalServices() throws Exception {
+    @Test public void test02DashboardAndPingEndpointsNeverProxyToExternalServices() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         Activity activity = launchForegroundHost(context);
         Intent service = new Intent(context, LocalBridgeService.class)
