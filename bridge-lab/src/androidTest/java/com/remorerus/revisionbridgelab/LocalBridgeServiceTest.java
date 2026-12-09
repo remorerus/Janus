@@ -110,22 +110,31 @@ public final class LocalBridgeServiceTest {
 
     private static void stopBridgeServiceAndWait(Context context, Intent service) throws Exception {
         context.stopService(service);
-        assertTrue("Bridge Lab WebSocket port remained bound after service stop",
-                waitForPortBindable(10000L));
+        assertTrue("Bridge Lab listeners still accepted connections after service stop",
+                waitForListenersStopped(10000L));
     }
 
-    private static boolean waitForPortBindable(long timeoutMs) throws Exception {
+    /**
+     * Verify that the service no longer accepts connections. Do not assert that
+     * the TCP port can immediately be rebound: a recently closed WebSocket may
+     * leave the local endpoint in TIME_WAIT even though no listener is running.
+     */
+    private static boolean waitForListenersStopped(long timeoutMs) throws Exception {
         long deadline = System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < deadline) {
-            try (ServerSocket probe = new ServerSocket()) {
-                probe.setReuseAddress(false);
-                probe.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 38765));
-                return true;
-            } catch (IOException occupied) {
-                Thread.sleep(200L);
-            }
+            if (!isAcceptingConnections(38765) && !isAcceptingConnections(38764)) return true;
+            Thread.sleep(200L);
         }
         return false;
+    }
+
+    private static boolean isAcceptingConnections(int port) {
+        try (Socket probe = new Socket()) {
+            probe.connect(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 250);
+            return true;
+        } catch (IOException notListening) {
+            return false;
+        }
     }
 
     @Test public void test04WidgetHttpGatewayServesLocalHealthAndWifiSnapshot() throws Exception {
