@@ -253,11 +253,11 @@ export default {
   font-weight: 700;
 }
 .device-state {
-  font-size: 18px;
+  font-size: 17px;
   opacity: 0.8;
 }
 .device-details, .empty, .more {
-  font-size: 18px;
+  font-size: 17px;
   line-height: 0.9;
 }
 .more, .empty {
