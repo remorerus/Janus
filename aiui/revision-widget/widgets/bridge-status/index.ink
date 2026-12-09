@@ -256,7 +256,11 @@ export default {
   font-size: 15px;
   opacity: 0.8;
 }
-.device-details, .empty, .more {
+.device-details {
+  font-size: 16px;
+  line-height: 0.9;
+}
+.empty, .more {
   font-size: 17px;
   line-height: 0.9;
 }
