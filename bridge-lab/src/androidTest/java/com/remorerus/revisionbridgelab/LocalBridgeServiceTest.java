@@ -84,7 +84,9 @@ public final class LocalBridgeServiceTest {
         boolean recovered = false;
         try {
             blocker = new ServerSocket();
-            blocker.setReuseAddress(false);
+            // Permit rebinding over a recently closed loopback connection in
+            // TIME_WAIT; an active listener still prevents this bind.
+            blocker.setReuseAddress(true);
             blocker.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 38765));
 
             context.startForegroundService(service);
