@@ -43,9 +43,11 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.List;
-import java.util.LinkedHashSet;
-import com.ymid.wakeonlan.ui.list.status.DeviceStatusBoard;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 /** Loopback-only bridge used by the Rokid AIUI voice agent. */
@@ -58,6 +60,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     private static final long AUTH_LOCKOUT_MS = 30_000L;
     private int authFailureCount;
     private long authBlockedUntilMs;
+    // One state-changing operation at a time; read-only health/status requests remain concurrent.
+    private final Semaphore commandExecutionGate = new Semaphore(1, true);
 
     /** Android-controlled Accessibility state; this app never enables it silently. */
     public static boolean isAccessibilityEnabled(Context context) {
@@ -485,6 +489,15 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
      * bounded backoff instead of leaving a dead serverThread behind until Android reconnects us.
      */
     private void serve() {
+        ThreadPoolExecutor requestWorkers = new ThreadPoolExecutor(
+                4, 4, 30L, TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(16),
+                runnable -> {
+                    Thread thread = new Thread(runnable, "revision-voice-http-request");
+                    thread.setDaemon(true);
+                    return thread;
+                },
+                new ThreadPoolExecutor.AbortPolicy());
         long retryDelayMs = 1_000L;
         while (running) {
             try (ServerSocket listener = new ServerSocket()) {
@@ -495,14 +508,35 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 Log.i(TAG, "Voice bridge listening on 127.0.0.1:" + PORT);
 
                 while (running) {
-                    try (Socket client = listener.accept()) {
-                        client.setSoTimeout(10_000);
-                        handle(client);
+                    Socket accepted = null;
+                    try {
+                        accepted = listener.accept();
+                        accepted.setSoTimeout(10_000);
+                        final Socket client = accepted;
+                        requestWorkers.execute(() -> {
+                            try (Socket requestSocket = client) {
+                                handle(requestSocket);
+                            } catch (Exception e) {
+                                if (running) Log.w(TAG, "Voice bridge request failed", e);
+                            }
+                        });
+                    } catch (RejectedExecutionException e) {
+                        if (accepted != null) {
+                            try (Socket rejected = accepted) {
+                                JsonObject response = error("server_busy");
+                                response.addProperty("detail", "Voice Bridge request capacity is temporarily full.");
+                                writeResponse(rejected.getOutputStream(), 503, response);
+                            } catch (Exception writeError) {
+                                if (running) Log.w(TAG, "Could not return busy response", writeError);
+                            }
+                        }
                     } catch (java.net.SocketException e) {
+                        if (accepted != null) try { accepted.close(); } catch (Exception ignored) { }
                         if (running) Log.w(TAG, "Voice bridge listener interrupted; will retry", e);
                         break;
                     } catch (Exception e) {
-                        if (running) Log.w(TAG, "Voice bridge request failed", e);
+                        if (accepted != null) try { accepted.close(); } catch (Exception ignored) { }
+                        if (running) Log.w(TAG, "Voice bridge accept failed", e);
                     }
                 }
             } catch (Exception e) {
@@ -522,6 +556,13 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             }
         }
 
+        requestWorkers.shutdown();
+        try {
+            if (!requestWorkers.awaitTermination(2, TimeUnit.SECONDS)) requestWorkers.shutdownNow();
+        } catch (InterruptedException e) {
+            requestWorkers.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
         synchronized (this) {
             if (serverThread == Thread.currentThread()) serverThread = null;
         }
@@ -593,7 +634,6 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 ("GET".equals(method) && ("/devices".equals(path) || "/status".equals(path) || "/commands/registry".equals(path))) ||
                 ("PUT".equals(method) && "/commands/registry".equals(path)) ||
                 ("POST".equals(method) && ("/command".equals(path) || "/wifi".equals(path) || "/wifi/toggle".equals(path))) ||
-                ("GET".equals(method) && "/dashboard/status".equals(path)) ||
                 ("GET".equals(method) && ("/wifi/status".equals(path) || "/wifi/networks".equals(path) || "/wifi/trusted".equals(path) || "/wifi/command-names".equals(path) || "/windows/status".equals(path))) ||
                 ("PUT".equals(method) && "/wifi/command-names".equals(path)) ||
                 ("POST".equals(method) && ("/app/open".equals(path) || "/wifi".equals(path) || "/wifi/connect".equals(path) || "/wifi/toggle".equals(path))) ||
@@ -603,6 +643,14 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             writeResponse(socket.getOutputStream(), 401, error("unauthorized"));
             return;
         }
+        boolean serializedOperation = "POST".equals(method) || "PUT".equals(method);
+        if (serializedOperation && !commandExecutionGate.tryAcquire()) {
+            JsonObject response = error("command_in_progress");
+            response.addProperty("detail", "Another state-changing command is still running.");
+            writeResponse(socket.getOutputStream(), 409, response);
+            return;
+        }
+        try {
         if ("GET".equals(method) && "/health".equals(path)) {
             JsonObject response = new JsonObject();
             response.addProperty("ok", true);
@@ -622,8 +670,6 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             writeResponse(socket.getOutputStream(), 200, readCommandRegistry());
         } else if ("PUT".equals(method) && "/commands/registry".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, writeCommandRegistry(new String(body, StandardCharsets.UTF_8)));
-        } else if ("GET".equals(method) && "/dashboard/status".equals(path)) {
-            writeResponse(socket.getOutputStream(), 200, dashboardStatus());
         } else if ("GET".equals(method) && "/devices".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, listDevices());
         } else if ("GET".equals(method) && "/status".equals(path)) {
@@ -716,6 +762,9 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         } else {
             writeResponse(socket.getOutputStream(), 404, error("not_found"));
         }
+        } finally {
+            if (serializedOperation) commandExecutionGate.release();
+        }
     }
 
     private JsonObject executeWinSshAgentPhrase(String deviceName, String phrase) throws Exception {
@@ -760,93 +809,6 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
      * It reuses current device-card probe results when fresh and runs the same
      * key-authentication checks when the full RE:Vision app is not open.
      */
-    private JsonObject dashboardStatus() {
-        JsonObject response = new JsonObject();
-        response.addProperty("ok", true);
-        response.add("wifi", wifiStatus());
-        response.addProperty("checkedAt", System.currentTimeMillis());
-        JsonArray rows = new JsonArray();
-        DeviceStatusBoard board = DeviceStatusBoard.getInstance();
-
-        for (Device device : DeviceRepository.getInstance(this).getAll()) {
-            JsonObject row = new JsonObject();
-            row.addProperty("id", device.id);
-            row.addProperty("name", device.name == null ? "" : device.name);
-
-            String boardAddress = board.getLastActiveAddress(device.id);
-            int sshState = board.getSshStatus(device.id);
-            int agentState = board.getAgentStatus(device.id);
-            long measuredAt = board.getServiceMeasuredAt(device.id);
-            // Reuse card results only while they are genuinely recent. A home widget
-            // must continue refreshing after the full Android app has been closed.
-            boolean cacheFresh = measuredAt > 0L
-                    && System.currentTimeMillis() - measuredAt < 6_000L;
-            String verifiedAgentAddress = "";
-
-            if (!cacheFresh) {
-                JsonObject liveAgent = JsonParser.parseString(
-                        WindowsAgentClient.liveStatusForDevice(this, device).toString()).getAsJsonObject();
-                agentState = liveAgent.has("status") ? liveAgent.get("status").getAsInt() : 0;
-                verifiedAgentAddress = liveAgent.has("address")
-                        ? liveAgent.get("address").getAsString().trim() : "";
-                String sshProbeAddress = !verifiedAgentAddress.isEmpty()
-                        ? verifiedAgentAddress : boardAddress;
-                sshState = DeviceConnectionStatusProbe.probeSsh(this, device, sshProbeAddress);
-                board.recordConnectionServices(device.id, sshState, agentState);
-            } else if (agentState == 1) {
-                // The card's recent HMAC check has already authenticated the saved route.
-                // Read its current registered endpoint only when we have that verified state.
-                verifiedAgentAddress = WindowsAgentClient.currentAddressForDevice(this, device);
-            }
-
-            List<String> configuredAddresses =
-                    com.ymid.wakeonlan.network.DeviceNetworkProfiles.statusAddresses(device);
-            String chosenIp = "";
-            boolean ipCurrent = false;
-
-            // A Windows Agent IP is marked current only after the stored pairing
-            // secret has successfully authenticated that exact discovered Agent.
-            if (agentState == 1 && verifiedAgentAddress != null
-                    && !verifiedAgentAddress.isEmpty()) {
-                chosenIp = verifiedAgentAddress;
-                ipCurrent = true;
-            } else {
-                LinkedHashSet<String> candidates = new LinkedHashSet<>();
-                if (boardAddress != null && !boardAddress.trim().isEmpty())
-                    candidates.add(boardAddress.trim());
-                candidates.addAll(configuredAddresses);
-                if (device.sshAddress != null && !device.sshAddress.trim().isEmpty())
-                    candidates.add(device.sshAddress.trim());
-
-                int attempted = 0;
-                for (String candidate : candidates) {
-                    if (candidate == null || candidate.trim().isEmpty() || attempted++ >= 2) continue;
-                    if (HostReachability.INSTANCE.isReachable(candidate.trim())) {
-                        chosenIp = candidate.trim();
-                        ipCurrent = true;
-                        break;
-                    }
-                }
-            }
-
-            if (chosenIp.isEmpty()) {
-                if (boardAddress != null && !boardAddress.trim().isEmpty()) chosenIp = boardAddress.trim();
-                else if (!configuredAddresses.isEmpty()) chosenIp = configuredAddresses.get(0);
-                else if (device.sshAddress != null) chosenIp = device.sshAddress.trim();
-            }
-
-            boolean reachable = ipCurrent || sshState == 1 || sshState == 2
-                    || agentState == 1 || agentState == 2 || agentState == 3;
-            row.addProperty("online", reachable);
-            row.addProperty("ip", chosenIp);
-            row.addProperty("ipCurrent", ipCurrent);
-            row.addProperty("ssh", sshState);
-            row.addProperty("agent", agentState);
-            rows.add(row);
-        }
-        response.add("devices", rows);
-        return response;
-    }
 
     private JsonObject listDevices() {
         JsonObject response = new JsonObject();
@@ -1147,7 +1109,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 {"wifi", "Настройки Wi-Fi"}, {"wifi_connect", "Подключение к Wi-Fi"},
                 {"wifi_status", "Статус Wi-Fi"}, {"wifi_list", "Список сетей Wi-Fi"},
                 {"wifi_names", "Имена команд Wi-Fi"}, {"bridge_settings", "Настройки Voice Bridge"},
-                {"show_widget", "Виджет состояния"}, {"windows_status", "Статус Windows Agent"},
+                {"windows_status", "Статус Windows Agent"},
                 {"windows_lock", "Блокировка Windows"}, {"windows_launch", "Команда Windows Agent"},
                 {"windows_ssh_launch", "Команда Windows по SSH"}, {"windows_shutdown", "Старое выключение Windows"},
                 {"windows_restart", "Перезагрузка Windows"}, {"windows_cancel_shutdown", "Отмена выключения Windows"},
@@ -1186,7 +1148,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             case "list": case "status": case "wake": case "shutdown":
             case "wifi_enable": case "wifi_disable": case "wifi_toggle":
             case "wifi": case "wifi_connect": case "wifi_status": case "wifi_list":
-            case "wifi_names": case "bridge_settings": case "show_widget":
+            case "wifi_names": case "bridge_settings":
             case "windows_status": case "windows_lock": case "windows_launch":
             case "windows_ssh_launch": case "windows_shutdown": case "windows_restart":
             case "windows_cancel_shutdown": case "open_app":
@@ -1889,7 +1851,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
         String reason = status == 200 ? "OK" : status == 401 ? "Unauthorized" :
                 status == 403 ? "Forbidden" : status == 404 ? "Not Found" :
-                status == 413 ? "Payload Too Large" : "Bad Request";
+                status == 409 ? "Conflict" : status == 413 ? "Payload Too Large" :
+                status == 503 ? "Service Unavailable" : "Bad Request";
         String headers = "HTTP/1.1 " + status + " " + reason + "\r\n" +
                 "Content-Type: application/json; charset=utf-8\r\n" +
                 "Content-Length: " + bytes.length + "\r\n" +
