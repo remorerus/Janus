@@ -182,6 +182,7 @@ export default {
       <text class="title">{{title}}</text>
       <view class="indicator {{state}}"></view>
     </view>
+    <text class="wifi-line">{{wifi}}</text>
     <view class="devices">
       <view class="device-row" ink:for="{{devices}}" ink:key="id">
         <view class="device-heading">
@@ -193,6 +194,7 @@ export default {
       <text class="empty" ink:if="{{emptyText}}">{{emptyText}}</text>
       <text class="more" ink:if="{{moreText}}">{{moreText}}</text>
     </view>
+    <text class="updated">{{updated}}</text>
   </view>
 </widget>
 
@@ -270,6 +272,6 @@ export default {
 .updated {
   font-size: 18px;
   opacity: 0.65;
-  margin-top: 2px;
+  margin-top: 0;
 }
 </style>
