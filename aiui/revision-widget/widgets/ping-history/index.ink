@@ -205,6 +205,6 @@ export default {
   opacity: 0.7;
 }
 .updated {
-  margin-top: 2px;
+  margin-top: 0;
 }
 </style>
