@@ -258,7 +258,7 @@ export default {
 }
 .device-details, .empty, .more {
   font-size: 18px;
-  line-height: 1.0;
+  line-height: 0.8;
 }
 .more, .empty {
   opacity: 0.75;
