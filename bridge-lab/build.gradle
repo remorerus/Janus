@@ -10,8 +10,8 @@ android {
         // Keep the proven legacy Android Wi-Fi compatibility mode.
         // Android 10+ permits WifiManager.setWifiEnabled() for legacy apps targeting <= 28.
         targetSdk 28
-        versionCode 4
-        versionName '0.7-widget-hud'
+        versionCode 6
+        versionName '0.9-dynamic-network-mirror'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 
@@ -30,6 +30,15 @@ android {
             signingConfig signingConfigs.release
             minifyEnabled false
             shrinkResources false
+        }
+        diagnostic {
+            initWith release
+            versionNameSuffix '-diagnostic'
+            debuggable true
+            minifyEnabled false
+            shrinkResources false
+            signingConfig signingConfigs.release
+            matchingFallbacks = ['release']
         }
     }
     // Sideloaded Rokid component: preserve targetSdk 28 for the proven Wi-Fi API path.

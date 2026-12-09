@@ -49,3 +49,6 @@
 }
 -keep,allowobfuscation,allowshrinking class com.google.gson.reflect.TypeToken
 -keep,allowobfuscation,allowshrinking class * extends com.google.gson.reflect.TypeToken
+
+# Signature-protected SQLCipher device mirror provider, exposed through the manifest.
+-keep class com.ymid.wakeonlan.DeviceMirrorProvider { *; }
