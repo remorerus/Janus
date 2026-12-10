@@ -132,8 +132,8 @@ app.MapPut("/v1/ssh-manager/commands", async (HttpContext context) =>
             item.Shell ?? "powershell", item.Command ?? "", (item.DeviceName ?? "").Trim()));
     }
 
-    SshCommandCatalog.Save(sshCommandsPath, normalized);
-    return Results.Json(new { saved = true, count = normalized.Count });
+    var backupCreated = SshCommandCatalog.Save(sshCommandsPath, normalized);
+    return Results.Json(new { saved = true, count = normalized.Count, backupCreated });
 });
 
 app.MapPost("/v1/ssh-manager/execute", async (HttpContext context) =>
@@ -1652,7 +1652,7 @@ function addCommand(){
  const kind=el('kind').value, action=el('windowAction').value;
  const target=kind==='hotkey'?el('hotkeyCombo').value.trim():(kind==='window'&&['next','previous'].includes(action)?'*':(kind==='media'?'':el('target').value.trim()));
  const aliases=el('aliases').value.split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean);
- const c={name:el('name').value.trim(),phrase:el('phrase').value.trim(),deviceName:el('commandDevice').value.trim(),aliases,kind,target,arguments:kind==='media'?el('mediaAction').value:(kind==='window'?action:(kind==='hotkey'?'':el('args').value.trim()))};
+ const c={id:editingIndex>=0?commands[editingIndex].id:crypto.randomUUID().replaceAll('-',''),name:el('name').value.trim(),phrase:el('phrase').value.trim(),deviceName:el('commandDevice').value.trim(),aliases,kind,target,arguments:kind==='media'?el('mediaAction').value:(kind==='window'?action:(kind==='hotkey'?'':el('args').value.trim()))};
  if(aliases.length>12){msg('Можно добавить не более 12 вариантов распознавания.');return}
  if(!c.name||!c.phrase||(!c.target&&kind!=='window'&&kind!=='media')){msg('Заполни название, голосовую фразу и параметры команды.');return}
  if(kind==='window'&&!['next','previous'].includes(action)&&!c.target){msg('Укажи имя процесса или часть заголовка окна.');return}
@@ -1818,7 +1818,7 @@ sealed class SshCommandCatalog
         }
     }
 
-    public static void Save(string path, List<SshCommandEntry> commands)
+    public static bool Save(string path, List<SshCommandEntry> commands)
     {
         var directory = Path.GetDirectoryName(path);
         if (string.IsNullOrWhiteSpace(directory))
@@ -1832,6 +1832,8 @@ sealed class SshCommandCatalog
             "-" + Guid.NewGuid().ToString("N")[..8];
         var json = JsonSerializer.Serialize(commands, new JsonSerializerOptions { WriteIndented = true });
         var bytes = new UTF8Encoding(false).GetBytes(json);
+        var hadOriginal = File.Exists(path);
+        var backupCreated = false;
         try
         {
             using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write,
@@ -1843,14 +1845,15 @@ sealed class SshCommandCatalog
 
             var verified = ReadValid(temporaryPath);
             if (verified.Count != commands.Count ||
-                verified.Where((item, index) => item.Id != commands[index].Id ||
+                verified.Where((item, index) => item.Id != commands[index].Id || item.Name != commands[index].Name ||
                     item.Phrase != commands[index].Phrase || item.Kind != commands[index].Kind ||
                     item.Target != commands[index].Target || item.Arguments != commands[index].Arguments ||
-                    item.Command != commands[index].Command || item.DeviceName != commands[index].DeviceName).Any())
+                    item.Command != commands[index].Command || item.DeviceName != commands[index].DeviceName ||
+                    item.Shell != commands[index].Shell ||
+                    !(item.Aliases ?? new List<string>()).SequenceEqual(commands[index].Aliases ?? new List<string>())).Any())
                 throw new IOException("Контрольное чтение временного SSH-каталога не совпало с исходным списком.");
 
-            var hadOriginal = File.Exists(path);
-            if (hadOriginal) File.Replace(temporaryPath, path, backupPath);
+            if (hadOriginal) { File.Replace(temporaryPath, path, backupPath); backupCreated = true; }
             else File.Move(temporaryPath, path);
 
             try
@@ -1870,6 +1873,7 @@ sealed class SshCommandCatalog
                 if (hadOriginal && File.Exists(backupPath)) File.Copy(backupPath, path, true);
                 throw;
             }
+            return backupCreated;
         }
         finally
         {
@@ -1892,19 +1896,34 @@ sealed record AgentCommand(string Id, string Name, string Phrase, string Kind, s
 
 sealed class CommandCatalog
 {
+    private static List<AgentCommand> ReadValid(string path)
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        if (document.RootElement.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException("Корень каталога Windows Agent должен быть JSON-массивом команд.");
+        return JsonSerializer.Deserialize<List<AgentCommand>>(document.RootElement.GetRawText(),
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+            ?? throw new InvalidDataException("Каталог Windows Agent содержит пустое значение вместо массива команд.");
+    }
+
     public static List<AgentCommand> Load(string path)
     {
         if (!File.Exists(path)) return new List<AgentCommand>();
-        try
+        try { return ReadValid(path); }
+        catch (Exception original)
         {
-            return JsonSerializer.Deserialize<List<AgentCommand>>(File.ReadAllText(path))
-                ?? throw new InvalidDataException("Каталог Windows Agent содержит пустое значение вместо массива команд.");
-        }
-        catch (Exception ex)
-        {
+            var directory = Path.GetDirectoryName(path);
+            if (!string.IsNullOrWhiteSpace(directory) && Directory.Exists(directory))
+            {
+                foreach (var backup in Directory.GetFiles(directory, Path.GetFileName(path) + ".backup-*")
+                    .OrderByDescending(File.GetLastWriteTimeUtc))
+                {
+                    try { return ReadValid(backup); } catch { }
+                }
+            }
             throw new InvalidDataException(
-                "Не удалось прочитать commands.json. Файл оставлен без изменений; проверь его резервную копию.",
-                ex);
+                "Не удалось прочитать commands.json. Исходный файл оставлен без изменений; корректная резервная копия не найдена.",
+                original);
         }
     }
 
@@ -1916,10 +1935,11 @@ sealed class CommandCatalog
         Directory.CreateDirectory(directory);
 
         var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        string? backupPath = null;
+        var hadOriginal = File.Exists(path);
+        var backupCreated = false;
         var json = JsonSerializer.Serialize(commands, new JsonSerializerOptions { WriteIndented = true });
         var bytes = new UTF8Encoding(false).GetBytes(json);
-        var backupCreated = false;
-
         try
         {
             using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write,
@@ -1929,20 +1949,17 @@ sealed class CommandCatalog
                 stream.Flush(true);
             }
 
-            if (File.Exists(path))
+            if (hadOriginal)
             {
-                var backupPath = path + ".backup-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff") +
+                backupPath = path + ".backup-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff") +
                     "-" + Guid.NewGuid().ToString("N")[..8];
                 File.Replace(temporaryPath, path, backupPath);
                 backupCreated = true;
             }
-            else
-            {
-                File.Move(temporaryPath, path);
-            }
+            else File.Move(temporaryPath, path);
 
-            var persisted = JsonSerializer.Deserialize<List<AgentCommand>>(File.ReadAllText(path));
-            if (persisted is null || persisted.Count != commands.Count ||
+            var persisted = ReadValid(path);
+            if (persisted.Count != commands.Count ||
                 persisted.Where((item, index) => item.Id != commands[index].Id || item.Name != commands[index].Name ||
                     item.Phrase != commands[index].Phrase || item.Kind != commands[index].Kind ||
                     item.Target != commands[index].Target || item.Arguments != commands[index].Arguments ||
@@ -1950,6 +1967,12 @@ sealed class CommandCatalog
                     !(item.Aliases ?? new List<string>()).SequenceEqual(commands[index].Aliases ?? new List<string>())).Any())
                 throw new IOException("Контрольное чтение commands.json не подтвердило все поля сохранённого списка.");
             return backupCreated;
+        }
+        catch
+        {
+            if (hadOriginal && backupPath != null && File.Exists(backupPath))
+                File.Copy(backupPath, path, true);
+            throw;
         }
         finally
         {
