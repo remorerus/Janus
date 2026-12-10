@@ -1459,8 +1459,8 @@ function editCommand(id){const c=commands.find(x=>x.id===id);if(!c)return;editin
 function removeCommand(id){commands=commands.filter(x=>x.id!==id);if(editingId===id)clearEditor();render();msg('Команда удалена из редактора. Нажми «Сохранить каталог».')}
 function render(){const root=el('commands');root.replaceChildren();if(!commands.length){root.textContent='Пока команд нет. Добавь первую слева.';return}
  commands.forEach(c=>{const d=document.createElement('div');d.className='item';const info=document.createElement('div');const b=document.createElement('b');b.textContent=c.name;const s=document.createElement('small');s.textContent=c.phrase+(c.aliases?.length?' · '+c.aliases.join(', '):'')+' · '+c.kind+' · '+c.target;info.append(b,s);const actions=document.createElement('div');actions.className='actions';const edit=document.createElement('button');edit.className='secondary';edit.textContent='Изменить';edit.onclick=()=>editCommand(c.id);const del=document.createElement('button');del.className='danger';del.textContent='Удалить';del.onclick=()=>removeCommand(c.id);actions.append(edit,del);d.append(info,actions);root.append(d)})}
-async function loadCommands(){try{const r=await fetch('/v1/ssh-manager/commands',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);commands=(await r.json()).map(x=>({...x,kind:x.kind||'script',target:x.target||'',arguments:x.arguments||'',aliases:x.aliases||[],shell:x.shell||'powershell',command:x.command||''}));render();msg('Каталог загружен: '+commands.length)}catch(e){msg('Не удалось загрузить SSH-каталог: '+e.message)}}
-async function saveAll(){try{const r=await fetch('/v1/ssh-manager/commands',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({commands})});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка сохранения');msg('Сохранено. Команд: '+d.count)}catch(e){msg(e.message)}}
+async function loadCommands(showMessage=true){try{const r=await fetch('/v1/ssh-manager/commands',{cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.detail||d.error||'HTTP '+r.status);if(!Array.isArray(d))throw Error('Сервер вернул каталог неверного формата.');commands=d.map(x=>({...x,kind:x.kind||'script',target:x.target||'',arguments:x.arguments||'',aliases:x.aliases||[],shell:x.shell||'powershell',command:x.command||''}));render();if(showMessage)msg('Каталог загружен: '+commands.length);return true}catch(e){msg('Не удалось загрузить SSH-каталог: '+e.message);return false}}
+async function saveAll(){try{const r=await fetch('/v1/ssh-manager/commands',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({commands})});const d=await r.json();if(!r.ok)throw Error(d.detail||d.error||'Ошибка сохранения');if(!await loadCommands(false))throw Error('Запись отправлена, но контрольное чтение каталога не удалось. Проверь сообщение выше.');msg('Сохранено и проверено повторным чтением. Команд: '+commands.length)}catch(e){msg(e.message)}}
 async function loadIdentity(){try{const r=await fetch('/v1/manager/identity',{cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);el('deviceId').value=d.deviceId;el('deviceName').value=d.name;el('identityStatus').textContent='Имя и постоянный ID загружены.'}catch(e){el('identityStatus').textContent='Ошибка: '+e.message}}
 async function saveIdentity(){try{const r=await fetch('/v1/manager/identity',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:el('deviceName').value.trim()})});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);el('deviceId').value=d.deviceId;el('identityStatus').textContent='Отображаемое имя сохранено: '+d.name}catch(e){el('identityStatus').textContent='Ошибка: '+e.message}}
 async function refreshDeviceState(){await loadIdentity();await loadPairing()}
@@ -1702,18 +1702,67 @@ sealed record SshCommandEntry(string Id, string Name, string Phrase, string Kind
 
 sealed class SshCommandCatalog
 {
+    private static readonly JsonSerializerOptions CatalogOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        WriteIndented = true
+    };
+
     public static List<SshCommandEntry> Load(string path)
     {
         if (!File.Exists(path)) return new();
-        try { return JsonSerializer.Deserialize<List<SshCommandEntry>>(File.ReadAllText(path)) ?? new(); }
-        catch { return new(); }
+        try
+        {
+            var json = File.ReadAllText(path);
+            var commands = JsonSerializer.Deserialize<List<SshCommandEntry>>(json, CatalogOptions);
+            if (commands is null)
+                throw new InvalidDataException("SSH-каталог содержит null вместо массива команд.");
+            return commands;
+        }
+        catch (Exception ex)
+        {
+            // Не превращаем ошибку чтения в пустой список: это маскирует проблему
+            // и создаёт впечатление, что сохранённые команды исчезли.
+            throw new InvalidDataException(
+                "Не удалось прочитать SSH-каталог. Исходный файл не изменён: " + ex.Message, ex);
+        }
     }
+
     public static void Save(string path, List<SshCommandEntry> commands)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temp = path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(commands, new JsonSerializerOptions { WriteIndented = true }));
-        File.Move(temp, path, true);
+        var backup = path + ".backup-" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff");
+        var expected = JsonSerializer.Serialize(commands, CatalogOptions);
+        var hadOriginal = File.Exists(path);
+
+        try
+        {
+            File.WriteAllText(temp, expected, new UTF8Encoding(false));
+
+            // Проверяем временный файл до замены действующего каталога.
+            var staged = JsonSerializer.Deserialize<List<SshCommandEntry>>(File.ReadAllText(temp), CatalogOptions);
+            if (staged is null || JsonSerializer.Serialize(staged, CatalogOptions) != expected)
+                throw new InvalidDataException("Контрольное чтение временного SSH-каталога не совпало с записью.");
+
+            if (hadOriginal) File.Copy(path, backup, false);
+            File.Move(temp, path, true);
+
+            // Обязательное чтение уже конечного файла после атомарной замены.
+            var saved = Load(path);
+            if (JsonSerializer.Serialize(saved, CatalogOptions) != expected)
+                throw new InvalidDataException("Контрольное чтение сохранённого SSH-каталога не совпало с отправленными командами.");
+        }
+        catch
+        {
+            if (hadOriginal && File.Exists(backup))
+                File.Copy(backup, path, true);
+            throw;
+        }
+        finally
+        {
+            if (File.Exists(temp)) File.Delete(temp);
+        }
     }
 }
 
