@@ -129,7 +129,7 @@ app.MapPut("/v1/ssh-manager/commands", async (HttpContext context) =>
             return Results.BadRequest(new { error = "Укажи имя процесса или часть заголовка окна." });
 
         normalized.Add(new SshCommandEntry(id, name, phrase, kind, target, arguments, aliases,
-            item.Shell ?? "powershell", item.Command ?? ""));
+            item.Shell ?? "powershell", item.Command ?? "", (item.DeviceName ?? "").Trim()));
     }
 
     SshCommandCatalog.Save(sshCommandsPath, normalized);
@@ -260,7 +260,7 @@ app.MapPut("/v1/manager/commands", async (HttpContext context) =>
             var normalizedPhrase = NormalizeVoicePhrase(spokenPhrase);
             if (normalizedPhrase.Length > 0) registeredVoicePhrases.Add(normalizedPhrase);
         }
-        normalized.Add(new AgentCommand(id, name, phrase, kind, target, arguments, aliases));
+        normalized.Add(new AgentCommand(id, name, phrase, kind, target, arguments, aliases, (item.DeviceName ?? "").Trim()));
     }
 
     var backupCreated = CommandCatalog.Save(commandsPath, normalized);
@@ -1431,6 +1431,7 @@ button{border:0;border-radius:8px;padding:10px 14px;background:#2563eb;color:whi
 <section class="panel"><h2 id="formTitle">Добавить команду в каталог</h2>
 <label>Название команды</label><input id="name" maxlength="80" placeholder="Например, Запуск AIMP">
 <label>Голосовая фраза</label><input id="phrase" maxlength="160" placeholder="Воспроизведи AIMP">
+<label>Устройство (отдельно от голосовой фразы)</label><input id="commandDevice" maxlength="64" placeholder="Например, Студия локал — можно оставить пустым для выбора по произнесённому имени">
 <label>Варианты распознавания через запятую</label><input id="aliases" maxlength="2000" placeholder="Включи AIMP, Запусти плеер">
 <label>Тип действия</label><select id="kind" onchange="updateFields()">
 <option value="app">Запустить приложение (.exe)</option><option value="close">Закрыть приложение (.exe)</option><option value="restart">Перезапустить приложение (.exe)</option><option value="bat">Запустить BAT-файл</option><option value="media">Управление мультимедиа</option><option value="hotkey">Горячие клавиши</option><option value="window">Управление окнами и фокусом</option><option value="script">Сценарий PowerShell / CMD (совместимость)</option>
@@ -1460,12 +1461,12 @@ function updateFields(){
  const hints={app:'Укажи полный путь к EXE.',close:'Укажи полный путь к EXE, процесс которого нужно закрыть.',restart:'Укажи полный путь к EXE.',bat:'Укажи полный путь к BAT-файлу.',media:'Выбери системное мультимедиа-действие.',hotkey:'Примеры: CTRL+C, ALT+F4, WIN+D, CTRL+SHIFT+ESC.',window:'Укажи процесс/часть заголовка и выбери действие с окном.',script:'Старый формат сценария сохранён для совместимости.'};
  el('kindHint').textContent=hints[k]||'';
 }
-function clearEditor(){editingId=null;['name','phrase','aliases','target','arguments','scriptCommand','hotkeyCombo'].forEach(x=>el(x).value='');el('scriptShell').value='powershell';el('kind').value='app';el('mediaAction').value='GLOBAL_PLAYPAUSE';el('windowAction').value='focus';el('formTitle').textContent='Добавить команду в каталог';updateFields()}
+function clearEditor(){editingId=null;['name','phrase','commandDevice','aliases','target','arguments','scriptCommand','hotkeyCombo'].forEach(x=>el(x).value='');el('scriptShell').value='powershell';el('kind').value='app';el('mediaAction').value='GLOBAL_PLAYPAUSE';el('windowAction').value='focus';el('formTitle').textContent='Добавить команду в каталог';updateFields()}
 function saveEditor(){
  const kind=el('kind').value,winAction=el('windowAction').value;
  const target=kind==='hotkey'?el('hotkeyCombo').value.trim():(kind==='window'&&['next','previous'].includes(winAction)?'*':(kind==='media'?'':el('target').value.trim()));
  const args=kind==='media'?el('mediaAction').value:(kind==='window'?winAction:el('arguments').value.trim());
- const c={id:editingId||crypto.randomUUID().replaceAll('-',''),name:el('name').value.trim(),phrase:el('phrase').value.trim(),aliases:splitAliases(el('aliases').value),kind,target,arguments:args,shell:el('scriptShell').value,command:el('scriptCommand').value};
+ const c={id:editingId||crypto.randomUUID().replaceAll('-',''),name:el('name').value.trim(),phrase:el('phrase').value.trim(),deviceName:el('commandDevice').value.trim(),aliases:splitAliases(el('aliases').value),kind,target,arguments:args,shell:el('scriptShell').value,command:el('scriptCommand').value};
  if(!c.name||!c.phrase){msg('Заполни название и основную голосовую фразу.');return}
  if(c.aliases.length>12){msg('Можно добавить не более 12 вариантов произнесения.');return}
  const all=new Set();for(const x of commands){if(x.id===editingId)continue;for(const p of [x.phrase,...(x.aliases||[])])all.add(p.trim().toLocaleLowerCase('ru'))}
@@ -1479,12 +1480,12 @@ function saveEditor(){
  if(editingId){const i=commands.findIndex(x=>x.id===editingId);if(i>=0)commands[i]=c}else commands.push(c);
  render();clearEditor();msg('Изменение внесено. Нажми «Сохранить каталог».')
 }
-function editCommand(id){const c=commands.find(x=>x.id===id);if(!c)return;editingId=id;el('name').value=c.name;el('phrase').value=c.phrase;el('aliases').value=(c.aliases||[]).join(', ');el('kind').value=c.kind||'script';el('target').value=c.target||'';el('arguments').value=c.arguments||'';el('scriptShell').value=c.shell||'powershell';el('scriptCommand').value=c.command||'';el('hotkeyCombo').value=c.kind==='hotkey'?(c.target||''):'';el('mediaAction').value=c.kind==='media'?(c.arguments||'GLOBAL_PLAYPAUSE'):'GLOBAL_PLAYPAUSE';el('windowAction').value=c.kind==='window'?(c.arguments||'focus'):'focus';updateFields();el('formTitle').textContent='Изменить команду';window.scrollTo({top:0,behavior:'smooth'})}
+function editCommand(id){const c=commands.find(x=>x.id===id);if(!c)return;editingId=id;el('name').value=c.name;el('phrase').value=c.phrase;el('commandDevice').value=c.deviceName||'';el('aliases').value=(c.aliases||[]).join(', ');el('kind').value=c.kind||'script';el('target').value=c.target||'';el('arguments').value=c.arguments||'';el('scriptShell').value=c.shell||'powershell';el('scriptCommand').value=c.command||'';el('hotkeyCombo').value=c.kind==='hotkey'?(c.target||''):'';el('mediaAction').value=c.kind==='media'?(c.arguments||'GLOBAL_PLAYPAUSE'):'GLOBAL_PLAYPAUSE';el('windowAction').value=c.kind==='window'?(c.arguments||'focus'):'focus';updateFields();el('formTitle').textContent='Изменить команду';window.scrollTo({top:0,behavior:'smooth'})}
 function removeCommand(id){commands=commands.filter(x=>x.id!==id);if(editingId===id)clearEditor();render();msg('Команда удалена из редактора. Нажми «Сохранить каталог».')}
 function render(){const root=el('commands');root.replaceChildren();if(!commands.length){root.textContent='Пока команд нет. Добавь первую слева.';return}
- commands.forEach(c=>{const d=document.createElement('div');d.className='item';const info=document.createElement('div');const b=document.createElement('b');b.textContent=c.name;const s=document.createElement('small');s.textContent=c.phrase+(c.aliases?.length?' · '+c.aliases.join(', '):'')+' · '+c.kind+' · '+c.target;info.append(b,s);const actions=document.createElement('div');actions.className='actions';const edit=document.createElement('button');edit.className='secondary';edit.textContent='Изменить';edit.onclick=()=>editCommand(c.id);const del=document.createElement('button');del.className='danger';del.textContent='Удалить';del.onclick=()=>removeCommand(c.id);actions.append(edit,del);d.append(info,actions);root.append(d)})}
-async function loadCommands(){try{const r=await fetch('/v1/ssh-manager/commands',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const loaded=await r.json();if(!Array.isArray(loaded))throw Error('Сервер вернул каталог не в формате массива. Сохранение заблокировано.');commands=loaded.map(x=>({...x,kind:x.kind||'script',target:x.target||'',arguments:x.arguments||'',aliases:Array.isArray(x.aliases)?x.aliases:[],shell:x.shell||'powershell',command:x.command||''}));catalogLoaded=true;render();msg('Каталог загружен: '+commands.length)}catch(e){catalogLoaded=false;msg('Не удалось загрузить SSH-каталог: '+e.message+' Сохранение заблокировано.')}}
-async function saveAll(){if(!catalogLoaded){msg('Каталог не загружен: сохранение заблокировано, чтобы не затереть команды.');return}try{const expected=commands.length;const r=await fetch('/v1/ssh-manager/commands',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({commands})});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка сохранения');if(d.count!==expected)throw Error('Сервер подтвердил другое количество команд.');await loadCommands();if(!catalogLoaded||commands.length!==expected)throw Error('Контрольная загрузка после сохранения не подтвердила каталог.');msg('Сохранено и проверено. Команд: '+commands.length)}catch(e){msg(e.message)}}
+ commands.forEach(c=>{const d=document.createElement('div');d.className='item';const info=document.createElement('div');const b=document.createElement('b');b.textContent=c.name;const s=document.createElement('small');s.textContent=c.phrase+' · Устройство: '+(c.deviceName||'не задано')+(c.aliases?.length?' · '+c.aliases.join(', '):'')+' · '+c.kind+' · '+c.target;info.append(b,s);const actions=document.createElement('div');actions.className='actions';const edit=document.createElement('button');edit.className='secondary';edit.textContent='Изменить';edit.onclick=()=>editCommand(c.id);const del=document.createElement('button');del.className='danger';del.textContent='Удалить';del.onclick=()=>removeCommand(c.id);actions.append(edit,del);d.append(info,actions);root.append(d)})}
+async function loadCommands(){try{const r=await fetch('/v1/ssh-manager/commands',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const loaded=await r.json();if(!Array.isArray(loaded))throw Error('Сервер вернул каталог не в формате массива. Сохранение заблокировано.');commands=loaded.map(x=>({...x,kind:x.kind||'script',target:x.target||'',arguments:x.arguments||'',deviceName:x.deviceName||'',aliases:Array.isArray(x.aliases)?x.aliases:[],shell:x.shell||'powershell',command:x.command||''}));catalogLoaded=true;render();msg('Каталог загружен: '+commands.length)}catch(e){catalogLoaded=false;msg('Не удалось загрузить SSH-каталог: '+e.message+' Сохранение заблокировано.')}}
+async function saveAll(){if(!catalogLoaded){msg('Каталог не загружен: сохранение заблокировано, чтобы не затереть команды.');return}try{const expected=commands.map(x=>({...x,deviceName:x.deviceName||''}));const r=await fetch('/v1/ssh-manager/commands',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({commands})});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка сохранения');if(d.count!==expected.length)throw Error('Сервер подтвердил другое количество команд.');const verify=await fetch('/v1/ssh-manager/commands',{cache:'no-store'});if(!verify.ok)throw Error('Контрольная загрузка завершилась с HTTP '+verify.status);const saved=await verify.json();if(!Array.isArray(saved)||saved.length!==expected.length||saved.some((x,i)=>x.id!==expected[i].id||x.name!==expected[i].name||x.phrase!==expected[i].phrase||x.deviceName!==(expected[i].deviceName||'')))throw Error('Контрольное чтение не подтвердило сохранение всех команд и устройств. Исходный список оставлен в редакторе.');commands=saved.map(x=>({...x,kind:x.kind||'script',target:x.target||'',arguments:x.arguments||'',deviceName:x.deviceName||'',aliases:Array.isArray(x.aliases)?x.aliases:[],shell:x.shell||'powershell',command:x.command||''}));render();msg('Сохранено и проверено. Команд: '+commands.length)}catch(e){msg(e.message)}}
 async function loadIdentity(){try{const r=await fetch('/v1/manager/identity',{cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);el('deviceId').value=d.deviceId;el('deviceName').value=d.name;el('identityStatus').textContent='Имя и постоянный ID загружены.'}catch(e){el('identityStatus').textContent='Ошибка: '+e.message}}
 async function saveIdentity(){try{const r=await fetch('/v1/manager/identity',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:el('deviceName').value.trim()})});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);el('deviceId').value=d.deviceId;el('identityStatus').textContent='Отображаемое имя сохранено: '+d.name}catch(e){el('identityStatus').textContent='Ошибка: '+e.message}}
 async function refreshDeviceState(){await loadIdentity();await loadPairing()}
@@ -1574,6 +1575,7 @@ button{border:0;border-radius:8px;padding:10px 14px;background:#2563eb;color:whi
 </section><section class="panel"><h2>Добавить команду в каталог</h2>
 <label>Название</label><input id="name" placeholder="Например, Запуск Mixxx">
 <label>Голосовая фраза</label><input id="phrase" placeholder="Запусти Mixxx">
+<label>Устройство (отдельно от голосовой фразы)</label><input id="commandDevice" maxlength="64" placeholder="Например, Студия локал — можно оставить пустым для выбора по произнесённому имени">
 <label>Варианты распознавания через запятую</label><input id="aliases" placeholder="Например: запусти аимб, открой а имп, запусти AIMP">
 <label>Тип</label><select id="kind" onchange="updateKindFields()"><option value="app">Запустить приложение (.exe)</option><option value="close">Закрыть приложение (.exe)</option><option value="restart">Перезапустить приложение (.exe)</option><option value="bat">Запустить BAT-файл</option><option value="media">Управление мультимедиа</option><option value="hotkey">Горячие клавиши</option><option value="window">Управление окнами и фокусом</option></select>
 <div id="mediaOptions" style="display:none"><label>Системное мультимедиа-действие Windows</label><select id="mediaAction"><option value="GLOBAL_PLAYPAUSE">Воспроизведение / Пауза</option><option value="GLOBAL_NEXT">Следующий трек</option><option value="GLOBAL_PREV">Предыдущий трек</option><option value="GLOBAL_STOP">Остановить</option><option value="GLOBAL_MUTE">Включить / выключить системный звук</option><option value="GLOBAL_VOLUP">Увеличить системную громкость</option><option value="GLOBAL_VOLDWN">Уменьшить системную громкость</option></select><div class="note">Команды отправляются через системные мультимедиа-клавиши Windows. Работают с плеерами и браузерами, которые поддерживают системное управление мультимедиа.</div></div>
@@ -1645,24 +1647,24 @@ function updateKindFields(){
  el('argsLabel').style.display=(media||hotkey||win)?'none':'block';
  el('args').style.display=(media||hotkey||win)?'none':'block';
 }
-function clearForm(){editingIndex=-1;['name','phrase','aliases','target','args','hotkeyCombo'].forEach(x=>el(x).value='');el('kind').value='app';el('mediaAction').value='GLOBAL_PLAYPAUSE';el('windowAction').value='focus';el('addCommandButton').textContent='Добавить в список';updateKindFields()}
+function clearForm(){editingIndex=-1;['name','phrase','commandDevice','aliases','target','args','hotkeyCombo'].forEach(x=>el(x).value='');el('kind').value='app';el('mediaAction').value='GLOBAL_PLAYPAUSE';el('windowAction').value='focus';el('addCommandButton').textContent='Добавить в список';updateKindFields()}
 function addCommand(){
  const kind=el('kind').value, action=el('windowAction').value;
  const target=kind==='hotkey'?el('hotkeyCombo').value.trim():(kind==='window'&&['next','previous'].includes(action)?'*':(kind==='media'?'':el('target').value.trim()));
  const aliases=el('aliases').value.split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean);
- const c={name:el('name').value.trim(),phrase:el('phrase').value.trim(),aliases,kind,target,arguments:kind==='media'?el('mediaAction').value:(kind==='window'?action:(kind==='hotkey'?'':el('args').value.trim()))};
+ const c={name:el('name').value.trim(),phrase:el('phrase').value.trim(),deviceName:el('commandDevice').value.trim(),aliases,kind,target,arguments:kind==='media'?el('mediaAction').value:(kind==='window'?action:(kind==='hotkey'?'':el('args').value.trim()))};
  if(aliases.length>12){msg('Можно добавить не более 12 вариантов распознавания.');return}
  if(!c.name||!c.phrase||(!c.target&&kind!=='window'&&kind!=='media')){msg('Заполни название, голосовую фразу и параметры команды.');return}
  if(kind==='window'&&!['next','previous'].includes(action)&&!c.target){msg('Укажи имя процесса или часть заголовка окна.');return}
  if(commands.some((x,i)=>i!==editingIndex&&x.phrase.toLowerCase()===c.phrase.toLowerCase())){msg('Такая голосовая фраза уже есть.');return}
  if(editingIndex>=0){commands[editingIndex]=c}else{commands.push(c)}render();clearForm();msg('Изменение внесено. Нажми «Сохранить изменения».')
 }
-function editCommand(i){const c=commands[i];if(!c)return;editingIndex=i;el('name').value=c.name||'';el('phrase').value=c.phrase||'';el('aliases').value=(c.aliases||[]).join(', ');el('kind').value=c.kind||'app';el('target').value=c.target||'';el('args').value=c.arguments||'';if(c.kind==='hotkey')el('hotkeyCombo').value=c.target||'';if(c.kind==='media')el('mediaAction').value=c.arguments||'GLOBAL_PLAYPAUSE';if(c.kind==='window')el('windowAction').value=c.arguments||'focus';updateKindFields();el('addCommandButton').textContent='Сохранить команду в списке';msg('Редактирование команды. Нажми «Сохранить изменения» после сохранения каталога.');window.scrollTo({top:0,behavior:'smooth'})}
+function editCommand(i){const c=commands[i];if(!c)return;editingIndex=i;el('name').value=c.name||'';el('phrase').value=c.phrase||'';el('commandDevice').value=c.deviceName||'';el('aliases').value=(c.aliases||[]).join(', ');el('kind').value=c.kind||'app';el('target').value=c.target||'';el('args').value=c.arguments||'';if(c.kind==='hotkey')el('hotkeyCombo').value=c.target||'';if(c.kind==='media')el('mediaAction').value=c.arguments||'GLOBAL_PLAYPAUSE';if(c.kind==='window')el('windowAction').value=c.arguments||'focus';updateKindFields();el('addCommandButton').textContent='Сохранить команду в списке';msg('Редактирование команды. Нажми «Сохранить изменения» после сохранения каталога.');window.scrollTo({top:0,behavior:'smooth'})}
 function removeCommand(i){commands.splice(i,1);if(editingIndex===i)clearForm();else if(editingIndex>i)editingIndex--;render();msg('Команда удалена из списка. Сохрани изменения.')}
 function render(){const select=el('correctionCommand');if(select){const chosen=select.value;select.innerHTML='';const empty=document.createElement('option');empty.value='';empty.textContent='Выбери команду';select.append(empty);commands.forEach(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.name+' — '+c.phrase;select.append(o)});if(commands.some(c=>c.id===chosen))select.value=chosen}const root=el('commands');if(!commands.length){root.textContent='Пока команд нет. Добавь первую слева.';return}
-root.innerHTML='';commands.forEach((c,i)=>{const d=document.createElement('div');d.className='item';const info=document.createElement('div');const b=document.createElement('b');b.textContent=c.name;const s=document.createElement('small');const kindLabel={media:'Мультимедиа',hotkey:'Горячие клавиши',window:'Управление окнами',bat:'BAT',close:'Закрытие EXE',restart:'Перезапуск EXE',app:'Запуск EXE'}[c.kind]||c.kind;s.textContent=c.phrase+' · '+kindLabel+' · '+(c.kind==='hotkey'?c.target:(c.kind==='window'?(c.target==='*'?'':c.target+' · ')+c.arguments:c.target+(c.kind==='media'?' · '+c.arguments:'')))+((c.aliases&&c.aliases.length)?' · Варианты: '+c.aliases.join(', '):'');info.append(b,s);const actions=document.createElement('div');actions.className='actions';const edit=document.createElement('button');edit.className='secondary';edit.textContent='Изменить';edit.onclick=()=>editCommand(i);const btn=document.createElement('button');btn.className='danger';btn.textContent='Удалить';btn.onclick=()=>removeCommand(i);actions.append(edit,btn);d.append(info,actions);root.append(d)})}
-async function loadCommands(){try{const r=await fetch('/v1/manager/commands');if(!r.ok)throw Error();commands=await r.json();render();msg('Каталог загружен.')}catch(e){msg('Не удалось загрузить каталог. Открой панель локально на STUDIO PC.')}}
-async function saveAll(){const expectedCount=commands.length;try{const r=await fetch('/v1/manager/commands',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({commands})});const data=await r.json();if(!r.ok)throw Error(data.error||'Ошибка сохранения');const verify=await fetch('/v1/manager/commands',{cache:'no-store'});if(!verify.ok)throw Error('Контрольное чтение завершилось с HTTP '+verify.status);const saved=await verify.json();if(data.count!==expectedCount||saved.length!==expectedCount)throw Error('Количество команд после сохранения не совпало с отправленным.');commands=saved;render();msg('Сохранено и проверено: '+saved.length+' команд.'+(data.backupCreated?' Предыдущая версия сохранена в резервной копии.':''))}catch(e){msg('Не удалось сохранить каталог: '+e.message)}}
+root.innerHTML='';commands.forEach((c,i)=>{const d=document.createElement('div');d.className='item';const info=document.createElement('div');const b=document.createElement('b');b.textContent=c.name;const s=document.createElement('small');const kindLabel={media:'Мультимедиа',hotkey:'Горячие клавиши',window:'Управление окнами',bat:'BAT',close:'Закрытие EXE',restart:'Перезапуск EXE',app:'Запуск EXE'}[c.kind]||c.kind;s.textContent=c.phrase+' · Устройство: '+(c.deviceName||'не задано')+' · '+kindLabel+' · '+(c.kind==='hotkey'?c.target:(c.kind==='window'?(c.target==='*'?'':c.target+' · ')+c.arguments:c.target+(c.kind==='media'?' · '+c.arguments:'')))+((c.aliases&&c.aliases.length)?' · Варианты: '+c.aliases.join(', '):'');info.append(b,s);const actions=document.createElement('div');actions.className='actions';const edit=document.createElement('button');edit.className='secondary';edit.textContent='Изменить';edit.onclick=()=>editCommand(i);const btn=document.createElement('button');btn.className='danger';btn.textContent='Удалить';btn.onclick=()=>removeCommand(i);actions.append(edit,btn);d.append(info,actions);root.append(d)})}
+async function loadCommands(){try{const r=await fetch('/v1/manager/commands');if(!r.ok)throw Error();const loaded=await r.json();if(!Array.isArray(loaded))throw Error('Каталог имеет неверный формат.');commands=loaded.map(x=>({...x,deviceName:x.deviceName||''}));render();msg('Каталог загружен: '+commands.length+' команд.')}catch(e){msg('Не удалось загрузить каталог. Открой панель локально на STUDIO PC.')}}
+async function saveAll(){const expectedCount=commands.length;try{const r=await fetch('/v1/manager/commands',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({commands})});const data=await r.json();if(!r.ok)throw Error(data.error||'Ошибка сохранения');const verify=await fetch('/v1/manager/commands',{cache:'no-store'});if(!verify.ok)throw Error('Контрольное чтение завершилось с HTTP '+verify.status);const saved=await verify.json();if(data.count!==expectedCount||saved.length!==expectedCount||saved.some((x,i)=>x.id!==commands[i].id||x.phrase!==commands[i].phrase||x.name!==commands[i].name||x.deviceName!==(commands[i].deviceName||'')))throw Error('Контрольное чтение не подтвердило сохранение всех команд и устройств. Исходный список оставлен в редакторе.');commands=saved;render();msg('Сохранено и проверено: '+saved.length+' команд.'+(data.backupCreated?' Предыдущая версия сохранена в резервной копии.':''))}catch(e){msg('Не удалось сохранить каталог: '+e.message)}}
 async function saveCorrection(){const status=el('correctionStatus');try{const heardPhrase=el('correctionPhrase').value.trim(),commandId=el('correctionCommand').value;if(!heardPhrase||!commandId)throw Error('Заполни фразу и выбери правильную команду.');const r=await fetch('/v1/manager/voice-corrections',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({heardPhrase,commandId})});const data=await r.json();if(!r.ok)throw Error(data.error||'Не удалось сохранить исправление');el('correctionPhrase').value='';await loadCommands();status.textContent=data.alreadyKnown?'Этот вариант уже известен.':'Запомнил вариант для команды «'+data.command+'». Теперь его можно произнести.'}catch(e){status.textContent=e.message}}
 loadCommands();
 loadIdentity();
@@ -1720,9 +1722,11 @@ static class NativeMethods
 
 sealed record SshCommandCatalogRequest(List<SshCommandInput>? Commands);
 sealed record SshCommandInput(string? Id, string? Name, string? Phrase, string? Kind, string? Target,
-    string? Arguments, List<string>? Aliases = null, string? Shell = null, string? Command = null);
+    string? Arguments, List<string>? Aliases = null, string? Shell = null, string? Command = null,
+    string? DeviceName = null);
 sealed record SshCommandEntry(string Id, string Name, string Phrase, string Kind, string Target,
-    string Arguments, List<string>? Aliases = null, string? Shell = null, string? Command = null);
+    string Arguments, List<string>? Aliases = null, string? Shell = null, string? Command = null,
+    string? DeviceName = null);
 
 sealed class SshCommandCatalog
 {
@@ -1753,6 +1757,7 @@ sealed class SshCommandCatalog
             var arguments = Value("arguments", "Arguments");
             var shell = Value("shell", "Shell");
             var command = Value("command", "Command");
+            var deviceName = Value("deviceName", "DeviceName");
             var action = Value("action", "Action");
             var executable = Value("executable", "Executable");
             var processName = Value("processName", "ProcessName");
@@ -1786,7 +1791,7 @@ sealed class SshCommandCatalog
             result.Add(new SshCommandEntry(
                 string.IsNullOrWhiteSpace(id) ? Guid.NewGuid().ToString("N") : id,
                 name, phrase, kind, target, arguments, aliases,
-                string.IsNullOrWhiteSpace(shell) ? "powershell" : shell, command));
+                string.IsNullOrWhiteSpace(shell) ? "powershell" : shell, command, deviceName));
         }
         return result;
     }
@@ -1841,7 +1846,7 @@ sealed class SshCommandCatalog
                 verified.Where((item, index) => item.Id != commands[index].Id ||
                     item.Phrase != commands[index].Phrase || item.Kind != commands[index].Kind ||
                     item.Target != commands[index].Target || item.Arguments != commands[index].Arguments ||
-                    item.Command != commands[index].Command).Any())
+                    item.Command != commands[index].Command || item.DeviceName != commands[index].DeviceName).Any())
                 throw new IOException("Контрольное чтение временного SSH-каталога не совпало с исходным списком.");
 
             var hadOriginal = File.Exists(path);
@@ -1851,8 +1856,14 @@ sealed class SshCommandCatalog
             try
             {
                 var persisted = ReadValid(path);
-                if (persisted.Count != commands.Count)
-                    throw new IOException("После записи изменилось количество SSH-команд.");
+                if (persisted.Count != commands.Count ||
+                    persisted.Where((item, index) => item.Id != commands[index].Id || item.Name != commands[index].Name ||
+                        item.Phrase != commands[index].Phrase || item.Kind != commands[index].Kind ||
+                        item.Target != commands[index].Target || item.Arguments != commands[index].Arguments ||
+                        item.Command != commands[index].Command || item.DeviceName != commands[index].DeviceName ||
+                        !(item.Aliases ?? new List<string>()).SequenceEqual(commands[index].Aliases ?? new List<string>()) ||
+                        item.Shell != commands[index].Shell).Any())
+                    throw new IOException("После записи поля SSH-каталога не совпали с исходным списком.");
             }
             catch
             {
@@ -1875,9 +1886,9 @@ sealed record PairRequest(string Code);
 sealed record PairResponse(string ClientSecret, string Authentication, int Port);
 sealed record CommandCatalogRequest(List<AgentCommandInput>? Commands);
 sealed record AgentCommandInput(string? Name, string? Phrase, string? Kind, string? Target, string? Arguments,
-    List<string>? Aliases = null, string? Id = null);
+    List<string>? Aliases = null, string? Id = null, string? DeviceName = null);
 sealed record AgentCommand(string Id, string Name, string Phrase, string Kind, string Target, string Arguments,
-    List<string>? Aliases = null);
+    List<string>? Aliases = null, string? DeviceName = null);
 
 sealed class CommandCatalog
 {
@@ -1931,8 +1942,13 @@ sealed class CommandCatalog
             }
 
             var persisted = JsonSerializer.Deserialize<List<AgentCommand>>(File.ReadAllText(path));
-            if (persisted is null || persisted.Count != commands.Count)
-                throw new IOException("Контрольное чтение commands.json не подтвердило сохранённый список.");
+            if (persisted is null || persisted.Count != commands.Count ||
+                persisted.Where((item, index) => item.Id != commands[index].Id || item.Name != commands[index].Name ||
+                    item.Phrase != commands[index].Phrase || item.Kind != commands[index].Kind ||
+                    item.Target != commands[index].Target || item.Arguments != commands[index].Arguments ||
+                    item.DeviceName != commands[index].DeviceName ||
+                    !(item.Aliases ?? new List<string>()).SequenceEqual(commands[index].Aliases ?? new List<string>())).Any())
+                throw new IOException("Контрольное чтение commands.json не подтвердило все поля сохранённого списка.");
             return backupCreated;
         }
         finally
