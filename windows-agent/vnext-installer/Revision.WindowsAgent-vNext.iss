@@ -1,7 +1,7 @@
 #define MyAppVersion "1.1.1"
 [Setup]
 AppId={{E14F2A89-DB7A-4A8B-8F44-2D5D8A2E1B31}
-AppName=RE:Vision Windows Agent vNext
+AppName=RE:Vision Windows Agent
 AppVersion={#MyAppVersion}
 AppPublisher=RE:Vision
 DefaultDirName={autopf}\REVision Windows Agent
@@ -21,8 +21,9 @@ RestartApplications=no
 SetupLogging=yes
 
 [Files]
-; Stage the payload in TEMP. The live EXE is replaced only after the service is stopped.
+; Stage the payload and diagnostic manifest in TEMP. The live EXE is replaced only after the service is stopped.
 Source: "..\publish\Revision.WindowsAgent.exe"; DestDir: "{tmp}"; Flags: ignoreversion
+Source: "..\publish\VERSION"; DestDir: "{tmp}"; Flags: ignoreversion
 Source: "Install-VNext.ps1"; DestDir: "{tmp}"; Flags: ignoreversion
 Source: "Run-Install-VNext.ps1"; DestDir: "{tmp}"; Flags: ignoreversion
 
