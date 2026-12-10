@@ -137,11 +137,58 @@ try {
     }
     finally { $afterInvalidDocument.Dispose() }
 
-    if (Test-Path (Join-Path $sshData 'commands.json')) {
-        throw 'Smoke test unexpectedly wrote to the isolated SSH catalog.'
+    # Verify Win SSH command catalog save/refresh and backup recovery.
+    $sshCommands = @(
+        @{
+            id = 'vnext-ssh-smoke-1'; name = 'SSH smoke app'; phrase = 'ssh smoke app'
+            kind = 'app'; target = 'C:\Program Files\AIMP\AIMP.exe'; arguments = ''
+            aliases = @(); shell = 'powershell'; command = ''
+        },
+        @{
+            id = 'vnext-ssh-smoke-2'; name = 'SSH smoke script'; phrase = 'ssh smoke script'
+            kind = 'script'; target = ''; arguments = ''; aliases = @('ssh smoke alias')
+            shell = 'powershell'; command = 'Write-Output smoke'
+        }
+    )
+    $sshBody = @{ commands = $sshCommands } | ConvertTo-Json -Depth 8 -Compress
+    $sshSaved = Invoke-RestMethod -Uri "http://127.0.0.1:$port/v1/ssh-manager/commands" -Method Put -ContentType 'application/json' -Body $sshBody
+    if ($sshSaved.count -ne 2 -or -not $sshSaved.saved) { throw 'SSH catalog PUT did not confirm both commands.' }
+
+    $sshLoaded = Invoke-WebRequest -Uri "http://127.0.0.1:$port/v1/ssh-manager/commands" -Method Get
+    $sshDocument = [System.Text.Json.JsonDocument]::Parse($sshLoaded.Content)
+    try {
+        if ($sshDocument.RootElement.ValueKind -ne [System.Text.Json.JsonValueKind]::Array -or
+            $sshDocument.RootElement.GetArrayLength() -ne 2 -or
+            $sshDocument.RootElement[1].GetProperty('phrase').GetString() -ne 'ssh smoke script') {
+            throw 'SSH catalog did not survive save and refresh.'
+        }
+    }
+    finally { $sshDocument.Dispose() }
+
+    $sshReduced = @{ commands = @($sshCommands[0]) } | ConvertTo-Json -Depth 8 -Compress
+    $sshSaved2 = Invoke-RestMethod -Uri "http://127.0.0.1:$port/v1/ssh-manager/commands" -Method Put -ContentType 'application/json' -Body $sshReduced
+    if ($sshSaved2.count -ne 1) { throw 'SSH catalog second save failed.' }
+    $sshBackup = Get-ChildItem -LiteralPath $sshData -Filter 'commands.json.backup-*' -File |
+        Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+    if (-not $sshBackup) { throw 'SSH catalog did not create a backup.' }
+
+    Set-Content -LiteralPath (Join-Path $sshData 'commands.json') -Value '{ damaged' -Encoding UTF8
+    $sshRecovered = Invoke-WebRequest -Uri "http://127.0.0.1:$port/v1/ssh-manager/commands" -Method Get
+    $sshRecoveredDocument = [System.Text.Json.JsonDocument]::Parse($sshRecovered.Content)
+    try {
+        if ($sshRecoveredDocument.RootElement.ValueKind -ne [System.Text.Json.JsonValueKind]::Array -or
+            $sshRecoveredDocument.RootElement.GetArrayLength() -ne 2) {
+            throw 'SSH catalog did not recover the last valid backup.'
+        }
+    }
+    finally { $sshRecoveredDocument.Dispose() }
+
+    if ((Test-Path (Join-Path $sshData 'commands.json')) -and
+        ((Get-Content -LiteralPath (Join-Path $sshData 'commands.json') -Raw) -notmatch 'damaged')) {
+        throw 'Recovery unexpectedly overwrote the damaged original catalog.'
     }
 
-    Write-Host 'PASS: HTTP startup, media/window compatibility, stable IDs, verified writes, backups and rejection safety.' -ForegroundColor Green
+    Write-Host 'PASS: Windows and SSH catalog save/refresh, backups, recovery, and invalid-write safety.' -ForegroundColor Green
 }
 finally {
     if ($process -and -not $process.HasExited) {

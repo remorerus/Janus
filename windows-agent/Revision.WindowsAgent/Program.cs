@@ -1447,7 +1447,7 @@ button{border:0;border-radius:8px;padding:10px 14px;background:#2563eb;color:whi
 <section class="panel"><h2>Сохранённые SSH-команды</h2><div id="commands" class="muted">Загрузка…</div><button onclick="saveAll()">Сохранить каталог</button><button class="secondary" onclick="loadCommands()">Обновить список</button><div class="muted" style="margin-top:14px;font-size:12px">Файл: %ProgramData%\\WinSshAgent\\commands.json</div></section>
 </main>
 <script>
-let commands=[],editingId=null;
+let commands=[],editingId=null,catalogLoaded=false;
 function el(id){return document.getElementById(id)}
 function msg(t){el('status').textContent=t}
 function splitAliases(s){return [...new Set((s||'').split(/[,;\\n]+/).map(x=>x.trim()).filter(Boolean))]}
@@ -1483,8 +1483,8 @@ function editCommand(id){const c=commands.find(x=>x.id===id);if(!c)return;editin
 function removeCommand(id){commands=commands.filter(x=>x.id!==id);if(editingId===id)clearEditor();render();msg('Команда удалена из редактора. Нажми «Сохранить каталог».')}
 function render(){const root=el('commands');root.replaceChildren();if(!commands.length){root.textContent='Пока команд нет. Добавь первую слева.';return}
  commands.forEach(c=>{const d=document.createElement('div');d.className='item';const info=document.createElement('div');const b=document.createElement('b');b.textContent=c.name;const s=document.createElement('small');s.textContent=c.phrase+(c.aliases?.length?' · '+c.aliases.join(', '):'')+' · '+c.kind+' · '+c.target;info.append(b,s);const actions=document.createElement('div');actions.className='actions';const edit=document.createElement('button');edit.className='secondary';edit.textContent='Изменить';edit.onclick=()=>editCommand(c.id);const del=document.createElement('button');del.className='danger';del.textContent='Удалить';del.onclick=()=>removeCommand(c.id);actions.append(edit,del);d.append(info,actions);root.append(d)})}
-async function loadCommands(){try{const r=await fetch('/v1/ssh-manager/commands',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);commands=(await r.json()).map(x=>({...x,kind:x.kind||'script',target:x.target||'',arguments:x.arguments||'',aliases:x.aliases||[],shell:x.shell||'powershell',command:x.command||''}));render();msg('Каталог загружен: '+commands.length)}catch(e){msg('Не удалось загрузить SSH-каталог: '+e.message)}}
-async function saveAll(){try{const r=await fetch('/v1/ssh-manager/commands',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({commands})});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка сохранения');msg('Сохранено. Команд: '+d.count)}catch(e){msg(e.message)}}
+async function loadCommands(){try{const r=await fetch('/v1/ssh-manager/commands',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const loaded=await r.json();if(!Array.isArray(loaded))throw Error('Сервер вернул каталог не в формате массива. Сохранение заблокировано.');commands=loaded.map(x=>({...x,kind:x.kind||'script',target:x.target||'',arguments:x.arguments||'',aliases:Array.isArray(x.aliases)?x.aliases:[],shell:x.shell||'powershell',command:x.command||''}));catalogLoaded=true;render();msg('Каталог загружен: '+commands.length)}catch(e){catalogLoaded=false;msg('Не удалось загрузить SSH-каталог: '+e.message+' Сохранение заблокировано.')}}
+async function saveAll(){if(!catalogLoaded){msg('Каталог не загружен: сохранение заблокировано, чтобы не затереть команды.');return}try{const expected=commands.length;const r=await fetch('/v1/ssh-manager/commands',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({commands})});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка сохранения');if(d.count!==expected)throw Error('Сервер подтвердил другое количество команд.');await loadCommands();if(!catalogLoaded||commands.length!==expected)throw Error('Контрольная загрузка после сохранения не подтвердила каталог.');msg('Сохранено и проверено. Команд: '+commands.length)}catch(e){msg(e.message)}}
 async function loadIdentity(){try{const r=await fetch('/v1/manager/identity',{cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);el('deviceId').value=d.deviceId;el('deviceName').value=d.name;el('identityStatus').textContent='Имя и постоянный ID загружены.'}catch(e){el('identityStatus').textContent='Ошибка: '+e.message}}
 async function saveIdentity(){try{const r=await fetch('/v1/manager/identity',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:el('deviceName').value.trim()})});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);el('deviceId').value=d.deviceId;el('identityStatus').textContent='Отображаемое имя сохранено: '+d.name}catch(e){el('identityStatus').textContent='Ошибка: '+e.message}}
 async function refreshDeviceState(){await loadIdentity();await loadPairing()}
@@ -1726,20 +1726,105 @@ sealed record SshCommandEntry(string Id, string Name, string Phrase, string Kind
 
 sealed class SshCommandCatalog
 {
+    private static List<SshCommandEntry> ReadValid(string filePath)
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(filePath));
+        if (document.RootElement.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException("Корень каталога должен быть JSON-массивом команд.");
+
+        var result = new List<SshCommandEntry>();
+        foreach (var row in document.RootElement.EnumerateArray())
+        {
+            if (row.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("В каталоге обнаружена запись неверного формата.");
+            string Value(params string[] names)
+            {
+                foreach (var name in names)
+                    if (row.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String)
+                        return value.GetString() ?? "";
+                return "";
+            }
+
+            var id = Value("id", "Id");
+            var name = Value("name", "Name");
+            var phrase = Value("phrase", "Phrase");
+            var kind = Value("kind", "Kind");
+            var target = Value("target", "Target");
+            var arguments = Value("arguments", "Arguments");
+            var shell = Value("shell", "Shell");
+            var command = Value("command", "Command");
+            var action = Value("action", "Action");
+            var executable = Value("executable", "Executable");
+            var processName = Value("processName", "ProcessName");
+
+            if (string.IsNullOrWhiteSpace(kind))
+                kind = action.ToLowerInvariant() switch
+                {
+                    "launch" => "app",
+                    "close" => "close",
+                    "restart" => "restart",
+                    "script" => "script",
+                    "bat" => "bat",
+                    _ => "script"
+                };
+            if (string.IsNullOrWhiteSpace(target))
+                target = !string.IsNullOrWhiteSpace(executable) ? executable : processName;
+
+            var aliases = new List<string>();
+            if (row.TryGetProperty("aliases", out var aliasesElement) ||
+                row.TryGetProperty("Aliases", out aliasesElement))
+            {
+                if (aliasesElement.ValueKind == JsonValueKind.Array)
+                    aliases.AddRange(aliasesElement.EnumerateArray()
+                        .Where(x => x.ValueKind == JsonValueKind.String)
+                        .Select(x => x.GetString() ?? "")
+                        .Where(x => !string.IsNullOrWhiteSpace(x)));
+            }
+
+            if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(phrase))
+                throw new InvalidDataException("В каталоге найдена команда без названия или голосовой фразы.");
+            result.Add(new SshCommandEntry(
+                string.IsNullOrWhiteSpace(id) ? Guid.NewGuid().ToString("N") : id,
+                name, phrase, kind, target, arguments, aliases,
+                string.IsNullOrWhiteSpace(shell) ? "powershell" : shell, command));
+        }
+        return result;
+    }
+
     public static List<SshCommandEntry> Load(string path)
     {
         if (!File.Exists(path)) return new();
-        try { return JsonSerializer.Deserialize<List<SshCommandEntry>>(File.ReadAllText(path)) ?? new(); }
-        catch { return new(); }
+        try { return ReadValid(path); }
+        catch (Exception original)
+        {
+            var directory = Path.GetDirectoryName(path);
+            var fileName = Path.GetFileName(path);
+            if (!string.IsNullOrWhiteSpace(directory) && Directory.Exists(directory))
+            {
+                foreach (var backup in Directory.GetFiles(directory, fileName + ".backup-*")
+                    .OrderByDescending(File.GetLastWriteTimeUtc))
+                {
+                    try { return ReadValid(backup); } catch { }
+                }
+            }
+            throw new InvalidDataException(
+                "Не удалось прочитать SSH-каталог. Исходный файл не изменён; действующая резервная копия не найдена.",
+                original);
+        }
     }
+
     public static void Save(string path, List<SshCommandEntry> commands)
     {
         var directory = Path.GetDirectoryName(path);
         if (string.IsNullOrWhiteSpace(directory))
             throw new InvalidOperationException("Не удалось определить каталог SSH-команд.");
+        if (commands == null || commands.Count > 100)
+            throw new InvalidDataException("Некорректный список SSH-команд.");
         Directory.CreateDirectory(directory);
 
         var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var backupPath = path + ".backup-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff") +
+            "-" + Guid.NewGuid().ToString("N")[..8];
         var json = JsonSerializer.Serialize(commands, new JsonSerializerOptions { WriteIndented = true });
         var bytes = new UTF8Encoding(false).GetBytes(json);
         try
@@ -1751,15 +1836,28 @@ sealed class SshCommandCatalog
                 stream.Flush(true);
             }
 
-            if (File.Exists(path))
+            var verified = ReadValid(temporaryPath);
+            if (verified.Count != commands.Count ||
+                verified.Where((item, index) => item.Id != commands[index].Id ||
+                    item.Phrase != commands[index].Phrase || item.Kind != commands[index].Kind ||
+                    item.Target != commands[index].Target || item.Arguments != commands[index].Arguments ||
+                    item.Command != commands[index].Command).Any())
+                throw new IOException("Контрольное чтение временного SSH-каталога не совпало с исходным списком.");
+
+            var hadOriginal = File.Exists(path);
+            if (hadOriginal) File.Replace(temporaryPath, path, backupPath);
+            else File.Move(temporaryPath, path);
+
+            try
             {
-                var backupPath = path + ".backup-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff") +
-                    "-" + Guid.NewGuid().ToString("N")[..8];
-                File.Replace(temporaryPath, path, backupPath);
+                var persisted = ReadValid(path);
+                if (persisted.Count != commands.Count)
+                    throw new IOException("После записи изменилось количество SSH-команд.");
             }
-            else
+            catch
             {
-                File.Move(temporaryPath, path);
+                if (hadOriginal && File.Exists(backupPath)) File.Copy(backupPath, path, true);
+                throw;
             }
         }
         finally

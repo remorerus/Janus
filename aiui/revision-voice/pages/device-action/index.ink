@@ -458,6 +458,58 @@ function resolveDevice(devices, requested) {
   return { error: 'device_not_found' };
 }
 
+function extractDeviceSuffix(devices, phrase) {
+  const source = String(phrase || '').trim();
+  if (!source) return { error: 'phrase_empty' };
+  const words = source.split(/\s+/);
+  const matches = [];
+  (devices || []).forEach(device => {
+    const name = String(device && device.name || '').trim();
+    if (!name) return;
+    const nameWords = name.split(/\s+/);
+    let suffixWords = nameWords.length;
+    let matchesName = words.length > suffixWords &&
+      normalize(words.slice(-suffixWords).join(' ')) === normalize(name);
+    if (!matchesName && words.length > 1 &&
+        normalize(words[words.length - 1]) === normalize(name)) {
+      suffixWords = 1;
+      matchesName = true;
+    }
+    if (!matchesName) return;
+    const prefix = words.slice(0, -suffixWords);
+    while (prefix.length && /^(?:на|для|компьютер|устройство|к|в)$/i.test(prefix[prefix.length - 1])) prefix.pop();
+    const commandPhrase = prefix.join(' ').replace(/[\s,;:.]+$/g, '').trim();
+    if (commandPhrase) matches.push({ device, commandPhrase });
+  });
+  const unique = [];
+  matches.forEach(match => {
+    if (!unique.some(item => String(item.device.id) === String(match.device.id))) unique.push(match);
+  });
+  if (unique.length === 1) return unique[0];
+  if (unique.length > 1) return { error: 'device_ambiguous', matches: unique.map(item => item.device) };
+  return { error: 'device_not_found' };
+}
+
+function stripDeviceSuffix(phrase, deviceName) {
+  const source = String(phrase || '').trim();
+  const name = String(deviceName || '').trim();
+  if (!source || !name) return source;
+  const words = source.split(/\s+/);
+  const nameWords = name.split(/\s+/);
+  let suffixWords = nameWords.length;
+  let matchesName = words.length > suffixWords &&
+    normalize(words.slice(-suffixWords).join(' ')) === normalize(name);
+  if (!matchesName && words.length > 1 &&
+      normalize(words[words.length - 1]) === normalize(name)) {
+    suffixWords = 1;
+    matchesName = true;
+  }
+  if (!matchesName) return source;
+  const prefix = words.slice(0, -suffixWords);
+  while (prefix.length && /^(?:на|для|компьютер|устройство|к|в)$/i.test(prefix[prefix.length - 1])) prefix.pop();
+  return prefix.join(' ').replace(/[\s,;:.]+$/g, '').trim();
+}
+
 function delay(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
@@ -571,15 +623,6 @@ export default {
     let requestedName = /^(null|undefined|none)$/i.test(requestedText) ? '' : requestedText
       .replace(/^(?:компьютер|устройство)\s+/i, '')
       .replace(/\s+(?:устройство|компьютер)$/i, '').trim();
-
-    // Windows commands must target the name spoken by the user. Never fall back
-    // to a default PC when the voice intent omitted or failed to recognize it.
-    if (action.startsWith('windows_') && action !== 'windows_status' && !requestedName) {
-      const message = 'Не расслышал имя компьютера. Повтори команду, назвав устройство в конце.';
-      this.setData({ statusText: message, detailText: 'Например: «Пауза AIMP, студио локал».', busy: false });
-      speakAndReturn(this, message);
-      return;
-    }
 
     this.setData({
       statusText: 'Проверяю связь с RE:Vision…',
@@ -711,6 +754,60 @@ export default {
 
       if (action.startsWith('windows_')) {
         const windowsAction = action.substring('windows_'.length);
+        const fullSpokenPhrase = decodeQueryValue(query && (
+          query.phrase || query.utterance || query.text || query.rawText
+        ) || '').trim();
+        let spokenCommandPhrase = decodeQueryValue(query && query.commandPhrase || fullSpokenPhrase).trim();
+        let commandAlternatives = parseCommandAlternatives(query && query.commandAlternatives);
+
+        // Resolve the computer against saved RE:Vision devices. A spoken computer
+        // suffix is routing metadata, not part of the saved command phrase.
+        if (windowsAction !== 'status') {
+          const deviceList = await request('/devices', 'GET', token);
+          if (!deviceList || deviceList.ok !== true || !Array.isArray(deviceList.devices)) {
+            throw new Error(deviceList && deviceList.error ? deviceList.error : 'Не удалось прочитать список устройств RE:Vision.');
+          }
+
+          let selectedDevice = null;
+          if (requestedName) {
+            const explicit = resolveDevice(deviceList.devices, requestedName);
+            if (explicit.device) selectedDevice = explicit.device;
+          }
+
+          const phrasesToInspect = [spokenCommandPhrase, fullSpokenPhrase]
+            .filter((value, index, values) => value && values.indexOf(value) === index);
+          for (const candidatePhrase of phrasesToInspect) {
+            const suffix = extractDeviceSuffix(deviceList.devices, candidatePhrase);
+            if (suffix.error === 'device_ambiguous') {
+              throw new Error('Название компьютера в конце фразы неоднозначно. Уточни устройство.');
+            }
+            if (suffix.device) {
+              if (selectedDevice && String(selectedDevice.id) !== String(suffix.device.id)) {
+                throw new Error('В параметрах запроса и в конце голосовой фразы указаны разные компьютеры. Команда не выполнена.');
+              }
+              selectedDevice = suffix.device;
+              if (!spokenCommandPhrase || normalize(spokenCommandPhrase) === normalize(fullSpokenPhrase)) {
+                spokenCommandPhrase = suffix.commandPhrase;
+              } else {
+                spokenCommandPhrase = stripDeviceSuffix(spokenCommandPhrase, suffix.device.name);
+              }
+              break;
+            }
+          }
+
+          if (!selectedDevice) {
+            throw new Error('Не удалось определить компьютер. Произнеси его имя в конце команды, например: «Открой AIMP на Студия локал».');
+          }
+          requestedName = selectedDevice.name;
+          spokenCommandPhrase = stripDeviceSuffix(spokenCommandPhrase, requestedName);
+          commandAlternatives = commandAlternatives
+            .map(item => stripDeviceSuffix(item, requestedName))
+            .filter(item => item.length > 0 && item.length <= 160);
+          if ((windowsAction === 'launch' || windowsAction === 'ssh_launch') && !spokenCommandPhrase) {
+            throw new Error('Не распознана сама команда. Название компьютера не должно заменять голосовую команду.');
+          }
+        }
+
         try {
           const result = windowsAction === 'status'
             ? await request('/windows/status', 'GET', token, null)
@@ -718,12 +815,15 @@ export default {
               ? await request('/command', 'POST', token, { action: 'shutdown', device: requestedName })
               : windowsAction === 'launch'
               ? await request('/windows/execute', 'POST', token, {
-                  phrase: decodeQueryValue(query && query.commandPhrase || '').trim(),
+                  phrase: spokenCommandPhrase,
                   deviceName: requestedName,
-                  alternatives: parseCommandAlternatives(query && query.commandAlternatives)
+                  alternatives: commandAlternatives
                 }, 24000)
               : windowsAction === 'ssh_launch'
-                ? await request('/windows/ssh/execute', 'POST', token, { phrase: decodeQueryValue(query && query.commandPhrase || '').trim(), deviceName: requestedName || 'STUDIO' })
+                ? await request('/windows/ssh/execute', 'POST', token, {
+                    phrase: spokenCommandPhrase,
+                    deviceName: requestedName
+                  })
                 : await request('/windows/command/' + windowsAction.replace(/_/g, '-'), 'POST', token, { deviceName: requestedName });
           if (!result || result.ok !== true) throw new Error(result && result.error ? result.error : 'Windows Agent вернул неожиданный ответ');
           let message;
@@ -961,6 +1061,14 @@ export default {
       const list = await request('/devices', 'GET', token);
       if (!list || list.ok !== true || !Array.isArray(list.devices)) {
         throw new Error(list && list.error ? list.error : 'Не удалось получить список устройств');
+      }
+
+      if (!requestedName) {
+        const spokenForDevice = decodeQueryValue(query && (
+          query.commandPhrase || query.phrase || query.utterance || query.text || query.rawText
+        ) || '').trim();
+        const inferred = extractDeviceSuffix(list.devices, spokenForDevice);
+        if (inferred.device) requestedName = inferred.device.name;
       }
 
       if (action === 'list') {

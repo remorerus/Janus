@@ -32,6 +32,7 @@ internal sealed class ManagerForm : Form
     private readonly ComboBox _shell = new(), _action = new();
     private readonly Label _status = new();
     private string? _editingId;
+    private bool _catalogLoaded;
 
     public ManagerForm()
     {
@@ -139,12 +140,46 @@ internal sealed class ManagerForm : Form
     {
         try
         {
-            Directory.CreateDirectory(_dataDirectory); _commands.Clear();
-            if (File.Exists(CatalogPath))
-                _commands.AddRange(JsonSerializer.Deserialize<List<SshCommand>>(File.ReadAllText(CatalogPath)) ?? new());
-            RefreshGrid(); SetStatus($"Загружено команд: {_commands.Count}");
+            Directory.CreateDirectory(_dataDirectory);
+            List<SshCommand> loaded;
+            if (!File.Exists(CatalogPath)) loaded = new();
+            else
+            {
+                try { loaded = ReadCatalogFile(CatalogPath); }
+                catch (Exception original)
+                {
+                    var recovered = Directory.GetFiles(_dataDirectory, "commands.json.backup-*")
+                        .OrderByDescending(File.GetLastWriteTimeUtc)
+                        .Select(path => { try { return ReadCatalogFile(path); } catch { return null; } })
+                        .FirstOrDefault(value => value != null);
+                    if (recovered == null)
+                        throw new InvalidDataException("Каталог повреждён, действующая резервная копия не найдена. Файл оставлен без изменений.", original);
+                    loaded = recovered;
+                    SetStatus("Основной каталог повреждён. Загружена последняя корректная резервная копия; исходный файл сохранён.");
+                }
+            }
+            _commands.Clear();
+            _commands.AddRange(loaded);
+            _catalogLoaded = true;
+            RefreshGrid();
+            if (string.IsNullOrWhiteSpace(_status.Text) || !_status.Text.StartsWith("Основной каталог повреждён"))
+                SetStatus($"Загружено команд: {_commands.Count}");
         }
-        catch (Exception ex) { SetStatus("Ошибка чтения каталога: " + ex.Message); }
+        catch (Exception ex)
+        {
+            _catalogLoaded = false;
+            SetStatus("Ошибка чтения каталога. Сохранение заблокировано: " + ex.Message);
+        }
+    }
+
+    private static List<SshCommand> ReadCatalogFile(string path)
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+        if (document.RootElement.ValueKind != System.Text.Json.JsonValueKind.Array)
+            throw new InvalidDataException("Корень каталога должен быть массивом команд.");
+        return JsonSerializer.Deserialize<List<SshCommand>>(document.RootElement.GetRawText(),
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+            ?? throw new InvalidDataException("Каталог пуст или имеет неверный формат.");
     }
 
     private void RefreshGrid()
@@ -171,6 +206,7 @@ internal sealed class ManagerForm : Form
 
     private void SaveCurrent()
     {
+        if (!_catalogLoaded) { SetStatus("Сохранение заблокировано: сначала нужно успешно загрузить каталог или восстановить резервную копию."); return; }
         var name = _name.Text.Trim(); var phrase = _phrase.Text.Trim();
         var action = (_action.SelectedItem is KeyValuePair<string,string> selected ? selected.Key : "script");
         var command = _command.Text; var executable = _executable.Text.Trim();
@@ -195,6 +231,7 @@ internal sealed class ManagerForm : Form
 
     private void DeleteSelected()
     {
+        if (!_catalogLoaded) { SetStatus("Удаление заблокировано: каталог не загружен."); return; }
         if (_editingId is null) { SetStatus("Сначала выбери команду из списка."); return; }
         var item = _commands.FirstOrDefault(x => x.Id == _editingId); if (item is null) return;
         if (MessageBox.Show($"Удалить команду «{item.Name}»?", "Подтверждение", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
@@ -203,13 +240,48 @@ internal sealed class ManagerForm : Form
 
     private void Persist()
     {
+        string? temp = null;
+        string? backup = null;
         try
         {
-            Directory.CreateDirectory(_dataDirectory); var temp = CatalogPath + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(_commands, new JsonSerializerOptions { WriteIndented = true }));
-            File.Move(temp, CatalogPath, true); SetStatus($"Сохранено. Команд: {_commands.Count}");
+            Directory.CreateDirectory(_dataDirectory);
+            temp = CatalogPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            var json = JsonSerializer.Serialize(_commands, new JsonSerializerOptions { WriteIndented = true });
+            File.WriteAllText(temp, json, new UTF8Encoding(false));
+            var verified = ReadCatalogFile(temp);
+            if (verified.Count != _commands.Count ||
+                verified.Where((item, index) => item.Id != _commands[index].Id || item.Phrase != _commands[index].Phrase).Any())
+                throw new IOException("Контрольное чтение временного каталога не совпало с исходным списком.");
+
+            var hadOriginal = File.Exists(CatalogPath);
+            if (hadOriginal)
+            {
+                backup = CatalogPath + ".backup-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff") +
+                    "-" + Guid.NewGuid().ToString("N")[..8];
+                File.Replace(temp, CatalogPath, backup);
+            }
+            else File.Move(temp, CatalogPath);
+            temp = null;
+
+            try
+            {
+                var persisted = ReadCatalogFile(CatalogPath);
+                if (persisted.Count != _commands.Count)
+                    throw new IOException("После записи изменилось количество команд.");
+            }
+            catch
+            {
+                if (hadOriginal && backup != null && File.Exists(backup)) File.Copy(backup, CatalogPath, true);
+                throw;
+            }
+            SetStatus($"Сохранено и проверено. Команд: {_commands.Count}");
         }
         catch (Exception ex) { SetStatus("Ошибка сохранения: " + ex.Message); }
+        finally
+        {
+            if (temp != null && File.Exists(temp))
+                try { File.Delete(temp); } catch { }
+        }
     }
 
     private void ClearEditor()
