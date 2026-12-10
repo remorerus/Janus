@@ -149,20 +149,45 @@ try {
             aliases = @('sshsmoke')
             shell = 'powershell'
             command = 'Write-Output "ssh persistence smoke"'
+        },
+        @{
+            id = 'vnext-smoke-ssh-window-id'
+            name = 'SSH window focus smoke'
+            phrase = 'ssh window focus smoke'
+            kind = 'window'
+            target = 'AIMP'
+            arguments = 'focus'
+            aliases = @()
+            shell = 'powershell'
+            command = ''
+        },
+        @{
+            id = 'vnext-smoke-ssh-legacy-empty-script-id'
+            name = 'SSH legacy empty script smoke'
+            phrase = 'ssh legacy empty script smoke'
+            kind = 'script'
+            target = ''
+            arguments = ''
+            aliases = @()
+            shell = 'powershell'
+            command = ''
         }
     )
     $sshBody = @{ commands = $sshCommands } | ConvertTo-Json -Depth 8 -Compress
     $sshSaved = Invoke-RestMethod -Uri "http://127.0.0.1:$port/v1/ssh-manager/commands" -Method Put -ContentType 'application/json' -Body $sshBody
-    if ($sshSaved.count -ne 1 -or -not $sshSaved.saved) {
+    if ($sshSaved.count -ne 3 -or -not $sshSaved.saved) {
         throw 'SSH catalog PUT did not confirm the new command.'
     }
 
     $sshLoaded = Invoke-RestMethod -Uri "http://127.0.0.1:$port/v1/ssh-manager/commands" -Method Get
-    if ($sshLoaded.Count -ne 1 -or $sshLoaded[0].id -ne 'vnext-smoke-ssh-id' -or
+    if ($sshLoaded.Count -ne 3 -or $sshLoaded[0].id -ne 'vnext-smoke-ssh-id' -or
         $sshLoaded[0].phrase -ne 'ssh persistence smoke' -or
         $sshLoaded[0].command -ne 'Write-Output "ssh persistence smoke"' -or
-        $sshLoaded[0].aliases.Count -ne 1 -or $sshLoaded[0].aliases[0] -ne 'sshsmoke') {
-        throw 'SSH catalog did not preserve the complete command after save and reload.'
+        $sshLoaded[0].aliases.Count -ne 1 -or $sshLoaded[0].aliases[0] -ne 'sshsmoke' -or
+        $sshLoaded[1].id -ne 'vnext-smoke-ssh-window-id' -or $sshLoaded[1].kind -ne 'window' -or
+        $sshLoaded[2].id -ne 'vnext-smoke-ssh-legacy-empty-script-id' -or $sshLoaded[2].kind -ne 'script' -or
+        $sshLoaded[2].command -ne '') {
+        throw 'SSH catalog did not preserve script, window, and legacy empty-script commands after save and reload.'
     }
 
     $sshCatalogPath = Join-Path $sshData 'commands.json'
@@ -185,11 +210,11 @@ try {
     }
 
     $sshAfterRestore = Invoke-RestMethod -Uri "http://127.0.0.1:$port/v1/ssh-manager/commands" -Method Get
-    if ($sshAfterRestore.Count -ne 1 -or $sshAfterRestore[0].id -ne 'vnext-smoke-ssh-id') {
+    if ($sshAfterRestore.Count -ne 3 -or $sshAfterRestore[0].id -ne 'vnext-smoke-ssh-id') {
         throw 'SSH catalog did not recover after restoring its original test file.'
     }
 
-    Write-Host 'PASS: HTTP startup, Windows catalog safety, SSH save/reload field integrity, and explicit malformed-catalog errors.' -ForegroundColor Green
+    Write-Host 'PASS: HTTP startup, Windows catalog safety, SSH save/reload for script/window/legacy-empty-script commands, and explicit malformed-catalog errors.' -ForegroundColor Green
 }
 finally {
     if ($process -and -not $process.HasExited) {
