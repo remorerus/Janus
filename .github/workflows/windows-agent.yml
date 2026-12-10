@@ -1,10 +1,11 @@
-name: Build RE:Vision Windows Agent Installer
+name: Build RE Vision Windows Agent vNext installer
+
 on:
   push:
-    branches: [revision-windows-agent-prototype, revision-agent-manager-test, revision-windows-agent-integration-test, revision-windows-agent-apk-retry, revision-stability-polish-2026-11-24b, revision-ssh-key-only-2026-11-25, revision-voicebridge-tap-ssh-manager-2026-11-25, revision-win-ssh-web-manager-2026-11-25, revision-windows-agent-media-controls-2026-11-25, revision-voice-windows-controls-2026-11-25, revision-device-card-ssh-approval-2026-11-26, revision-fix-active-ip-agent-status-2026-11-27, revision-pr17-aix-widget-package-2026-12-04]
+    branches:
+      - revision-windows-agent-vnext-loopback-ci-2026-12-04
     paths:
       - 'windows-agent/**'
-      - 'ssh-agent/run-ssh-command.ps1'
       - '.github/workflows/windows-agent.yml'
   pull_request:
     branches:
@@ -13,39 +14,79 @@ on:
       - 'windows-agent/**'
       - '.github/workflows/windows-agent.yml'
   workflow_dispatch:
+
+permissions:
+  contents: read
+
 jobs:
-  build:
+  build-and-test:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install .NET 8 SDK
+        uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - name: Publish self-contained Windows service with Win SSH Agent runner
+
+      - name: Install Inno Setup
         shell: pwsh
         run: |
-          dotnet publish windows-agent/Revision.WindowsAgent/Revision.WindowsAgent.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o windows-agent/publish
-          Copy-Item windows-agent/install-agent.ps1 windows-agent/publish/
-          Copy-Item windows-agent/install-ssh-public-key.ps1 windows-agent/publish/
-          Copy-Item windows-agent/uninstall-agent.ps1 windows-agent/publish/
-          Copy-Item windows-agent/README.md windows-agent/publish/
-          Copy-Item ssh-agent/run-ssh-command.ps1 windows-agent/publish/
-          Compress-Archive -Path windows-agent/publish/* -DestinationPath windows-agent/Revision.WindowsAgent-win-x64.zip -Force
-      - name: Install Inno Setup compiler
-        shell: pwsh
-        run: choco install innosetup --yes --no-progress
-      - name: Build one-click Windows installer
+          choco install innosetup --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed: $LASTEXITCODE" }
+
+      - name: Publish isolated Windows x64 executable
         shell: pwsh
         run: |
+          dotnet publish windows-agent/Revision.WindowsAgent/Revision.WindowsAgent.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o windows-agent/publish
+          if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
+
+      - name: Add side-by-side test scripts
+        shell: pwsh
+        run: |
+          Copy-Item windows-agent/vnext-test/Start-VNext-Test.ps1 windows-agent/publish/
+          Copy-Item windows-agent/vnext-test/Stop-VNext-Test.ps1 windows-agent/publish/
+          Copy-Item windows-agent/vnext-test/README.md windows-agent/publish/
+
+      - name: Smoke test with isolated ports and data
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:GITHUB_WORKSPACE 'windows-agent/publish/Revision.WindowsAgent.exe'
+          & (Join-Path $env:GITHUB_WORKSPACE 'windows-agent/vnext-test/Smoke-Test.ps1') -ExePath $exe
+          if (-not $?) { throw "Smoke test failed." }
+
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path windows-agent/artifacts -Force | Out-Null
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) { throw "Inno Setup compiler not found: $iscc" }
-          & $iscc windows-agent/Revision.WindowsAgent-Setup.iss
-          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
-          if (-not (Test-Path "windows-agent/RE-Vision-Windows-Agent-Setup.exe")) { throw "Setup EXE was not created" }
-      - uses: actions/upload-artifact@v4
+          if (-not (Test-Path -LiteralPath $iscc)) { throw "Inno Setup compiler not found: $iscc" }
+          & $iscc windows-agent/vnext-installer/Revision.WindowsAgent-vNext.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed: $LASTEXITCODE" }
+          $setup = 'windows-agent/artifacts/RE-Vision-Windows-Agent-vNext-Setup-win-x64.exe'
+          if (-not (Test-Path -LiteralPath $setup)) { throw "Installer was not created: $setup" }
+          $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
+          Set-Content -LiteralPath ($setup + '.sha256') -Value ($hash + '  ' + [IO.Path]::GetFileName($setup)) -Encoding ASCII
+          Write-Host "Installer SHA256: $hash"
+
+      - name: Package isolated test ZIP and SHA256
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:GITHUB_WORKSPACE 'windows-agent/artifacts/RE-Vision-Windows-Agent-vNext-Test-win-x64.zip'
+          New-Item -ItemType Directory -Path (Split-Path $zip) -Force | Out-Null
+          Compress-Archive -Path 'windows-agent/publish/*' -DestinationPath $zip -CompressionLevel Optimal -Force
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+          Set-Content -LiteralPath ($zip + '.sha256') -Value ($hash + '  ' + [IO.Path]::GetFileName($zip)) -Encoding ASCII
+
+      - name: Upload installer and isolated test artifacts
+        uses: actions/upload-artifact@v4
         with:
-          name: RE-Vision-Windows-Agent-Installer
+          name: RE-Vision-Windows-Agent-vNext-Installer-win-x64
           path: |
-            windows-agent/RE-Vision-Windows-Agent-Setup.exe
-            windows-agent/Revision.WindowsAgent-win-x64.zip
+            windows-agent/artifacts/RE-Vision-Windows-Agent-vNext-Setup-win-x64.exe
+            windows-agent/artifacts/RE-Vision-Windows-Agent-vNext-Setup-win-x64.exe.sha256
+            windows-agent/artifacts/RE-Vision-Windows-Agent-vNext-Test-win-x64.zip
+            windows-agent/artifacts/RE-Vision-Windows-Agent-vNext-Test-win-x64.zip.sha256
           if-no-files-found: error
+          retention-days: 30

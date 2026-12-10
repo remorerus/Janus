@@ -11,18 +11,34 @@ using Microsoft.Win32;
 using System.Linq;
 using Microsoft.AspNetCore.Http.Json;
 
-const int Port = 47821;
-var dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "RevisionWindowsAgent");
+var port = int.TryParse(Environment.GetEnvironmentVariable("REVISION_AGENT_PORT"), out var configuredPort)
+    && configuredPort is >= 1 and <= 65535 ? configuredPort : 47821;
+var discoveryPort = int.TryParse(Environment.GetEnvironmentVariable("REVISION_AGENT_DISCOVERY_PORT"), out var configuredDiscoveryPort)
+    && configuredDiscoveryPort is >= 0 and <= 65535 ? configuredDiscoveryPort : 47822;
+var commonDataDir = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+var configuredDataDir = Environment.GetEnvironmentVariable("REVISION_AGENT_DATA_DIR");
+var dataDir = Path.GetFullPath(string.IsNullOrWhiteSpace(configuredDataDir)
+    ? Path.Combine(commonDataDir, "RevisionWindowsAgent") : configuredDataDir);
 Directory.CreateDirectory(dataDir);
 var configPath = Path.Combine(dataDir, "agent.json");
 var commandsPath = Path.Combine(dataDir, "commands.json");
-var sshDataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "WinSshAgent");
+var configuredSshDataDir = Environment.GetEnvironmentVariable("REVISION_SSH_DATA_DIR");
+var sshDataDir = Path.GetFullPath(string.IsNullOrWhiteSpace(configuredSshDataDir)
+    ? Path.Combine(commonDataDir, "WinSshAgent") : configuredSshDataDir);
 Directory.CreateDirectory(sshDataDir);
 var sshCommandsPath = Path.Combine(sshDataDir, "commands.json");
 var config = AgentConfig.LoadOrCreate(configPath);
+var serviceName = Environment.GetEnvironmentVariable("REVISION_AGENT_SERVICE_NAME");
+if (string.IsNullOrWhiteSpace(serviceName)) serviceName = "REVisionWindowsAgent";
+var loopbackOnly = bool.TryParse(Environment.GetEnvironmentVariable("REVISION_AGENT_LOOPBACK_ONLY"), out var configuredLoopbackOnly)
+    && configuredLoopbackOnly;
 var builder = WebApplication.CreateBuilder(args);
-builder.Host.UseWindowsService(options => options.ServiceName = "REVisionWindowsAgent");
-builder.WebHost.ConfigureKestrel(options => options.ListenAnyIP(Port));
+builder.Host.UseWindowsService(options => options.ServiceName = serviceName);
+builder.WebHost.ConfigureKestrel(options =>
+{
+    if (loopbackOnly) options.ListenLocalhost(port);
+    else options.ListenAnyIP(port);
+});
 builder.Services.Configure<JsonOptions>(options => options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
 var app = builder.Build();
 var usedNonces = new ConcurrentDictionary<string, DateTimeOffset>();
@@ -43,7 +59,7 @@ app.MapGet("/manager", (HttpContext context) =>
 app.MapGet("/ssh-manager", (HttpContext context) =>
 {
     if (!IsLocal(context)) return Results.NotFound();
-    return Results.Content(GetSshManagerHtml(), "text/html; charset=utf-8");
+    return Results.Redirect("/manager");
 });
 
 app.MapGet("/v1/ssh-manager/commands", (HttpContext context) =>
@@ -187,6 +203,7 @@ app.MapPut("/v1/manager/commands", async (HttpContext context) =>
     var registeredVoicePhrases = new HashSet<string>(StringComparer.Ordinal);
     foreach (var item in request.Commands)
     {
+        var id = string.IsNullOrWhiteSpace(item.Id) ? Guid.NewGuid().ToString("N") : item.Id.Trim();
         var name = (item.Name ?? "").Trim();
         var phrase = (item.Phrase ?? "").Trim();
         var kind = (item.Kind ?? "").Trim().ToLowerInvariant();
@@ -197,7 +214,8 @@ app.MapPut("/v1/manager/commands", async (HttpContext context) =>
             .Where(x => x.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
-        if (name.Length is < 1 or > 80 || phrase.Length is < 1 or > 160 ||
+        if (id.Length is < 1 or > 128 ||
+            name.Length is < 1 or > 80 || phrase.Length is < 1 or > 160 ||
             aliases.Count > 12 || aliases.Any(x => x.Length > 160) ||
             target.Length > 500 || arguments.Length > 500 ||
             kind is not ("app" or "bat" or "close" or "restart" or "media" or "hotkey" or "window"))
@@ -217,7 +235,7 @@ app.MapPut("/v1/manager/commands", async (HttpContext context) =>
         {
             var globalMediaActions = new[] { "GLOBAL_PLAYPAUSE", "GLOBAL_NEXT", "GLOBAL_PREV", "GLOBAL_STOP", "GLOBAL_MUTE", "GLOBAL_VOLUP", "GLOBAL_VOLDWN" };
             var legacyMediaActions = new[] { "/PLAY", "/PAUSE", "/PLAYPAUSE", "/NEXT", "/PREV", "/STOP", "/MUTE", "/VOLUP", "/VOLDWN" };
-            var isGlobal = target.Length == 0 && globalMediaActions.Contains(arguments, StringComparer.Ordinal);
+            var isGlobal = globalMediaActions.Contains(arguments, StringComparer.Ordinal);
             var isLegacyAppCommand = string.Equals(Path.GetExtension(target), ".exe", StringComparison.OrdinalIgnoreCase) && legacyMediaActions.Contains(arguments, StringComparer.Ordinal);
             if (!isGlobal && !isLegacyAppCommand)
                 return Results.BadRequest(new { error = "Выбери системное мультимедиа-действие или укажи EXE и старую команду плеера." });
@@ -242,11 +260,11 @@ app.MapPut("/v1/manager/commands", async (HttpContext context) =>
             var normalizedPhrase = NormalizeVoicePhrase(spokenPhrase);
             if (normalizedPhrase.Length > 0) registeredVoicePhrases.Add(normalizedPhrase);
         }
-        normalized.Add(new AgentCommand(Guid.NewGuid().ToString("N"), name, phrase, kind, target, arguments, aliases));
+        normalized.Add(new AgentCommand(id, name, phrase, kind, target, arguments, aliases));
     }
 
-    CommandCatalog.Save(commandsPath, normalized);
-    return Results.Json(new { saved = true, count = normalized.Count });
+    var backupCreated = CommandCatalog.Save(commandsPath, normalized);
+    return Results.Json(new { saved = true, count = normalized.Count, backupCreated });
 });
 
 
@@ -423,7 +441,7 @@ app.MapGet("/v1/discovery", () => Results.Json(new {
     protocol = "revision-discovery-v1",
     deviceId = config.DeviceId,
     name = config.DeviceName,
-    port = Port,
+    port = port,
     capabilities = new[] { "windows-agent", "ssh" }
 }));
 
@@ -581,7 +599,7 @@ app.MapPost("/v1/pair", async (HttpContext context) =>
     config.ClientSecret = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
     config.PairingCode = "";
     config.Save(configPath);
-    return Results.Json(new PairResponse(config.ClientSecret, "HMAC-SHA256", Port));
+    return Results.Json(new PairResponse(config.ClientSecret, "HMAC-SHA256", port));
 });
 
 app.MapPost("/v1/command/{action}", async (HttpContext context, string action) =>
@@ -756,9 +774,11 @@ app.MapPost("/v1/unpair", (HttpContext context) =>
 
 // UDP broadcast discovery listener. The advertisement is intentionally public
 // and contains only a stable ID, display name, port and capability list.
-_ = Task.Run(async () =>
+if (discoveryPort > 0)
 {
-    using var udp = new UdpClient(new IPEndPoint(IPAddress.Any, 47822));
+    _ = Task.Run(async () =>
+    {
+    using var udp = new UdpClient(new IPEndPoint(IPAddress.Any, discoveryPort));
     app.Lifetime.ApplicationStopping.Register(() => udp.Close());
     while (true)
     {
@@ -773,7 +793,7 @@ _ = Task.Run(async () =>
                 protocol = "revision-discovery-v1",
                 deviceId = config.DeviceId,
                 name = config.DeviceName,
-                port = Port,
+                port = port,
                 capabilities = new[] { "windows-agent", "ssh" }
             }));
             await udp.SendAsync(responseBytes, responseBytes.Length, remote);
@@ -782,9 +802,10 @@ _ = Task.Run(async () =>
         catch (SocketException) { if (app.Lifetime.ApplicationStopping.IsCancellationRequested) break; }
         catch (Exception ex) { Console.Error.WriteLine("LAN discovery responder: " + ex.Message); }
     }
-});
+    });
+}
 
-app.Run($"http://0.0.0.0:{Port}");
+app.Run();
 
 
 static bool StopCatalogProcess(string target, uint sessionId)
@@ -1192,7 +1213,10 @@ static bool LaunchCatalogCommand(AgentCommand command)
         if (sessionId == InvalidSessionId) return false;
         if (string.Equals(command.Kind, "hotkey", StringComparison.OrdinalIgnoreCase))
             return RunPowerShellInSession(sessionId, BuildHotkeyScript(command.Target));
-        if (string.Equals(command.Kind, "media", StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(command.Target))
+        if (string.Equals(command.Kind, "media", StringComparison.OrdinalIgnoreCase) &&
+            (string.IsNullOrWhiteSpace(command.Target) ||
+             new[] { "GLOBAL_PLAYPAUSE", "GLOBAL_NEXT", "GLOBAL_PREV", "GLOBAL_STOP", "GLOBAL_MUTE", "GLOBAL_VOLUP", "GLOBAL_VOLDWN" }
+                 .Contains(command.Arguments, StringComparer.Ordinal)))
             return RunPowerShellInSession(sessionId, BuildMediaKeyScript(command.Arguments));
         if (string.Equals(command.Kind, "window", StringComparison.OrdinalIgnoreCase))
             return RunPowerShellInSession(sessionId, BuildWindowScript(command.Target, command.Arguments));
@@ -1391,7 +1415,7 @@ button{border:0;border-radius:8px;padding:10px 14px;background:#2563eb;color:whi
 .full{grid-column:1/-1}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.item{padding:12px;border:1px solid #374151;border-radius:9px;margin:8px 0;display:flex;justify-content:space-between;gap:12px;align-items:center}.item small{display:block;color:#9ca3af;margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere}.item button{margin:0}.actions{display:flex;gap:6px;flex-wrap:wrap}.note{font-size:13px;line-height:1.5;color:#fcd34d;margin-top:16px}.status{min-height:24px;color:#a7f3d0;margin-top:10px}
 @media(max-width:820px){body{padding:14px}main{grid-template-columns:1fr}.grid2{grid-template-columns:1fr}header{align-items:flex-start;flex-direction:column}}
 </style></head><body>
-<header><div><h1>RE:Vision · SSH Agent</h1><div class="muted">Компьютер, привязка RE:Vision и каталог голосовых SSH-команд</div><nav class="manager-nav"><a href="/manager">Windows Agent</a><a href="/ssh-manager">SSH Agent</a></nav></div><span class="pill">OpenSSH · ключевая авторизация</span></header>
+<header><div><h1>RE:Vision · SSH Agent</h1><div class="muted">Компьютер, привязка RE:Vision и каталог голосовых SSH-команд</div></div><span class="pill">OpenSSH · ключевая авторизация</span></header>
 <main>
 <section class="panel full"><h2>Имя компьютера в сети</h2>
 <div class="grid2"><div><label>Постоянный ID</label><input id="deviceId" readonly></div><div><label>Отображаемое имя</label><input id="deviceName" maxlength="64" placeholder="Например, Студио Локал"></div></div>
@@ -1423,7 +1447,7 @@ button{border:0;border-radius:8px;padding:10px 14px;background:#2563eb;color:whi
 <section class="panel"><h2>Сохранённые SSH-команды</h2><div id="commands" class="muted">Загрузка…</div><button onclick="saveAll()">Сохранить каталог</button><button class="secondary" onclick="loadCommands()">Обновить список</button><div class="muted" style="margin-top:14px;font-size:12px">Файл: %ProgramData%\\WinSshAgent\\commands.json</div></section>
 </main>
 <script>
-let commands=[],editingId=null;
+let commands=[],editingId=null,catalogLoaded=false;
 function el(id){return document.getElementById(id)}
 function msg(t){el('status').textContent=t}
 function splitAliases(s){return [...new Set((s||'').split(/[,;\\n]+/).map(x=>x.trim()).filter(Boolean))]}
@@ -1459,8 +1483,8 @@ function editCommand(id){const c=commands.find(x=>x.id===id);if(!c)return;editin
 function removeCommand(id){commands=commands.filter(x=>x.id!==id);if(editingId===id)clearEditor();render();msg('Команда удалена из редактора. Нажми «Сохранить каталог».')}
 function render(){const root=el('commands');root.replaceChildren();if(!commands.length){root.textContent='Пока команд нет. Добавь первую слева.';return}
  commands.forEach(c=>{const d=document.createElement('div');d.className='item';const info=document.createElement('div');const b=document.createElement('b');b.textContent=c.name;const s=document.createElement('small');s.textContent=c.phrase+(c.aliases?.length?' · '+c.aliases.join(', '):'')+' · '+c.kind+' · '+c.target;info.append(b,s);const actions=document.createElement('div');actions.className='actions';const edit=document.createElement('button');edit.className='secondary';edit.textContent='Изменить';edit.onclick=()=>editCommand(c.id);const del=document.createElement('button');del.className='danger';del.textContent='Удалить';del.onclick=()=>removeCommand(c.id);actions.append(edit,del);d.append(info,actions);root.append(d)})}
-async function loadCommands(){try{const r=await fetch('/v1/ssh-manager/commands',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);commands=(await r.json()).map(x=>({...x,kind:x.kind||'script',target:x.target||'',arguments:x.arguments||'',aliases:x.aliases||[],shell:x.shell||'powershell',command:x.command||''}));render();msg('Каталог загружен: '+commands.length)}catch(e){msg('Не удалось загрузить SSH-каталог: '+e.message)}}
-async function saveAll(){try{const r=await fetch('/v1/ssh-manager/commands',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({commands})});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка сохранения');msg('Сохранено. Команд: '+d.count)}catch(e){msg(e.message)}}
+async function loadCommands(){try{const r=await fetch('/v1/ssh-manager/commands',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const loaded=await r.json();if(!Array.isArray(loaded))throw Error('Сервер вернул каталог не в формате массива. Сохранение заблокировано.');commands=loaded.map(x=>({...x,kind:x.kind||'script',target:x.target||'',arguments:x.arguments||'',aliases:Array.isArray(x.aliases)?x.aliases:[],shell:x.shell||'powershell',command:x.command||''}));catalogLoaded=true;render();msg('Каталог загружен: '+commands.length)}catch(e){catalogLoaded=false;msg('Не удалось загрузить SSH-каталог: '+e.message+' Сохранение заблокировано.')}}
+async function saveAll(){if(!catalogLoaded){msg('Каталог не загружен: сохранение заблокировано, чтобы не затереть команды.');return}try{const expected=commands.length;const r=await fetch('/v1/ssh-manager/commands',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({commands})});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка сохранения');if(d.count!==expected)throw Error('Сервер подтвердил другое количество команд.');await loadCommands();if(!catalogLoaded||commands.length!==expected)throw Error('Контрольная загрузка после сохранения не подтвердила каталог.');msg('Сохранено и проверено. Команд: '+commands.length)}catch(e){msg(e.message)}}
 async function loadIdentity(){try{const r=await fetch('/v1/manager/identity',{cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);el('deviceId').value=d.deviceId;el('deviceName').value=d.name;el('identityStatus').textContent='Имя и постоянный ID загружены.'}catch(e){el('identityStatus').textContent='Ошибка: '+e.message}}
 async function saveIdentity(){try{const r=await fetch('/v1/manager/identity',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:el('deviceName').value.trim()})});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);el('deviceId').value=d.deviceId;el('identityStatus').textContent='Отображаемое имя сохранено: '+d.name}catch(e){el('identityStatus').textContent='Ошибка: '+e.message}}
 async function refreshDeviceState(){await loadIdentity();await loadPairing()}
@@ -1527,6 +1551,107 @@ function startSshRequestPolling(){
 }
 async function handleSshRequest(id,action){try{const r=await fetch('/v1/ssh-key-requests/'+encodeURIComponent(id)+'/'+action,{method:'POST'});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);el('sshRequestStatus').textContent=action==='approve'?'Подключение разрешено.':'Запрос отклонён.';await loadSshRequests()}catch(e){el('sshRequestStatus').textContent=e.message}}
 updateFields();loadIdentity();loadPairing();loadCommands();loadSshServerStatus();startSshRequestPolling();
+let sshRequestPollTimer=null,sshRequestPollInFlight=false;
+async function loadSshServerStatus(){
+ try{
+  const r=await fetch('/v1/ssh-server/status',{cache:'no-store'});
+  const d=await r.json();
+  if(!r.ok)throw Error(d.detail||d.error||'HTTP '+r.status);
+  el('sshServerStatus').textContent=!d.installed?'Служба Windows OpenSSH Server (sshd) не установлена.':(d.running?'SSH-сервер запущен — новые подключения доступны.':'SSH-сервер остановлен — подключения недоступны.');
+ }catch(e){el('sshServerStatus').textContent='Не удалось проверить SSH-сервер: '+e.message}
+}
+async function setSshServer(connect){
+ if(!connect&&!confirm('Остановить SSH-сервер? Все активные SSH-сеансы будут разорваны.'))return;
+ const message=el('sshServerMessage');
+ message.textContent=connect?'Запускаю SSH-сервер…':'Останавливаю SSH-сервер…';
+ try{
+  const r=await fetch(connect?'/v1/ssh-server/connect':'/v1/ssh-server/disconnect',{method:'POST'});
+  const d=await r.json();
+  if(!r.ok)throw Error(d.detail||d.error||'HTTP '+r.status);
+  message.textContent=d.message||'Готово.';
+  await loadSshServerStatus();
+ }catch(e){message.textContent='Ошибка: '+e.message;await loadSshServerStatus()}
+}
+async function loadSshRequests(){
+ if(sshRequestPollInFlight)return;
+ sshRequestPollInFlight=true;
+ try{
+  const r=await fetch('/v1/ssh-key-requests',{cache:'no-store'});
+  if(!r.ok)throw Error('HTTP '+r.status);
+  const items=await r.json(),root=el('sshRequests');
+  root.replaceChildren();
+  if(!items.length){root.textContent='Новых запросов нет.';el('sshRequestStatus').textContent='Проверено: ожидающих запросов нет.';return}
+  items.forEach(x=>{
+   const card=document.createElement('div');card.className='item';
+   const info=document.createElement('div');
+   const title=document.createElement('b');title.textContent=x.deviceName+' просит SSH-доступ';
+   const details=document.createElement('small');details.textContent='Пользователь Windows: '+x.username+' · IP: '+x.remoteAddress+'\\nОтпечаток: '+x.fingerprint;
+   info.append(title,details);
+   const actions=document.createElement('div');actions.className='actions';
+   const yes=document.createElement('button');yes.textContent='Разрешить';yes.onclick=()=>handleSshRequest(x.id,'approve');
+   const no=document.createElement('button');no.className='danger';no.textContent='Отклонить';no.onclick=()=>handleSshRequest(x.id,'reject');
+   actions.append(yes,no);card.append(info,actions);root.append(card);
+  });
+  el('sshRequestStatus').textContent='Ожидают подтверждения: '+items.length;
+ }catch(e){
+  const root=el('sshRequests');
+  if(root)root.textContent='Не удалось загрузить запросы: '+e.message;
+  el('sshRequestStatus').textContent='Повторная проверка будет выполнена автоматически.';
+ }finally{sshRequestPollInFlight=false}
+}
+function scheduleSshRequestPoll(){
+ if(sshRequestPollTimer!==null)clearTimeout(sshRequestPollTimer);
+ sshRequestPollTimer=setTimeout(async()=>{await loadSshRequests();scheduleSshRequestPoll()},1500);
+}
+function startSshRequestPolling(){
+ loadSshRequests().finally(scheduleSshRequestPoll);
+ window.addEventListener('focus',()=>loadSshRequests());
+ window.addEventListener('pageshow',()=>loadSshRequests());
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadSshRequests()});
+}
+async function handleSshRequest(id,action){try{const r=await fetch('/v1/ssh-key-requests/'+encodeURIComponent(id)+'/'+action,{method:'POST'});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);el('sshRequestStatus').textContent=action==='approve'?'Подключение разрешено.':'Запрос отклонён.';await loadSshRequests()}catch(e){el('sshRequestStatus').textContent=e.message}}
+updateFields();loadIdentity();loadPairing();loadCommands();loadSshServerStatus();startSshRequestPolling();
+
+
+let sshCommands=[],sshEditingId=null,sshCatalogLoaded=false;
+
+function sshMsg(t){el('sshCatalogStatus').textContent=t}
+function splitAliases(s){return [...new Set((s||'').split(/[,;\\n]+/).map(x=>x.trim()).filter(Boolean))]}
+function sshUpdateFields(){
+ const k=el('sshKind').value,media=k==='media',hotkey=k==='hotkey',win=k==='window',script=k==='script';
+ el('sshScriptFields').style.display=script?'block':'none';el('sshMediaOptions').style.display=media?'block':'none';el('sshHotkeyOptions').style.display=hotkey?'block':'none';el('sshWindowOptions').style.display=win?'block':'none';
+ el('sshTargetLabel').textContent=hotkey?'':win?'Имя процесса или часть заголовка окна':'Полный путь к файлу';
+ el('sshTargetLabel').style.display=(media||hotkey)?'none':'block';el('sshTarget').style.display=(media||hotkey)?'none':'block';
+ el('sshArgumentsLabel').style.display=(media||hotkey||win||script)?'none':'block';el('sshArguments').style.display=(media||hotkey||win||script)?'none':'block';
+ const hints={app:'Укажи полный путь к EXE.',close:'Укажи полный путь к EXE, процесс которого нужно закрыть.',restart:'Укажи полный путь к EXE.',bat:'Укажи полный путь к BAT-файлу.',media:'Выбери системное мультимедиа-действие.',hotkey:'Примеры: CTRL+C, ALT+F4, WIN+D, CTRL+SHIFT+ESC.',window:'Укажи процесс/часть заголовка и выбери действие с окном.',script:'Старый формат сценария сохранён для совместимости.'};
+ el('sshKindHint').textContent=hints[k]||'';
+}
+function sshClearEditor(){sshEditingId=null;['name','phrase','aliases','target','arguments','scriptCommand','hotkeyCombo'].forEach(x=>el(x).value='');el('sshScriptShell').value='powershell';el('sshKind').value='app';el('sshMediaAction').value='GLOBAL_PLAYPAUSE';el('sshWindowAction').value='focus';el('sshFormTitle').textContent='Добавить команду в каталог';sshUpdateFields()}
+function sshSaveEditor(){
+ const kind=el('sshKind').value,winAction=el('sshWindowAction').value;
+ const target=kind==='hotkey'?el('sshHotkeyCombo').value.trim():(kind==='window'&&['next','previous'].includes(winAction)?'*':(kind==='media'?'':el('sshTarget').value.trim()));
+ const args=kind==='media'?el('sshMediaAction').value:(kind==='window'?winAction:el('sshArguments').value.trim());
+ const c={id:sshEditingId||crypto.randomUUID().replaceAll('-',''),name:el('sshName').value.trim(),phrase:el('sshPhrase').value.trim(),aliases:splitAliases(el('sshAliases').value),kind,target,arguments:args,shell:el('sshScriptShell').value,command:el('sshScriptCommand').value};
+ if(!c.name||!c.phrase){sshMsg('Заполни название и основную голосовую фразу.');return}
+ if(c.aliases.length>12){sshMsg('Можно добавить не более 12 вариантов произнесения.');return}
+ const all=new Set();for(const x of sshCommands){if(x.id===sshEditingId)continue;for(const p of [x.phrase,...(x.aliases||[])])all.add(p.trim().toLocaleLowerCase('ru'))}
+ for(const p of [c.phrase,...c.aliases])if(all.has(p.toLocaleLowerCase('ru'))){sshMsg('Эта фраза уже назначена другой команде: '+p);return}
+ if(['app','bat','restart','close'].includes(kind)&&!target){sshMsg('Укажи полный путь к файлу или EXE.');return}
+ if(kind==='media'&&!args){sshMsg('Выбери действие мультимедиа.');return}
+ if(kind==='hotkey'&&!target){sshMsg('Укажи сочетание клавиш.');return}
+ if(kind==='window'&&!args){sshMsg('Выбери действие с окном.');return}
+ if(kind==='window'&&!['next','previous'].includes(args)&&!target){sshMsg('Укажи имя процесса или часть заголовка окна.');return}
+ if(kind==='script'&&!c.command.trim()){sshMsg('Вставь текст сценария PowerShell или CMD.');return}
+ if(sshEditingId){const i=sshCommands.findIndex(x=>x.id===sshEditingId);if(i>=0)sshCommands[i]=c}else sshCommands.push(c);
+ sshRender();sshClearEditor();sshMsg('Изменение внесено. Нажми «Сохранить каталог».')
+}
+function sshEditCommand(id){const c=sshCommands.find(x=>x.id===id);if(!c)return;sshEditingId=id;el('sshName').value=c.name;el('sshPhrase').value=c.phrase;el('sshAliases').value=(c.aliases||[]).join(', ');el('sshKind').value=c.kind||'script';el('sshTarget').value=c.target||'';el('sshArguments').value=c.arguments||'';el('sshScriptShell').value=c.shell||'powershell';el('sshScriptCommand').value=c.command||'';el('sshHotkeyCombo').value=c.kind==='hotkey'?(c.target||''):'';el('sshMediaAction').value=c.kind==='media'?(c.arguments||'GLOBAL_PLAYPAUSE'):'GLOBAL_PLAYPAUSE';el('sshWindowAction').value=c.kind==='window'?(c.arguments||'focus'):'focus';sshUpdateFields();el('sshFormTitle').textContent='Изменить команду';window.scrollTo({top:0,behavior:'smooth'})}
+function sshRemoveCommand(id){sshCommands=sshCommands.filter(x=>x.id!==id);if(sshEditingId===id)sshClearEditor();sshRender();sshMsg('Команда удалена из редактора. Нажми «Сохранить каталог».')}
+function sshRender(){const root=el('sshCommands');root.replaceChildren();if(!sshCommands.length){root.textContent='Пока команд нет. Добавь первую слева.';return}
+ sshCommands.forEach(c=>{const d=document.createElement('div');d.className='item';const info=document.createElement('div');const b=document.createElement('b');b.textContent=c.name;const s=document.createElement('small');s.textContent=c.phrase+(c.aliases?.length?' · '+c.aliases.join(', '):'')+' · '+c.kind+' · '+c.target;info.append(b,s);const actions=document.createElement('div');actions.className='actions';const edit=document.createElement('button');edit.className='secondary';edit.textContent='Изменить';edit.onclick=()=>sshEditCommand(c.id);const del=document.createElement('button');del.className='danger';del.textContent='Удалить';del.onclick=()=>sshRemoveCommand(c.id);actions.append(edit,del);d.append(info,actions);root.append(d)})}
+async function sshLoadCommands(){try{const r=await fetch('/v1/ssh-manager/commands',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const loaded=await r.json();if(!Array.isArray(loaded))throw Error('Сервер вернул каталог не в формате массива. Сохранение заблокировано.');sshCommands=loaded.map(x=>({...x,kind:x.kind||'script',target:x.target||'',arguments:x.arguments||'',aliases:Array.isArray(x.aliases)?x.aliases:[],shell:x.shell||'powershell',command:x.command||''}));sshCatalogLoaded=true;sshRender();sshMsg('Каталог загружен: '+sshCommands.length)}catch(e){sshCatalogLoaded=false;sshMsg('Не удалось загрузить SSH-каталог: '+e.message+' Сохранение заблокировано.')}}
+async function sshSaveAll(){if(!sshCatalogLoaded){sshMsg('Каталог не загружен: сохранение заблокировано, чтобы не затереть команды.');return}try{const expected=sshCommands.length;const r=await fetch('/v1/ssh-manager/commands',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({commands:sshCommands})});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка сохранения');if(d.count!==expected)throw Error('Сервер подтвердил другое количество команд.');await sshLoadCommands();if(!sshCatalogLoaded||sshCommands.length!==expected)throw Error('Контрольная загрузка после сохранения не подтвердила каталог.');sshMsg('Сохранено и проверено. Команд: '+sshCommands.length)}catch(e){sshMsg(e.message)}}
+
 </script></body></html>
 """;
 
@@ -1537,7 +1662,7 @@ static string GetManagerHtml() => """
 :root{color-scheme:dark;font:15px Segoe UI,Arial;background:#111827;color:#e5e7eb}*{box-sizing:border-box}body{margin:0;padding:28px;max-width:1100px;margin:auto}
 header{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:22px}.muted{color:#9ca3af}.pill{padding:6px 10px;border-radius:20px;background:#263449;color:#a7f3d0}.manager-nav{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}.manager-nav a{color:#bfdbfe;text-decoration:none;border:1px solid #475569;border-radius:8px;padding:7px 11px}.manager-nav a:hover{background:#334155}
 main{display:grid;grid-template-columns:1fr 1.15fr;gap:18px}.panel{background:#1f2937;border:1px solid #374151;border-radius:14px;padding:20px}h1{font-size:23px;margin:0}h2{font-size:18px;margin:0 0 16px}
-label{display:block;color:#cbd5e1;margin:12px 0 6px}input,select{width:100%;padding:11px;border-radius:8px;border:1px solid #4b5563;background:#111827;color:#f9fafb}
+label{display:block;color:#cbd5e1;margin:12px 0 6px}input,select{width:100%;padding:11px;border-radius:8px;border:1px solid #4b5563;background:#111827;color:#f9fafb}textarea{width:100%;min-height:90px;resize:vertical;padding:11px;border-radius:8px;border:1px solid #4b5563;background:#111827;color:#f9fafb;font:13px Segoe UI,Arial}.full{grid-column:1/-1}
 button{border:0;border-radius:8px;padding:10px 14px;background:#2563eb;color:white;font-weight:600;cursor:pointer;margin:8px 6px 0 0}button.secondary{background:#4b5563}button.danger{background:#991b1b}
 .item{padding:12px;border:1px solid #374151;border-radius:9px;margin:8px 0;display:flex;justify-content:space-between;gap:12px;align-items:center}.item small{display:block;color:#9ca3af;margin-top:4px}.item button{margin:0}.note{font-size:13px;line-height:1.5;color:#fcd34d;margin-top:16px}.status{min-height:24px;color:#a7f3d0;margin-top:10px}
 @media(max-width:760px){body{padding:14px}main{grid-template-columns:1fr}header{align-items:flex-start;flex-direction:column}}
@@ -1560,7 +1685,30 @@ button{border:0;border-radius:8px;padding:10px 14px;background:#2563eb;color:whi
 <button id="addCommandButton" onclick="addCommand()">Добавить в список</button><button class="secondary" onclick="clearForm()">Очистить</button>
 <div class="status" id="status"></div>
 <div class="note">Команды запускаются только из этого локального каталога и только в активной пользовательской сессии Windows. Добавляй только проверенные EXE и BAT-файлы.</div>
-</section><section class="panel"><h2>Мои команды</h2><div id="commands" class="muted">Загрузка…</div><button onclick="saveAll()">Сохранить изменения</button><button class="secondary" onclick="loadCommands()">Обновить список</button></section><section class="panel"><h2>Обучить распознавание</h2><div class="muted">Если Ревижн услышал фразу неправильно, выбери правильную команду. После подтверждения ошибочный вариант сохранится как её дополнительный голосовой псевдоним.</div><label>Какую фразу услышал агент</label><input id="correctionPhrase" maxlength="160" placeholder="Например: открой а имп"><label>Какую команду ты имел в виду</label><select id="correctionCommand"><option value="">Сначала загрузи каталог команд</option></select><button type="button" onclick="saveCorrection()">Запомнить исправление</button><div class="status" id="correctionStatus"></div><div class="note">Исправление сохраняется только после твоего подтверждения. Оно не запускает команду и не меняет основную голосовую фразу.</div></section></main>
+</section><section class="panel"><h2>Мои команды</h2><div id="commands" class="muted">Загрузка…</div><button onclick="saveAll()">Сохранить изменения</button><button class="secondary" onclick="loadCommands()">Обновить список</button></section><section class="panel"><h2>Обучить распознавание</h2><div class="muted">Если Ревижн услышал фразу неправильно, выбери правильную команду. После подтверждения ошибочный вариант сохранится как её дополнительный голосовой псевдоним.</div><label>Какую фразу услышал агент</label><input id="correctionPhrase" maxlength="160" placeholder="Например: открой а имп"><label>Какую команду ты имел в виду</label><select id="correctionCommand"><option value="">Сначала загрузи каталог команд</option></select><button type="button" onclick="saveCorrection()">Запомнить исправление</button><div class="status" id="correctionStatus"></div><div class="note">Исправление сохраняется только после твоего подтверждения. Оно не запускает команду и не меняет основную голосовую фразу.</div></section><section class="panel full"><h2>Управление SSH-соединением</h2>
+<div id="sshServerStatus" class="muted">Проверка службы OpenSSH…</div>
+<div class="actions"><button class="danger" onclick="setSshServer(false)">Разорвать соединение</button><button onclick="setSshServer(true)">Подключить заново</button><button class="secondary" onclick="loadSshServerStatus()">Обновить статус</button></div>
+<div class="note">«Разорвать соединение» останавливает Windows OpenSSH Server и завершает активные SSH-сеансы. «Подключить заново» запускает сервер. После запуска следующая команда RE:Vision автоматически создаст новый SSH-сеанс. Привязка и ключи не меняются.</div>
+<div class="status" id="sshServerMessage"></div></section>
+<section class="panel full"><h2>Запросы на SSH-подключение</h2><div id="sshRequests" class="muted">Проверка запросов…</div><div class="status" id="sshRequestStatus"></div></section>
+<section class="panel"><h2 id="sshFormTitle">Добавить команду в каталог</h2>
+<label>Название команды</label><input id="sshName" maxlength="80" placeholder="Например, Запуск AIMP">
+<label>Голосовая фраза</label><input id="sshPhrase" maxlength="160" placeholder="Воспроизведи AIMP">
+<label>Варианты распознавания через запятую</label><input id="sshAliases" maxlength="2000" placeholder="Включи AIMP, Запусти плеер">
+<label>Тип действия</label><select id="sshKind" onchange="sshUpdateFields()">
+<option value="app">Запустить приложение (.exe)</option><option value="close">Закрыть приложение (.exe)</option><option value="restart">Перезапустить приложение (.exe)</option><option value="bat">Запустить BAT-файл</option><option value="media">Управление мультимедиа</option><option value="hotkey">Горячие клавиши</option><option value="window">Управление окнами и фокусом</option><option value="script">Сценарий PowerShell / CMD (совместимость)</option>
+</select>
+<div id="sshMediaOptions" style="display:none"><label>Системное мультимедиа-действие Windows</label><select id="sshMediaAction"><option value="GLOBAL_PLAYPAUSE">Воспроизведение / Пауза</option><option value="GLOBAL_NEXT">Следующий трек</option><option value="GLOBAL_PREV">Предыдущий трек</option><option value="GLOBAL_STOP">Остановить</option><option value="GLOBAL_MUTE">Включить / выключить системный звук</option><option value="GLOBAL_VOLUP">Увеличить системную громкость</option><option value="GLOBAL_VOLDWN">Уменьшить системную громкость</option></select><div class="note">Используются системные мультимедиа-клавиши Windows.</div></div>
+<div id="sshHotkeyOptions" style="display:none"><label>Сочетание клавиш</label><input id="sshHotkeyCombo" maxlength="80" placeholder="CTRL+SHIFT+ESC"></div>
+<div id="sshWindowOptions" style="display:none"><label>Действие с окном</label><select id="sshWindowAction"><option value="focus">Переключиться на окно</option><option value="minimize">Свернуть</option><option value="maximize">Развернуть на весь экран</option><option value="restore">Восстановить окно</option><option value="close">Закрыть окно</option><option value="next">Следующее окно (Alt+Tab)</option><option value="previous">Предыдущее окно (Alt+Shift+Tab)</option></select></div>
+<label id="sshTargetLabel">Полный путь к файлу / имя процесса или окна</label><input id="sshTarget" maxlength="500" placeholder="C:\Program Files\AIMP\AIMP.exe">
+<label id="sshArgumentsLabel">Аргументы запуска (необязательно)</label><input id="sshArguments" maxlength="500" placeholder="--fullscreen">
+<div id="sshScriptFields" style="display:none"><label>Оболочка сценария</label><select id="sshScriptShell"><option value="powershell">PowerShell</option><option value="cmd">CMD</option></select><label>Текст сценария</label><textarea id="sshScriptCommand" maxlength="12000" spellcheck="false"></textarea></div><div class="note" id="sshKindHint">Для запуска укажи полный путь к EXE.</div>
+<div class="actions"><button onclick="sshSaveEditor()">Сохранить команду</button><button class="secondary" onclick="sshClearEditor()">Новая команда</button></div><div class="status" id="sshCatalogStatus"></div>
+<div class="note">Команды выполняются по SSH от имени указанного Windows-пользователя. Добавляй только доверенные приложения и действия.</div>
+</section>
+<section class="panel"><h2>Сохранённые SSH-команды</h2><div id="sshCommands" class="muted">Загрузка…</div><button onclick="sshSaveAll()">Сохранить каталог</button><button class="secondary" onclick="sshLoadCommands()">Обновить список</button><div class="muted" style="margin-top:14px;font-size:12px">Файл: %ProgramData%\\WinSshAgent\\commands.json</div></section>
+</main>
 <script>
 let commands=[],editingIndex=-1;
 function el(id){return document.getElementById(id)}
@@ -1638,11 +1786,15 @@ function removeCommand(i){commands.splice(i,1);if(editingIndex===i)clearForm();e
 function render(){const select=el('correctionCommand');if(select){const chosen=select.value;select.innerHTML='';const empty=document.createElement('option');empty.value='';empty.textContent='Выбери команду';select.append(empty);commands.forEach(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.name+' — '+c.phrase;select.append(o)});if(commands.some(c=>c.id===chosen))select.value=chosen}const root=el('commands');if(!commands.length){root.textContent='Пока команд нет. Добавь первую слева.';return}
 root.innerHTML='';commands.forEach((c,i)=>{const d=document.createElement('div');d.className='item';const info=document.createElement('div');const b=document.createElement('b');b.textContent=c.name;const s=document.createElement('small');const kindLabel={media:'Мультимедиа',hotkey:'Горячие клавиши',window:'Управление окнами',bat:'BAT',close:'Закрытие EXE',restart:'Перезапуск EXE',app:'Запуск EXE'}[c.kind]||c.kind;s.textContent=c.phrase+' · '+kindLabel+' · '+(c.kind==='hotkey'?c.target:(c.kind==='window'?(c.target==='*'?'':c.target+' · ')+c.arguments:c.target+(c.kind==='media'?' · '+c.arguments:'')))+((c.aliases&&c.aliases.length)?' · Варианты: '+c.aliases.join(', '):'');info.append(b,s);const actions=document.createElement('div');actions.className='actions';const edit=document.createElement('button');edit.className='secondary';edit.textContent='Изменить';edit.onclick=()=>editCommand(i);const btn=document.createElement('button');btn.className='danger';btn.textContent='Удалить';btn.onclick=()=>removeCommand(i);actions.append(edit,btn);d.append(info,actions);root.append(d)})}
 async function loadCommands(){try{const r=await fetch('/v1/manager/commands');if(!r.ok)throw Error();commands=await r.json();render();msg('Каталог загружен.')}catch(e){msg('Не удалось загрузить каталог. Открой панель локально на STUDIO PC.')}}
-async function saveAll(){try{const r=await fetch('/v1/manager/commands',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({commands})});const data=await r.json();if(!r.ok)throw Error(data.error||'Ошибка сохранения');msg('Сохранено. Команд в каталоге: '+data.count)}catch(e){msg(e.message)}}
+async function saveAll(){const expectedCount=commands.length;try{const r=await fetch('/v1/manager/commands',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({commands})});const data=await r.json();if(!r.ok)throw Error(data.error||'Ошибка сохранения');const verify=await fetch('/v1/manager/commands',{cache:'no-store'});if(!verify.ok)throw Error('Контрольное чтение завершилось с HTTP '+verify.status);const saved=await verify.json();if(data.count!==expectedCount||saved.length!==expectedCount)throw Error('Количество команд после сохранения не совпало с отправленным.');commands=saved;render();msg('Сохранено и проверено: '+saved.length+' команд.'+(data.backupCreated?' Предыдущая версия сохранена в резервной копии.':''))}catch(e){msg('Не удалось сохранить каталог: '+e.message)}}
 async function saveCorrection(){const status=el('correctionStatus');try{const heardPhrase=el('correctionPhrase').value.trim(),commandId=el('correctionCommand').value;if(!heardPhrase||!commandId)throw Error('Заполни фразу и выбери правильную команду.');const r=await fetch('/v1/manager/voice-corrections',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({heardPhrase,commandId})});const data=await r.json();if(!r.ok)throw Error(data.error||'Не удалось сохранить исправление');el('correctionPhrase').value='';await loadCommands();status.textContent=data.alreadyKnown?'Этот вариант уже известен.':'Запомнил вариант для команды «'+data.command+'». Теперь его можно произнести.'}catch(e){status.textContent=e.message}}
 loadCommands();
 loadIdentity();
 loadPairing();
+sshUpdateFields();
+sshLoadCommands();
+loadSshServerStatus();
+startSshRequestPolling();
 </script></body></html>
 """;
 
@@ -1702,18 +1854,147 @@ sealed record SshCommandEntry(string Id, string Name, string Phrase, string Kind
 
 sealed class SshCommandCatalog
 {
+    private static List<SshCommandEntry> ReadValid(string filePath)
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(filePath));
+        if (document.RootElement.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException("Корень каталога должен быть JSON-массивом команд.");
+
+        var result = new List<SshCommandEntry>();
+        foreach (var row in document.RootElement.EnumerateArray())
+        {
+            if (row.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("В каталоге обнаружена запись неверного формата.");
+            string Value(params string[] names)
+            {
+                foreach (var name in names)
+                    if (row.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String)
+                        return value.GetString() ?? "";
+                return "";
+            }
+
+            var id = Value("id", "Id");
+            var name = Value("name", "Name");
+            var phrase = Value("phrase", "Phrase");
+            var kind = Value("kind", "Kind");
+            var target = Value("target", "Target");
+            var arguments = Value("arguments", "Arguments");
+            var shell = Value("shell", "Shell");
+            var command = Value("command", "Command");
+            var action = Value("action", "Action");
+            var executable = Value("executable", "Executable");
+            var processName = Value("processName", "ProcessName");
+
+            if (string.IsNullOrWhiteSpace(kind))
+                kind = action.ToLowerInvariant() switch
+                {
+                    "launch" => "app",
+                    "close" => "close",
+                    "restart" => "restart",
+                    "script" => "script",
+                    "bat" => "bat",
+                    _ => "script"
+                };
+            if (string.IsNullOrWhiteSpace(target))
+                target = !string.IsNullOrWhiteSpace(executable) ? executable : processName;
+
+            var aliases = new List<string>();
+            if (row.TryGetProperty("aliases", out var aliasesElement) ||
+                row.TryGetProperty("Aliases", out aliasesElement))
+            {
+                if (aliasesElement.ValueKind == JsonValueKind.Array)
+                    aliases.AddRange(aliasesElement.EnumerateArray()
+                        .Where(x => x.ValueKind == JsonValueKind.String)
+                        .Select(x => x.GetString() ?? "")
+                        .Where(x => !string.IsNullOrWhiteSpace(x)));
+            }
+
+            if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(phrase))
+                throw new InvalidDataException("В каталоге найдена команда без названия или голосовой фразы.");
+            result.Add(new SshCommandEntry(
+                string.IsNullOrWhiteSpace(id) ? Guid.NewGuid().ToString("N") : id,
+                name, phrase, kind, target, arguments, aliases,
+                string.IsNullOrWhiteSpace(shell) ? "powershell" : shell, command));
+        }
+        return result;
+    }
+
     public static List<SshCommandEntry> Load(string path)
     {
         if (!File.Exists(path)) return new();
-        try { return JsonSerializer.Deserialize<List<SshCommandEntry>>(File.ReadAllText(path)) ?? new(); }
-        catch { return new(); }
+        try { return ReadValid(path); }
+        catch (Exception original)
+        {
+            var directory = Path.GetDirectoryName(path);
+            var fileName = Path.GetFileName(path);
+            if (!string.IsNullOrWhiteSpace(directory) && Directory.Exists(directory))
+            {
+                foreach (var backup in Directory.GetFiles(directory, fileName + ".backup-*")
+                    .OrderByDescending(File.GetLastWriteTimeUtc))
+                {
+                    try { return ReadValid(backup); } catch { }
+                }
+            }
+            throw new InvalidDataException(
+                "Не удалось прочитать SSH-каталог. Исходный файл не изменён; действующая резервная копия не найдена.",
+                original);
+        }
     }
+
     public static void Save(string path, List<SshCommandEntry> commands)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(commands, new JsonSerializerOptions { WriteIndented = true }));
-        File.Move(temp, path, true);
+        var directory = Path.GetDirectoryName(path);
+        if (string.IsNullOrWhiteSpace(directory))
+            throw new InvalidOperationException("Не удалось определить каталог SSH-команд.");
+        if (commands == null || commands.Count > 100)
+            throw new InvalidDataException("Некорректный список SSH-команд.");
+        Directory.CreateDirectory(directory);
+
+        var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var backupPath = path + ".backup-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff") +
+            "-" + Guid.NewGuid().ToString("N")[..8];
+        var json = JsonSerializer.Serialize(commands, new JsonSerializerOptions { WriteIndented = true });
+        var bytes = new UTF8Encoding(false).GetBytes(json);
+        try
+        {
+            using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write,
+                       FileShare.None, 4096, FileOptions.WriteThrough))
+            {
+                stream.Write(bytes, 0, bytes.Length);
+                stream.Flush(true);
+            }
+
+            var verified = ReadValid(temporaryPath);
+            if (verified.Count != commands.Count ||
+                verified.Where((item, index) => item.Id != commands[index].Id ||
+                    item.Phrase != commands[index].Phrase || item.Kind != commands[index].Kind ||
+                    item.Target != commands[index].Target || item.Arguments != commands[index].Arguments ||
+                    item.Command != commands[index].Command).Any())
+                throw new IOException("Контрольное чтение временного SSH-каталога не совпало с исходным списком.");
+
+            var hadOriginal = File.Exists(path);
+            if (hadOriginal) File.Replace(temporaryPath, path, backupPath);
+            else File.Move(temporaryPath, path);
+
+            try
+            {
+                var persisted = ReadValid(path);
+                if (persisted.Count != commands.Count)
+                    throw new IOException("После записи изменилось количество SSH-команд.");
+            }
+            catch
+            {
+                if (hadOriginal && File.Exists(backupPath)) File.Copy(backupPath, path, true);
+                throw;
+            }
+        }
+        finally
+        {
+            if (File.Exists(temporaryPath))
+            {
+                try { File.Delete(temporaryPath); } catch { }
+            }
+        }
     }
 }
 
@@ -1722,7 +2003,7 @@ sealed record PairRequest(string Code);
 sealed record PairResponse(string ClientSecret, string Authentication, int Port);
 sealed record CommandCatalogRequest(List<AgentCommandInput>? Commands);
 sealed record AgentCommandInput(string? Name, string? Phrase, string? Kind, string? Target, string? Arguments,
-    List<string>? Aliases = null);
+    List<string>? Aliases = null, string? Id = null);
 sealed record AgentCommand(string Id, string Name, string Phrase, string Kind, string Target, string Arguments,
     List<string>? Aliases = null);
 
@@ -1731,14 +2012,64 @@ sealed class CommandCatalog
     public static List<AgentCommand> Load(string path)
     {
         if (!File.Exists(path)) return new List<AgentCommand>();
-        try { return JsonSerializer.Deserialize<List<AgentCommand>>(File.ReadAllText(path)) ?? new(); }
-        catch { return new(); }
+        try
+        {
+            return JsonSerializer.Deserialize<List<AgentCommand>>(File.ReadAllText(path))
+                ?? throw new InvalidDataException("Каталог Windows Agent содержит пустое значение вместо массива команд.");
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidDataException(
+                "Не удалось прочитать commands.json. Файл оставлен без изменений; проверь его резервную копию.",
+                ex);
+        }
     }
-    public static void Save(string path, List<AgentCommand> commands)
+
+    public static bool Save(string path, List<AgentCommand> commands)
     {
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(commands, new JsonSerializerOptions { WriteIndented = true }));
-        File.Move(temp, path, true);
+        var directory = Path.GetDirectoryName(path);
+        if (string.IsNullOrWhiteSpace(directory))
+            throw new InvalidOperationException("Не удалось определить каталог для commands.json.");
+        Directory.CreateDirectory(directory);
+
+        var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var json = JsonSerializer.Serialize(commands, new JsonSerializerOptions { WriteIndented = true });
+        var bytes = new UTF8Encoding(false).GetBytes(json);
+        var backupCreated = false;
+
+        try
+        {
+            using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write,
+                       FileShare.None, 4096, FileOptions.WriteThrough))
+            {
+                stream.Write(bytes, 0, bytes.Length);
+                stream.Flush(true);
+            }
+
+            if (File.Exists(path))
+            {
+                var backupPath = path + ".backup-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff") +
+                    "-" + Guid.NewGuid().ToString("N")[..8];
+                File.Replace(temporaryPath, path, backupPath);
+                backupCreated = true;
+            }
+            else
+            {
+                File.Move(temporaryPath, path);
+            }
+
+            var persisted = JsonSerializer.Deserialize<List<AgentCommand>>(File.ReadAllText(path));
+            if (persisted is null || persisted.Count != commands.Count)
+                throw new IOException("Контрольное чтение commands.json не подтвердило сохранённый список.");
+            return backupCreated;
+        }
+        finally
+        {
+            if (File.Exists(temporaryPath))
+            {
+                try { File.Delete(temporaryPath); } catch { }
+            }
+        }
     }
 }
 
