@@ -298,7 +298,8 @@ internal sealed class ManagerForm : Form
                         item.Shell != _commands[index].Shell || item.Command != _commands[index].Command ||
                         item.Action != _commands[index].Action || item.Executable != _commands[index].Executable ||
                         item.Arguments != _commands[index].Arguments || item.WorkingDirectory != _commands[index].WorkingDirectory ||
-                        item.ProcessName != _commands[index].ProcessName || item.DeviceName != _commands[index].DeviceName).Any())
+                        item.ProcessName != _commands[index].ProcessName || item.DeviceName != _commands[index].DeviceName ||
+                        item.Comment != _commands[index].Comment).Any())
                     throw new IOException("После записи поля каталога не совпали с исходным списком.");
             }
             catch
