@@ -37,6 +37,13 @@ try {
         throw ("Agent failed to start. " + $logs)
     }
 
+    $managerPage = Invoke-WebRequest -Uri "http://127.0.0.1:$port/manager" -UseBasicParsing
+    foreach ($requiredText in @('Мои команды', 'Сохранённые SSH-команды', 'Управление SSH-соединением', 'Запросы на SSH-подключение')) {
+        if ($managerPage.Content -notmatch [regex]::Escape($requiredText)) {
+            throw "Unified manager page is missing section: $requiredText"
+        }
+    }
+
     $commands = @(
         @{
             id = 'vnext-smoke-app-id'

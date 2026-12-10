@@ -59,7 +59,7 @@ app.MapGet("/manager", (HttpContext context) =>
 app.MapGet("/ssh-manager", (HttpContext context) =>
 {
     if (!IsLocal(context)) return Results.NotFound();
-    return Results.Content(GetSshManagerHtml(), "text/html; charset=utf-8");
+    return Results.Redirect("/manager");
 });
 
 app.MapGet("/v1/ssh-manager/commands", (HttpContext context) =>
@@ -1415,7 +1415,7 @@ button{border:0;border-radius:8px;padding:10px 14px;background:#2563eb;color:whi
 .full{grid-column:1/-1}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.item{padding:12px;border:1px solid #374151;border-radius:9px;margin:8px 0;display:flex;justify-content:space-between;gap:12px;align-items:center}.item small{display:block;color:#9ca3af;margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere}.item button{margin:0}.actions{display:flex;gap:6px;flex-wrap:wrap}.note{font-size:13px;line-height:1.5;color:#fcd34d;margin-top:16px}.status{min-height:24px;color:#a7f3d0;margin-top:10px}
 @media(max-width:820px){body{padding:14px}main{grid-template-columns:1fr}.grid2{grid-template-columns:1fr}header{align-items:flex-start;flex-direction:column}}
 </style></head><body>
-<header><div><h1>RE:Vision · SSH Agent</h1><div class="muted">Компьютер, привязка RE:Vision и каталог голосовых SSH-команд</div><nav class="manager-nav"><a href="/manager">Windows Agent</a><a href="/ssh-manager">SSH Agent</a></nav></div><span class="pill">OpenSSH · ключевая авторизация</span></header>
+<header><div><h1>RE:Vision · SSH Agent</h1><div class="muted">Компьютер, привязка RE:Vision и каталог голосовых SSH-команд</div></div><span class="pill">OpenSSH · ключевая авторизация</span></header>
 <main>
 <section class="panel full"><h2>Имя компьютера в сети</h2>
 <div class="grid2"><div><label>Постоянный ID</label><input id="deviceId" readonly></div><div><label>Отображаемое имя</label><input id="deviceName" maxlength="64" placeholder="Например, Студио Локал"></div></div>
@@ -1551,6 +1551,107 @@ function startSshRequestPolling(){
 }
 async function handleSshRequest(id,action){try{const r=await fetch('/v1/ssh-key-requests/'+encodeURIComponent(id)+'/'+action,{method:'POST'});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);el('sshRequestStatus').textContent=action==='approve'?'Подключение разрешено.':'Запрос отклонён.';await loadSshRequests()}catch(e){el('sshRequestStatus').textContent=e.message}}
 updateFields();loadIdentity();loadPairing();loadCommands();loadSshServerStatus();startSshRequestPolling();
+let sshRequestPollTimer=null,sshRequestPollInFlight=false;
+async function loadSshServerStatus(){
+ try{
+  const r=await fetch('/v1/ssh-server/status',{cache:'no-store'});
+  const d=await r.json();
+  if(!r.ok)throw Error(d.detail||d.error||'HTTP '+r.status);
+  el('sshServerStatus').textContent=!d.installed?'Служба Windows OpenSSH Server (sshd) не установлена.':(d.running?'SSH-сервер запущен — новые подключения доступны.':'SSH-сервер остановлен — подключения недоступны.');
+ }catch(e){el('sshServerStatus').textContent='Не удалось проверить SSH-сервер: '+e.message}
+}
+async function setSshServer(connect){
+ if(!connect&&!confirm('Остановить SSH-сервер? Все активные SSH-сеансы будут разорваны.'))return;
+ const message=el('sshServerMessage');
+ message.textContent=connect?'Запускаю SSH-сервер…':'Останавливаю SSH-сервер…';
+ try{
+  const r=await fetch(connect?'/v1/ssh-server/connect':'/v1/ssh-server/disconnect',{method:'POST'});
+  const d=await r.json();
+  if(!r.ok)throw Error(d.detail||d.error||'HTTP '+r.status);
+  message.textContent=d.message||'Готово.';
+  await loadSshServerStatus();
+ }catch(e){message.textContent='Ошибка: '+e.message;await loadSshServerStatus()}
+}
+async function loadSshRequests(){
+ if(sshRequestPollInFlight)return;
+ sshRequestPollInFlight=true;
+ try{
+  const r=await fetch('/v1/ssh-key-requests',{cache:'no-store'});
+  if(!r.ok)throw Error('HTTP '+r.status);
+  const items=await r.json(),root=el('sshRequests');
+  root.replaceChildren();
+  if(!items.length){root.textContent='Новых запросов нет.';el('sshRequestStatus').textContent='Проверено: ожидающих запросов нет.';return}
+  items.forEach(x=>{
+   const card=document.createElement('div');card.className='item';
+   const info=document.createElement('div');
+   const title=document.createElement('b');title.textContent=x.deviceName+' просит SSH-доступ';
+   const details=document.createElement('small');details.textContent='Пользователь Windows: '+x.username+' · IP: '+x.remoteAddress+'\\nОтпечаток: '+x.fingerprint;
+   info.append(title,details);
+   const actions=document.createElement('div');actions.className='actions';
+   const yes=document.createElement('button');yes.textContent='Разрешить';yes.onclick=()=>handleSshRequest(x.id,'approve');
+   const no=document.createElement('button');no.className='danger';no.textContent='Отклонить';no.onclick=()=>handleSshRequest(x.id,'reject');
+   actions.append(yes,no);card.append(info,actions);root.append(card);
+  });
+  el('sshRequestStatus').textContent='Ожидают подтверждения: '+items.length;
+ }catch(e){
+  const root=el('sshRequests');
+  if(root)root.textContent='Не удалось загрузить запросы: '+e.message;
+  el('sshRequestStatus').textContent='Повторная проверка будет выполнена автоматически.';
+ }finally{sshRequestPollInFlight=false}
+}
+function scheduleSshRequestPoll(){
+ if(sshRequestPollTimer!==null)clearTimeout(sshRequestPollTimer);
+ sshRequestPollTimer=setTimeout(async()=>{await loadSshRequests();scheduleSshRequestPoll()},1500);
+}
+function startSshRequestPolling(){
+ loadSshRequests().finally(scheduleSshRequestPoll);
+ window.addEventListener('focus',()=>loadSshRequests());
+ window.addEventListener('pageshow',()=>loadSshRequests());
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadSshRequests()});
+}
+async function handleSshRequest(id,action){try{const r=await fetch('/v1/ssh-key-requests/'+encodeURIComponent(id)+'/'+action,{method:'POST'});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);el('sshRequestStatus').textContent=action==='approve'?'Подключение разрешено.':'Запрос отклонён.';await loadSshRequests()}catch(e){el('sshRequestStatus').textContent=e.message}}
+updateFields();loadIdentity();loadPairing();loadCommands();loadSshServerStatus();startSshRequestPolling();
+
+
+let sshCommands=[],sshEditingId=null,sshCatalogLoaded=false;
+
+function sshMsg(t){el('sshCatalogStatus').textContent=t}
+function splitAliases(s){return [...new Set((s||'').split(/[,;\\n]+/).map(x=>x.trim()).filter(Boolean))]}
+function sshUpdateFields(){
+ const k=el('sshKind').value,media=k==='media',hotkey=k==='hotkey',win=k==='window',script=k==='script';
+ el('sshScriptFields').style.display=script?'block':'none';el('sshMediaOptions').style.display=media?'block':'none';el('sshHotkeyOptions').style.display=hotkey?'block':'none';el('sshWindowOptions').style.display=win?'block':'none';
+ el('sshTargetLabel').textContent=hotkey?'':win?'Имя процесса или часть заголовка окна':'Полный путь к файлу';
+ el('sshTargetLabel').style.display=(media||hotkey)?'none':'block';el('sshTarget').style.display=(media||hotkey)?'none':'block';
+ el('sshArgumentsLabel').style.display=(media||hotkey||win||script)?'none':'block';el('sshArguments').style.display=(media||hotkey||win||script)?'none':'block';
+ const hints={app:'Укажи полный путь к EXE.',close:'Укажи полный путь к EXE, процесс которого нужно закрыть.',restart:'Укажи полный путь к EXE.',bat:'Укажи полный путь к BAT-файлу.',media:'Выбери системное мультимедиа-действие.',hotkey:'Примеры: CTRL+C, ALT+F4, WIN+D, CTRL+SHIFT+ESC.',window:'Укажи процесс/часть заголовка и выбери действие с окном.',script:'Старый формат сценария сохранён для совместимости.'};
+ el('sshKindHint').textContent=hints[k]||'';
+}
+function sshClearEditor(){sshEditingId=null;['name','phrase','aliases','target','arguments','scriptCommand','hotkeyCombo'].forEach(x=>el(x).value='');el('sshScriptShell').value='powershell';el('sshKind').value='app';el('sshMediaAction').value='GLOBAL_PLAYPAUSE';el('sshWindowAction').value='focus';el('sshFormTitle').textContent='Добавить команду в каталог';sshUpdateFields()}
+function sshSaveEditor(){
+ const kind=el('sshKind').value,winAction=el('sshWindowAction').value;
+ const target=kind==='hotkey'?el('sshHotkeyCombo').value.trim():(kind==='window'&&['next','previous'].includes(winAction)?'*':(kind==='media'?'':el('sshTarget').value.trim()));
+ const args=kind==='media'?el('sshMediaAction').value:(kind==='window'?winAction:el('sshArguments').value.trim());
+ const c={id:sshEditingId||crypto.randomUUID().replaceAll('-',''),name:el('sshName').value.trim(),phrase:el('sshPhrase').value.trim(),aliases:splitAliases(el('sshAliases').value),kind,target,arguments:args,shell:el('sshScriptShell').value,command:el('sshScriptCommand').value};
+ if(!c.name||!c.phrase){sshMsg('Заполни название и основную голосовую фразу.');return}
+ if(c.aliases.length>12){sshMsg('Можно добавить не более 12 вариантов произнесения.');return}
+ const all=new Set();for(const x of sshCommands){if(x.id===sshEditingId)continue;for(const p of [x.phrase,...(x.aliases||[])])all.add(p.trim().toLocaleLowerCase('ru'))}
+ for(const p of [c.phrase,...c.aliases])if(all.has(p.toLocaleLowerCase('ru'))){sshMsg('Эта фраза уже назначена другой команде: '+p);return}
+ if(['app','bat','restart','close'].includes(kind)&&!target){sshMsg('Укажи полный путь к файлу или EXE.');return}
+ if(kind==='media'&&!args){sshMsg('Выбери действие мультимедиа.');return}
+ if(kind==='hotkey'&&!target){sshMsg('Укажи сочетание клавиш.');return}
+ if(kind==='window'&&!args){sshMsg('Выбери действие с окном.');return}
+ if(kind==='window'&&!['next','previous'].includes(args)&&!target){sshMsg('Укажи имя процесса или часть заголовка окна.');return}
+ if(kind==='script'&&!c.command.trim()){sshMsg('Вставь текст сценария PowerShell или CMD.');return}
+ if(sshEditingId){const i=sshCommands.findIndex(x=>x.id===sshEditingId);if(i>=0)sshCommands[i]=c}else sshCommands.push(c);
+ sshRender();sshClearEditor();sshMsg('Изменение внесено. Нажми «Сохранить каталог».')
+}
+function sshEditCommand(id){const c=sshCommands.find(x=>x.id===id);if(!c)return;sshEditingId=id;el('sshName').value=c.name;el('sshPhrase').value=c.phrase;el('sshAliases').value=(c.aliases||[]).join(', ');el('sshKind').value=c.kind||'script';el('sshTarget').value=c.target||'';el('sshArguments').value=c.arguments||'';el('sshScriptShell').value=c.shell||'powershell';el('sshScriptCommand').value=c.command||'';el('sshHotkeyCombo').value=c.kind==='hotkey'?(c.target||''):'';el('sshMediaAction').value=c.kind==='media'?(c.arguments||'GLOBAL_PLAYPAUSE'):'GLOBAL_PLAYPAUSE';el('sshWindowAction').value=c.kind==='window'?(c.arguments||'focus'):'focus';sshUpdateFields();el('sshFormTitle').textContent='Изменить команду';window.scrollTo({top:0,behavior:'smooth'})}
+function sshRemoveCommand(id){sshCommands=sshCommands.filter(x=>x.id!==id);if(sshEditingId===id)sshClearEditor();sshRender();sshMsg('Команда удалена из редактора. Нажми «Сохранить каталог».')}
+function sshRender(){const root=el('sshCommands');root.replaceChildren();if(!sshCommands.length){root.textContent='Пока команд нет. Добавь первую слева.';return}
+ sshCommands.forEach(c=>{const d=document.createElement('div');d.className='item';const info=document.createElement('div');const b=document.createElement('b');b.textContent=c.name;const s=document.createElement('small');s.textContent=c.phrase+(c.aliases?.length?' · '+c.aliases.join(', '):'')+' · '+c.kind+' · '+c.target;info.append(b,s);const actions=document.createElement('div');actions.className='actions';const edit=document.createElement('button');edit.className='secondary';edit.textContent='Изменить';edit.onclick=()=>sshEditCommand(c.id);const del=document.createElement('button');del.className='danger';del.textContent='Удалить';del.onclick=()=>sshRemoveCommand(c.id);actions.append(edit,del);d.append(info,actions);root.append(d)})}
+async function sshLoadCommands(){try{const r=await fetch('/v1/ssh-manager/commands',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const loaded=await r.json();if(!Array.isArray(loaded))throw Error('Сервер вернул каталог не в формате массива. Сохранение заблокировано.');sshCommands=loaded.map(x=>({...x,kind:x.kind||'script',target:x.target||'',arguments:x.arguments||'',aliases:Array.isArray(x.aliases)?x.aliases:[],shell:x.shell||'powershell',command:x.command||''}));sshCatalogLoaded=true;sshRender();sshMsg('Каталог загружен: '+sshCommands.length)}catch(e){sshCatalogLoaded=false;sshMsg('Не удалось загрузить SSH-каталог: '+e.message+' Сохранение заблокировано.')}}
+async function sshSaveAll(){if(!sshCatalogLoaded){sshMsg('Каталог не загружен: сохранение заблокировано, чтобы не затереть команды.');return}try{const expected=sshCommands.length;const r=await fetch('/v1/ssh-manager/commands',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({commands:sshCommands})});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка сохранения');if(d.count!==expected)throw Error('Сервер подтвердил другое количество команд.');await sshLoadCommands();if(!sshCatalogLoaded||sshCommands.length!==expected)throw Error('Контрольная загрузка после сохранения не подтвердила каталог.');sshMsg('Сохранено и проверено. Команд: '+sshCommands.length)}catch(e){sshMsg(e.message)}}
+
 </script></body></html>
 """;
 
@@ -1561,7 +1662,7 @@ static string GetManagerHtml() => """
 :root{color-scheme:dark;font:15px Segoe UI,Arial;background:#111827;color:#e5e7eb}*{box-sizing:border-box}body{margin:0;padding:28px;max-width:1100px;margin:auto}
 header{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:22px}.muted{color:#9ca3af}.pill{padding:6px 10px;border-radius:20px;background:#263449;color:#a7f3d0}.manager-nav{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}.manager-nav a{color:#bfdbfe;text-decoration:none;border:1px solid #475569;border-radius:8px;padding:7px 11px}.manager-nav a:hover{background:#334155}
 main{display:grid;grid-template-columns:1fr 1.15fr;gap:18px}.panel{background:#1f2937;border:1px solid #374151;border-radius:14px;padding:20px}h1{font-size:23px;margin:0}h2{font-size:18px;margin:0 0 16px}
-label{display:block;color:#cbd5e1;margin:12px 0 6px}input,select{width:100%;padding:11px;border-radius:8px;border:1px solid #4b5563;background:#111827;color:#f9fafb}
+label{display:block;color:#cbd5e1;margin:12px 0 6px}input,select{width:100%;padding:11px;border-radius:8px;border:1px solid #4b5563;background:#111827;color:#f9fafb}textarea{width:100%;min-height:90px;resize:vertical;padding:11px;border-radius:8px;border:1px solid #4b5563;background:#111827;color:#f9fafb;font:13px Segoe UI,Arial}.full{grid-column:1/-1}
 button{border:0;border-radius:8px;padding:10px 14px;background:#2563eb;color:white;font-weight:600;cursor:pointer;margin:8px 6px 0 0}button.secondary{background:#4b5563}button.danger{background:#991b1b}
 .item{padding:12px;border:1px solid #374151;border-radius:9px;margin:8px 0;display:flex;justify-content:space-between;gap:12px;align-items:center}.item small{display:block;color:#9ca3af;margin-top:4px}.item button{margin:0}.note{font-size:13px;line-height:1.5;color:#fcd34d;margin-top:16px}.status{min-height:24px;color:#a7f3d0;margin-top:10px}
 @media(max-width:760px){body{padding:14px}main{grid-template-columns:1fr}header{align-items:flex-start;flex-direction:column}}
@@ -1584,7 +1685,30 @@ button{border:0;border-radius:8px;padding:10px 14px;background:#2563eb;color:whi
 <button id="addCommandButton" onclick="addCommand()">Добавить в список</button><button class="secondary" onclick="clearForm()">Очистить</button>
 <div class="status" id="status"></div>
 <div class="note">Команды запускаются только из этого локального каталога и только в активной пользовательской сессии Windows. Добавляй только проверенные EXE и BAT-файлы.</div>
-</section><section class="panel"><h2>Мои команды</h2><div id="commands" class="muted">Загрузка…</div><button onclick="saveAll()">Сохранить изменения</button><button class="secondary" onclick="loadCommands()">Обновить список</button></section><section class="panel"><h2>Обучить распознавание</h2><div class="muted">Если Ревижн услышал фразу неправильно, выбери правильную команду. После подтверждения ошибочный вариант сохранится как её дополнительный голосовой псевдоним.</div><label>Какую фразу услышал агент</label><input id="correctionPhrase" maxlength="160" placeholder="Например: открой а имп"><label>Какую команду ты имел в виду</label><select id="correctionCommand"><option value="">Сначала загрузи каталог команд</option></select><button type="button" onclick="saveCorrection()">Запомнить исправление</button><div class="status" id="correctionStatus"></div><div class="note">Исправление сохраняется только после твоего подтверждения. Оно не запускает команду и не меняет основную голосовую фразу.</div></section></main>
+</section><section class="panel"><h2>Мои команды</h2><div id="commands" class="muted">Загрузка…</div><button onclick="saveAll()">Сохранить изменения</button><button class="secondary" onclick="loadCommands()">Обновить список</button></section><section class="panel"><h2>Обучить распознавание</h2><div class="muted">Если Ревижн услышал фразу неправильно, выбери правильную команду. После подтверждения ошибочный вариант сохранится как её дополнительный голосовой псевдоним.</div><label>Какую фразу услышал агент</label><input id="correctionPhrase" maxlength="160" placeholder="Например: открой а имп"><label>Какую команду ты имел в виду</label><select id="correctionCommand"><option value="">Сначала загрузи каталог команд</option></select><button type="button" onclick="saveCorrection()">Запомнить исправление</button><div class="status" id="correctionStatus"></div><div class="note">Исправление сохраняется только после твоего подтверждения. Оно не запускает команду и не меняет основную голосовую фразу.</div></section><section class="panel full"><h2>Управление SSH-соединением</h2>
+<div id="sshServerStatus" class="muted">Проверка службы OpenSSH…</div>
+<div class="actions"><button class="danger" onclick="setSshServer(false)">Разорвать соединение</button><button onclick="setSshServer(true)">Подключить заново</button><button class="secondary" onclick="loadSshServerStatus()">Обновить статус</button></div>
+<div class="note">«Разорвать соединение» останавливает Windows OpenSSH Server и завершает активные SSH-сеансы. «Подключить заново» запускает сервер. После запуска следующая команда RE:Vision автоматически создаст новый SSH-сеанс. Привязка и ключи не меняются.</div>
+<div class="status" id="sshServerMessage"></div></section>
+<section class="panel full"><h2>Запросы на SSH-подключение</h2><div id="sshRequests" class="muted">Проверка запросов…</div><div class="status" id="sshRequestStatus"></div></section>
+<section class="panel"><h2 id="sshFormTitle">Добавить команду в каталог</h2>
+<label>Название команды</label><input id="sshName" maxlength="80" placeholder="Например, Запуск AIMP">
+<label>Голосовая фраза</label><input id="sshPhrase" maxlength="160" placeholder="Воспроизведи AIMP">
+<label>Варианты распознавания через запятую</label><input id="sshAliases" maxlength="2000" placeholder="Включи AIMP, Запусти плеер">
+<label>Тип действия</label><select id="sshKind" onchange="sshUpdateFields()">
+<option value="app">Запустить приложение (.exe)</option><option value="close">Закрыть приложение (.exe)</option><option value="restart">Перезапустить приложение (.exe)</option><option value="bat">Запустить BAT-файл</option><option value="media">Управление мультимедиа</option><option value="hotkey">Горячие клавиши</option><option value="window">Управление окнами и фокусом</option><option value="script">Сценарий PowerShell / CMD (совместимость)</option>
+</select>
+<div id="sshMediaOptions" style="display:none"><label>Системное мультимедиа-действие Windows</label><select id="sshMediaAction"><option value="GLOBAL_PLAYPAUSE">Воспроизведение / Пауза</option><option value="GLOBAL_NEXT">Следующий трек</option><option value="GLOBAL_PREV">Предыдущий трек</option><option value="GLOBAL_STOP">Остановить</option><option value="GLOBAL_MUTE">Включить / выключить системный звук</option><option value="GLOBAL_VOLUP">Увеличить системную громкость</option><option value="GLOBAL_VOLDWN">Уменьшить системную громкость</option></select><div class="note">Используются системные мультимедиа-клавиши Windows.</div></div>
+<div id="sshHotkeyOptions" style="display:none"><label>Сочетание клавиш</label><input id="sshHotkeyCombo" maxlength="80" placeholder="CTRL+SHIFT+ESC"></div>
+<div id="sshWindowOptions" style="display:none"><label>Действие с окном</label><select id="sshWindowAction"><option value="focus">Переключиться на окно</option><option value="minimize">Свернуть</option><option value="maximize">Развернуть на весь экран</option><option value="restore">Восстановить окно</option><option value="close">Закрыть окно</option><option value="next">Следующее окно (Alt+Tab)</option><option value="previous">Предыдущее окно (Alt+Shift+Tab)</option></select></div>
+<label id="sshTargetLabel">Полный путь к файлу / имя процесса или окна</label><input id="sshTarget" maxlength="500" placeholder="C:\Program Files\AIMP\AIMP.exe">
+<label id="sshArgumentsLabel">Аргументы запуска (необязательно)</label><input id="sshArguments" maxlength="500" placeholder="--fullscreen">
+<div id="sshScriptFields" style="display:none"><label>Оболочка сценария</label><select id="sshScriptShell"><option value="powershell">PowerShell</option><option value="cmd">CMD</option></select><label>Текст сценария</label><textarea id="sshScriptCommand" maxlength="12000" spellcheck="false"></textarea></div><div class="note" id="sshKindHint">Для запуска укажи полный путь к EXE.</div>
+<div class="actions"><button onclick="sshSaveEditor()">Сохранить команду</button><button class="secondary" onclick="sshClearEditor()">Новая команда</button></div><div class="status" id="sshCatalogStatus"></div>
+<div class="note">Команды выполняются по SSH от имени указанного Windows-пользователя. Добавляй только доверенные приложения и действия.</div>
+</section>
+<section class="panel"><h2>Сохранённые SSH-команды</h2><div id="sshCommands" class="muted">Загрузка…</div><button onclick="sshSaveAll()">Сохранить каталог</button><button class="secondary" onclick="sshLoadCommands()">Обновить список</button><div class="muted" style="margin-top:14px;font-size:12px">Файл: %ProgramData%\\WinSshAgent\\commands.json</div></section>
+</main>
 <script>
 let commands=[],editingIndex=-1;
 function el(id){return document.getElementById(id)}
@@ -1667,6 +1791,10 @@ async function saveCorrection(){const status=el('correctionStatus');try{const he
 loadCommands();
 loadIdentity();
 loadPairing();
+sshUpdateFields();
+sshLoadCommands();
+loadSshServerStatus();
+startSshRequestPolling();
 </script></body></html>
 """;
 
