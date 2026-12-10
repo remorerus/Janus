@@ -1,4 +1,4 @@
-name: Build RE Vision Windows Agent vNext installer
+name: Build RE Vision Windows Agent diagnostic installer
 
 on:
   push:
@@ -31,22 +31,22 @@ jobs:
           choco install innosetup --yes --no-progress
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed: $LASTEXITCODE" }
 
-      - name: Publish isolated Windows x64 executable
+      - name: Publish Windows x64 payload
         shell: pwsh
         run: |
           dotnet publish windows-agent/Revision.WindowsAgent/Revision.WindowsAgent.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o windows-agent/publish
           if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
 
-      - name: Add side-by-side test scripts
+      - name: Create diagnostic VERSION manifest
         shell: pwsh
         run: |
-          Copy-Item windows-agent/vnext-test/Start-VNext-Test.ps1 windows-agent/publish/
-          Copy-Item windows-agent/vnext-test/Stop-VNext-Test.ps1 windows-agent/publish/
-          Copy-Item windows-agent/vnext-test/README.md windows-agent/publish/
           @(
-            'RE:Vision Windows Agent diagnostic build',
+            'RE:Vision Windows Agent diagnostic installer',
             ('Commit: ' + $env:GITHUB_SHA),
-            ('Built UTC: ' + [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))
+            ('Built UTC: ' + [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')),
+            'Installer: RE-Vision-Windows-Agent-vNext-Setup-win-x64.exe',
+            'Updates existing REVisionWindowsAgent service on port 47821.',
+            'Preserves existing Windows Agent and WinSshAgent command catalogs.'
           ) | Set-Content -LiteralPath windows-agent/publish/VERSION -Encoding UTF8
 
       - name: Smoke test with isolated ports and data
@@ -55,6 +55,27 @@ jobs:
           $exe = Join-Path $env:GITHUB_WORKSPACE 'windows-agent/publish/Revision.WindowsAgent.exe'
           & (Join-Path $env:GITHUB_WORKSPACE 'windows-agent/vnext-test/Smoke-Test.ps1') -ExePath $exe
           if (-not $?) { throw "Smoke test failed." }
+
+      - name: Validate installer safety contract
+        shell: pwsh
+        run: |
+          $iss = Get-Content -Raw windows-agent/vnext-installer/Revision.WindowsAgent-vNext.iss
+          $ps = Get-Content -Raw windows-agent/vnext-installer/Install-VNext.ps1
+          $checks = @(
+            @{ Name = 'Installer stages the agent payload'; Pattern = 'Revision\.WindowsAgent\.exe' ; Text = $iss },
+            @{ Name = 'Installer invokes the update script'; Pattern = 'Run-Install-VNext\.ps1' ; Text = $iss },
+            @{ Name = 'Update script targets the existing service'; Pattern = 'REVisionWindowsAgent' ; Text = $ps },
+            @{ Name = 'Update script checks the installed executable path'; Pattern = 'Service .* points to a different EXE' ; Text = $ps },
+            @{ Name = 'Update script backs up the previous executable'; Pattern = 'before-vnext-' ; Text = $ps },
+            @{ Name = 'Update script preserves command and SSH data'; Pattern = 'Command catalog, pairing/config, SSH Agent, SSH keys, and SSH directories were not modified' ; Text = $ps }
+          )
+          foreach ($check in $checks) {
+            if ($check.Text -notmatch $check.Pattern) { throw "Installer safety check failed: $($check.Name)" }
+            Write-Host "PASS: $($check.Name)"
+          }
+          if ($ps -match 'Remove-Item[^\r\n]*(RevisionWindowsAgent|WinSshAgent|REVisionSshAgent)') {
+            throw 'Installer contains a destructive command targeting persistent agent data.'
+          }
 
       - name: Build Windows installer
         shell: pwsh
@@ -68,25 +89,16 @@ jobs:
           if (-not (Test-Path -LiteralPath $setup)) { throw "Installer was not created: $setup" }
           $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
           Set-Content -LiteralPath ($setup + '.sha256') -Value ($hash + '  ' + [IO.Path]::GetFileName($setup)) -Encoding ASCII
+          Copy-Item windows-agent/publish/VERSION windows-agent/artifacts/VERSION
           Write-Host "Installer SHA256: $hash"
 
-      - name: Package isolated test ZIP and SHA256
-        shell: pwsh
-        run: |
-          $zip = Join-Path $env:GITHUB_WORKSPACE 'windows-agent/artifacts/RE-Vision-Windows-Agent-vNext-Test-win-x64.zip'
-          New-Item -ItemType Directory -Path (Split-Path $zip) -Force | Out-Null
-          Compress-Archive -Path 'windows-agent/publish/*' -DestinationPath $zip -CompressionLevel Optimal -Force
-          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
-          Set-Content -LiteralPath ($zip + '.sha256') -Value ($hash + '  ' + [IO.Path]::GetFileName($zip)) -Encoding ASCII
-
-      - name: Upload installer and isolated test artifacts
+      - name: Upload installer package only
         uses: actions/upload-artifact@v4
         with:
-          name: RE-Vision-Windows-Agent-vNext-Installer-win-x64
+          name: RE-Vision-Windows-Agent-Diagnostic-Installer
           path: |
             windows-agent/artifacts/RE-Vision-Windows-Agent-vNext-Setup-win-x64.exe
             windows-agent/artifacts/RE-Vision-Windows-Agent-vNext-Setup-win-x64.exe.sha256
-            windows-agent/artifacts/RE-Vision-Windows-Agent-vNext-Test-win-x64.zip
-            windows-agent/artifacts/RE-Vision-Windows-Agent-vNext-Test-win-x64.zip.sha256
+            windows-agent/artifacts/VERSION
           if-no-files-found: error
           retention-days: 30
