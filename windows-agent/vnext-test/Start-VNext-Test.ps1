@@ -44,6 +44,28 @@ else {
     Write-Host 'Используется ранее созданная тестовая копия commands.json.' -ForegroundColor Yellow
 }
 
+$liveSshCatalog = Join-Path $env:ProgramData 'WinSshAgent\\commands.json'
+$testSshCatalog = Join-Path $testSshData 'commands.json'
+if (-not (Test-Path -LiteralPath $testSshCatalog)) {
+    if (Test-Path -LiteralPath $liveSshCatalog) {
+        Copy-Item -LiteralPath $liveSshCatalog -Destination $testSshCatalog -ErrorAction Stop
+        $sourceHash = (Get-FileHash -LiteralPath $liveSshCatalog -Algorithm SHA256).Hash
+        $copyHash = (Get-FileHash -LiteralPath $testSshCatalog -Algorithm SHA256).Hash
+        if ($sourceHash -ne $copyHash) {
+            Remove-Item -LiteralPath $testSshCatalog -Force -ErrorAction SilentlyContinue
+            throw 'Контрольная сумма тестовой копии SSH-каталога не совпала с оригиналом. Запуск отменён.'
+        }
+        Write-Host 'Скопирован SSH-каталог WinSshAgent. Оригинал не изменялся.' -ForegroundColor Green
+    }
+    else {
+        '[]' | Set-Content -LiteralPath $testSshCatalog -Encoding UTF8
+        Write-Host 'Рабочий SSH-каталог WinSshAgent не найден; создан пустой тестовый каталог.' -ForegroundColor Yellow
+    }
+}
+else {
+    Write-Host 'Используется ранее созданная тестовая копия SSH-каталога.' -ForegroundColor Yellow
+}
+
 $stateFile = Join-Path $testData 'test-process.json'
 if (Test-Path -LiteralPath $stateFile) {
     $oldState = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
