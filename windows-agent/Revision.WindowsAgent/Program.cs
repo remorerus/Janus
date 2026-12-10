@@ -49,7 +49,14 @@ app.MapGet("/ssh-manager", (HttpContext context) =>
 app.MapGet("/v1/ssh-manager/commands", (HttpContext context) =>
 {
     if (!IsLocal(context)) return Results.NotFound();
-    return Results.Json(SshCommandCatalog.Load(sshCommandsPath));
+    try
+    {
+        return Results.Json(SshCommandCatalog.Load(sshCommandsPath));
+    }
+    catch (Exception ex)
+    {
+        return Results.Json(new { error = ex.Message }, statusCode: StatusCodes.Status500InternalServerError);
+    }
 });
 
 app.MapPut("/v1/ssh-manager/commands", async (HttpContext context) =>
@@ -116,8 +123,16 @@ app.MapPut("/v1/ssh-manager/commands", async (HttpContext context) =>
             item.Shell ?? "powershell", item.Command ?? ""));
     }
 
-    SshCommandCatalog.Save(sshCommandsPath, normalized);
-    return Results.Json(new { saved = true, count = normalized.Count });
+    try
+    {
+        SshCommandCatalog.Save(sshCommandsPath, normalized);
+        return Results.Json(new { saved = true, count = normalized.Count });
+    }
+    catch (Exception ex)
+    {
+        return Results.Json(new { error = "Не удалось безопасно сохранить SSH-каталог: " + ex.Message },
+            statusCode: StatusCodes.Status500InternalServerError);
+    }
 });
 
 app.MapPost("/v1/ssh-manager/execute", async (HttpContext context) =>
@@ -1757,6 +1772,8 @@ sealed class SshCommandCatalog
         {
             if (hadOriginal && File.Exists(backup))
                 File.Copy(backup, path, true);
+            else if (!hadOriginal && File.Exists(path))
+                File.Delete(path);
             throw;
         }
         finally
