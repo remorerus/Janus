@@ -1624,6 +1624,7 @@ button{border:0;border-radius:8px;padding:10px 14px;background:#2563eb;color:whi
 <label>Название</label><input id="name" placeholder="Например, Запуск Mixxx">
 <label>Голосовая фраза</label><input id="phrase" placeholder="Запусти Mixxx">
 <label>Устройство (отдельно от голосовой фразы)</label><input id="commandDevice" maxlength="64" placeholder="Например, Студия локал — можно оставить пустым для выбора по произнесённому имени">
+<label>Комментарий</label><input id="commandComment" maxlength="500" placeholder="Для чего нужна команда (не произносится)">
 <label>Варианты распознавания через запятую</label><input id="aliases" placeholder="Например: запусти аимб, открой а имп, запусти AIMP">
 <label>Тип</label><select id="kind" onchange="updateKindFields()"><option value="app">Запустить приложение (.exe)</option><option value="close">Закрыть приложение (.exe)</option><option value="restart">Перезапустить приложение (.exe)</option><option value="bat">Запустить BAT-файл</option><option value="media">Управление мультимедиа</option><option value="hotkey">Горячие клавиши</option><option value="window">Управление окнами и фокусом</option></select>
 <div id="mediaOptions" style="display:none"><label>Системное мультимедиа-действие Windows</label><select id="mediaAction"><option value="GLOBAL_PLAYPAUSE">Воспроизведение / Пауза</option><option value="GLOBAL_NEXT">Следующий трек</option><option value="GLOBAL_PREV">Предыдущий трек</option><option value="GLOBAL_STOP">Остановить</option><option value="GLOBAL_MUTE">Включить / выключить системный звук</option><option value="GLOBAL_VOLUP">Увеличить системную громкость</option><option value="GLOBAL_VOLDWN">Уменьшить системную громкость</option></select><div class="note">Команды отправляются через системные мультимедиа-клавиши Windows. Работают с плеерами и браузерами, которые поддерживают системное управление мультимедиа.</div></div>
@@ -1774,7 +1775,7 @@ sealed record SshCommandInput(string? Id, string? Name, string? Phrase, string? 
     string? DeviceName = null, string? Comment = null);
 sealed record SshCommandEntry(string Id, string Name, string Phrase, string Kind, string Target,
     string Arguments, List<string>? Aliases = null, string? Shell = null, string? Command = null,
-    string? DeviceName = null);
+    string? DeviceName = null, string? Comment = null);
 
 sealed class SshCommandCatalog
 {
@@ -1897,7 +1898,7 @@ sealed class SshCommandCatalog
                 verified.Where((item, index) => item.Id != commands[index].Id || item.Name != commands[index].Name ||
                     item.Phrase != commands[index].Phrase || item.Kind != commands[index].Kind ||
                     item.Target != commands[index].Target || item.Arguments != commands[index].Arguments ||
-                    item.Command != commands[index].Command || item.DeviceName != commands[index].DeviceName || item.Comment != commands[index].Comment ||
+                    item.Command != commands[index].Command || item.DeviceName != commands[index].DeviceName || item.Comment != commands[index].Comment || item.Comment != commands[index].Comment ||
                     item.Shell != commands[index].Shell || item.Comment != commands[index].Comment ||
                     !(item.Aliases ?? new List<string>()).SequenceEqual(commands[index].Aliases ?? new List<string>())).Any())
                 throw new IOException("Контрольное чтение временного SSH-каталога не совпало с исходным списком.");
@@ -1912,7 +1913,7 @@ sealed class SshCommandCatalog
                     persisted.Where((item, index) => item.Id != commands[index].Id || item.Name != commands[index].Name ||
                         item.Phrase != commands[index].Phrase || item.Kind != commands[index].Kind ||
                         item.Target != commands[index].Target || item.Arguments != commands[index].Arguments ||
-                        item.Command != commands[index].Command || item.DeviceName != commands[index].DeviceName ||
+                        item.Command != commands[index].Command || item.DeviceName != commands[index].DeviceName || item.Comment != commands[index].Comment ||
                         !(item.Aliases ?? new List<string>()).SequenceEqual(commands[index].Aliases ?? new List<string>()) ||
                         item.Shell != commands[index].Shell).Any())
                     throw new IOException("После записи поля SSH-каталога не совпали с исходным списком.");
@@ -1939,9 +1940,9 @@ sealed record PairRequest(string Code);
 sealed record PairResponse(string ClientSecret, string Authentication, int Port);
 sealed record CommandCatalogRequest(List<AgentCommandInput>? Commands);
 sealed record AgentCommandInput(string? Name, string? Phrase, string? Kind, string? Target, string? Arguments,
-    List<string>? Aliases = null, string? Id = null, string? DeviceName = null);
+    List<string>? Aliases = null, string? Id = null, string? DeviceName = null, string? Comment = null);
 sealed record AgentCommand(string Id, string Name, string Phrase, string Kind, string Target, string Arguments,
-    List<string>? Aliases = null, string? DeviceName = null);
+    List<string>? Aliases = null, string? DeviceName = null, string? Comment = null);
 
 sealed class CommandCatalog
 {
@@ -2012,7 +2013,7 @@ sealed class CommandCatalog
                 persisted.Where((item, index) => item.Id != commands[index].Id || item.Name != commands[index].Name ||
                     item.Phrase != commands[index].Phrase || item.Kind != commands[index].Kind ||
                     item.Target != commands[index].Target || item.Arguments != commands[index].Arguments ||
-                    item.DeviceName != commands[index].DeviceName ||
+                    item.DeviceName != commands[index].DeviceName || item.Comment != commands[index].Comment ||
                     !(item.Aliases ?? new List<string>()).SequenceEqual(commands[index].Aliases ?? new List<string>())).Any())
                 throw new IOException("Контрольное чтение commands.json не подтвердило все поля сохранённого списка.");
             return backupCreated;
