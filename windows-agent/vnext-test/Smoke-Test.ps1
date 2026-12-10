@@ -137,11 +137,59 @@ try {
     }
     finally { $afterInvalidDocument.Dispose() }
 
-    if (Test-Path (Join-Path $sshData 'commands.json')) {
-        throw 'Smoke test unexpectedly wrote to the isolated SSH catalog.'
+    # Exercise the SSH Agent catalog independently from the Windows Agent catalog.
+    $sshCommands = @(
+        @{
+            id = 'vnext-smoke-ssh-id'
+            name = 'SSH persistence smoke'
+            phrase = 'ssh persistence smoke'
+            kind = 'script'
+            target = ''
+            arguments = ''
+            aliases = @('sshsmoke')
+            shell = 'powershell'
+            command = 'Write-Output "ssh persistence smoke"'
+        }
+    )
+    $sshBody = @{ commands = $sshCommands } | ConvertTo-Json -Depth 8 -Compress
+    $sshSaved = Invoke-RestMethod -Uri "http://127.0.0.1:$port/v1/ssh-manager/commands" -Method Put -ContentType 'application/json' -Body $sshBody
+    if ($sshSaved.count -ne 1 -or -not $sshSaved.saved) {
+        throw 'SSH catalog PUT did not confirm the new command.'
     }
 
-    Write-Host 'PASS: HTTP startup, media/window compatibility, stable IDs, verified writes, backups and rejection safety.' -ForegroundColor Green
+    $sshLoaded = Invoke-RestMethod -Uri "http://127.0.0.1:$port/v1/ssh-manager/commands" -Method Get
+    if ($sshLoaded.Count -ne 1 -or $sshLoaded[0].id -ne 'vnext-smoke-ssh-id' -or
+        $sshLoaded[0].phrase -ne 'ssh persistence smoke' -or
+        $sshLoaded[0].command -ne 'Write-Output "ssh persistence smoke"' -or
+        $sshLoaded[0].aliases.Count -ne 1 -or $sshLoaded[0].aliases[0] -ne 'sshsmoke') {
+        throw 'SSH catalog did not preserve the complete command after save and reload.'
+    }
+
+    $sshCatalogPath = Join-Path $sshData 'commands.json'
+    $validSshCatalog = Get-Content -LiteralPath $sshCatalogPath -Raw
+    Set-Content -LiteralPath $sshCatalogPath -Value '{ invalid json' -Encoding UTF8
+    $corruptReadRejected = $false
+    try {
+        $null = Invoke-RestMethod -Uri "http://127.0.0.1:$port/v1/ssh-manager/commands" -Method Get
+    }
+    catch {
+        $statusCode = 0
+        if ($_.Exception.Response) { $statusCode = [int]$_.Exception.Response.StatusCode }
+        if ($statusCode -eq 500) { $corruptReadRejected = $true } else { throw }
+    }
+    finally {
+        Set-Content -LiteralPath $sshCatalogPath -Value $validSshCatalog -Encoding UTF8
+    }
+    if (-not $corruptReadRejected) {
+        throw 'Malformed SSH catalog was silently returned as an empty list instead of an explicit read error.'
+    }
+
+    $sshAfterRestore = Invoke-RestMethod -Uri "http://127.0.0.1:$port/v1/ssh-manager/commands" -Method Get
+    if ($sshAfterRestore.Count -ne 1 -or $sshAfterRestore[0].id -ne 'vnext-smoke-ssh-id') {
+        throw 'SSH catalog did not recover after restoring its original test file.'
+    }
+
+    Write-Host 'PASS: HTTP startup, Windows catalog safety, SSH save/reload field integrity, and explicit malformed-catalog errors.' -ForegroundColor Green
 }
 finally {
     if ($process -and -not $process.HasExited) {
