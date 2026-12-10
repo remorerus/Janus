@@ -18,7 +18,7 @@ internal static class Program
 internal sealed record SshCommand(
     string Id, string Name, string Phrase, string Shell, string Command,
     string Action = "script", string Executable = "", string Arguments = "",
-    string WorkingDirectory = "", string ProcessName = "");
+    string WorkingDirectory = "", string ProcessName = "", string DeviceName = "");
 
 internal sealed class ManagerForm : Form
 {
@@ -28,7 +28,7 @@ internal sealed class ManagerForm : Form
     private readonly List<SshCommand> _commands = new();
     private readonly DataGridView _grid = new();
     private readonly TextBox _name = new(), _phrase = new(), _command = new();
-    private readonly TextBox _executable = new(), _arguments = new(), _workingDirectory = new(), _processName = new();
+    private readonly TextBox _executable = new(), _arguments = new(), _workingDirectory = new(), _processName = new(), _deviceName = new();
     private readonly ComboBox _shell = new(), _action = new();
     private readonly Label _status = new();
     private string? _editingId;
@@ -58,6 +58,7 @@ internal sealed class ManagerForm : Form
         int y = 4;
         AddField(left, "Название команды", _name, ref y, 32);
         AddField(left, "Точная голосовая фраза", _phrase, ref y, 32);
+        AddField(left, "Устройство (имя компьютера)", _deviceName, ref y, 32);
         AddCombo(left, "Тип действия", _action, new[] {
             new KeyValuePair<string,string>("script","Сценарий PowerShell / CMD"),
             new KeyValuePair<string,string>("launch","Запустить приложение"),
@@ -92,7 +93,7 @@ internal sealed class ManagerForm : Form
         _grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
         _grid.BackgroundColor = Color.FromArgb(31, 41, 55); _grid.BorderStyle = BorderStyle.None; _grid.RowHeadersVisible = false;
         _grid.SelectionChanged += (_, _) => LoadSelectedIntoEditor();
-        _grid.Columns.Add("Name", "Название"); _grid.Columns.Add("Phrase", "Голосовая фраза"); _grid.Columns.Add("Action", "Действие");
+        _grid.Columns.Add("Name", "Название"); _grid.Columns.Add("Phrase", "Голосовая фраза"); _grid.Columns.Add("Device", "Устройство"); _grid.Columns.Add("Action", "Действие");
         right.Controls.Add(_grid);
         var refresh = MakeButton("Обновить список", 8, 656, 150, 36, Color.FromArgb(75, 85, 99));
         refresh.Anchor = AnchorStyles.Left | AnchorStyles.Bottom; refresh.Click += (_, _) => LoadCatalog(); right.Controls.Add(refresh);
@@ -188,7 +189,7 @@ internal sealed class ManagerForm : Form
         foreach (var item in _commands)
         {
             string action = item.Action switch { "launch" => "Запуск", "close" => "Закрытие", "restart" => "Перезапуск", _ => item.Shell.Equals("cmd", StringComparison.OrdinalIgnoreCase) ? "Сценарий CMD" : "Сценарий PS" };
-            _grid.Rows.Add(item.Name, item.Phrase, action);
+            _grid.Rows.Add(item.Name, item.Phrase, item.DeviceName, action);
         }
     }
 
@@ -196,7 +197,7 @@ internal sealed class ManagerForm : Form
     {
         if (_grid.CurrentRow is null || _grid.CurrentRow.Index < 0 || _grid.CurrentRow.Index >= _commands.Count) return;
         var item = _commands[_grid.CurrentRow.Index];
-        _editingId = item.Id; _name.Text = item.Name; _phrase.Text = item.Phrase;
+        _editingId = item.Id; _name.Text = item.Name; _phrase.Text = item.Phrase; _deviceName.Text = item.DeviceName ?? "";
         _action.SelectedItem = _action.Items.Cast<KeyValuePair<string,string>>().FirstOrDefault(x => x.Key == (item.Action ?? "script"));
         _shell.SelectedIndex = item.Shell.Equals("cmd", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
         _command.Text = item.Command; _executable.Text = item.Executable ?? "";
@@ -211,6 +212,7 @@ internal sealed class ManagerForm : Form
         var action = (_action.SelectedItem is KeyValuePair<string,string> selected ? selected.Key : "script");
         var command = _command.Text; var executable = _executable.Text.Trim();
         var processName = _processName.Text.Trim();
+        var deviceName = _deviceName.Text.Trim();
         if (name.Length is < 1 or > 80 || phrase.Length is < 1 or > 160)
         { SetStatus("Заполни название и точную голосовую фразу."); return; }
         if (_commands.Any(x => x.Id != _editingId && x.Phrase.Equals(phrase, StringComparison.OrdinalIgnoreCase)))
@@ -223,10 +225,17 @@ internal sealed class ManagerForm : Form
         { SetStatus("Укажи имя процесса без .exe для закрытия/перезапуска."); return; }
         var updated = new SshCommand(_editingId ?? Guid.NewGuid().ToString("N"), name, phrase,
             _shell.SelectedIndex == 1 ? "cmd" : "powershell", command,
-            action, executable, _arguments.Text.Trim(), _workingDirectory.Text.Trim(), processName);
+            action, executable, _arguments.Text.Trim(), _workingDirectory.Text.Trim(), processName, deviceName);
+        var previous = _commands.ToList();
         if (_editingId is null) _commands.Add(updated);
         else { var index = _commands.FindIndex(x => x.Id == _editingId); if (index >= 0) _commands[index] = updated; }
-        Persist(); RefreshGrid(); ClearEditor();
+        if (!Persist())
+        {
+            _commands.Clear(); _commands.AddRange(previous);
+            RefreshGrid();
+            return;
+        }
+        RefreshGrid(); ClearEditor();
     }
 
     private void DeleteSelected()
@@ -235,10 +244,18 @@ internal sealed class ManagerForm : Form
         if (_editingId is null) { SetStatus("Сначала выбери команду из списка."); return; }
         var item = _commands.FirstOrDefault(x => x.Id == _editingId); if (item is null) return;
         if (MessageBox.Show($"Удалить команду «{item.Name}»?", "Подтверждение", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
-        _commands.Remove(item); Persist(); RefreshGrid(); ClearEditor();
+        var previous = _commands.ToList();
+        _commands.Remove(item);
+        if (!Persist())
+        {
+            _commands.Clear(); _commands.AddRange(previous);
+            RefreshGrid();
+            return;
+        }
+        RefreshGrid(); ClearEditor();
     }
 
-    private void Persist()
+    private bool Persist()
     {
         string? temp = null;
         string? backup = null;
@@ -250,7 +267,12 @@ internal sealed class ManagerForm : Form
             File.WriteAllText(temp, json, new UTF8Encoding(false));
             var verified = ReadCatalogFile(temp);
             if (verified.Count != _commands.Count ||
-                verified.Where((item, index) => item.Id != _commands[index].Id || item.Phrase != _commands[index].Phrase).Any())
+                verified.Where((item, index) => item.Id != _commands[index].Id ||
+                    item.Name != _commands[index].Name || item.Phrase != _commands[index].Phrase ||
+                    item.Shell != _commands[index].Shell || item.Command != _commands[index].Command ||
+                    item.Action != _commands[index].Action || item.Executable != _commands[index].Executable ||
+                    item.Arguments != _commands[index].Arguments || item.WorkingDirectory != _commands[index].WorkingDirectory ||
+                    item.ProcessName != _commands[index].ProcessName || item.DeviceName != _commands[index].DeviceName).Any())
                 throw new IOException("Контрольное чтение временного каталога не совпало с исходным списком.");
 
             var hadOriginal = File.Exists(CatalogPath);
@@ -266,8 +288,14 @@ internal sealed class ManagerForm : Form
             try
             {
                 var persisted = ReadCatalogFile(CatalogPath);
-                if (persisted.Count != _commands.Count)
-                    throw new IOException("После записи изменилось количество команд.");
+                if (persisted.Count != _commands.Count ||
+                    persisted.Where((item, index) => item.Id != _commands[index].Id ||
+                        item.Name != _commands[index].Name || item.Phrase != _commands[index].Phrase ||
+                        item.Shell != _commands[index].Shell || item.Command != _commands[index].Command ||
+                        item.Action != _commands[index].Action || item.Executable != _commands[index].Executable ||
+                        item.Arguments != _commands[index].Arguments || item.WorkingDirectory != _commands[index].WorkingDirectory ||
+                        item.ProcessName != _commands[index].ProcessName || item.DeviceName != _commands[index].DeviceName).Any())
+                    throw new IOException("После записи поля каталога не совпали с исходным списком.");
             }
             catch
             {
@@ -275,8 +303,13 @@ internal sealed class ManagerForm : Form
                 throw;
             }
             SetStatus($"Сохранено и проверено. Команд: {_commands.Count}");
+            return true;
         }
-        catch (Exception ex) { SetStatus("Ошибка сохранения: " + ex.Message); }
+        catch (Exception ex)
+        {
+            SetStatus("Ошибка сохранения. Изменения оставлены в редакторе: " + ex.Message);
+            return false;
+        }
         finally
         {
             if (temp != null && File.Exists(temp))
@@ -286,7 +319,7 @@ internal sealed class ManagerForm : Form
 
     private void ClearEditor()
     {
-        _editingId = null; _name.Clear(); _phrase.Clear(); _command.Clear(); _executable.Clear();
+        _editingId = null; _name.Clear(); _phrase.Clear(); _deviceName.Clear(); _command.Clear(); _executable.Clear();
         _arguments.Clear(); _workingDirectory.Clear(); _processName.Clear(); _action.SelectedIndex = 0;
         _shell.SelectedIndex = 0; _grid.ClearSelection(); UpdateEditorVisibility();
     }
