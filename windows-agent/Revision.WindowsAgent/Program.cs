@@ -95,7 +95,7 @@ app.MapPut("/v1/ssh-manager/commands", async (HttpContext context) =>
             .Select(x => (x ?? "").Trim()).Where(x => x.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (name.Length is < 1 or > 80 || phrase.Length is < 1 or > 160 ||
-            aliases.Count > 12 || aliases.Any(x => x.Length > 160) ||
+            aliases.Count > 12 || aliases.Any(x => x.Length > 160 || x.Any(char.IsWhiteSpace)) ||
             target.Length > 500 || arguments.Length > 500 || deviceName.Length > 64 || comment.Length > 500 ||
             kind is not ("app" or "bat" or "close" or "restart" or "media" or "hotkey" or "window" or "script"))
             return Results.BadRequest(new { error = "Проверь название, голосовую фразу, варианты (максимум 12), тип и параметры." });
@@ -1478,6 +1478,7 @@ function saveEditor(){
  const c={id:editingId||crypto.randomUUID().replaceAll('-',''),name:el('name').value.trim(),phrase:el('phrase').value.trim(),deviceName:el('commandDevice').value.trim(),comment:el('commandComment').value.trim(),aliases:splitAliases(el('aliases').value),kind,target,arguments:args,shell:el('scriptShell').value,command:el('scriptCommand').value};
  if(!c.name||!c.phrase){msg('Заполни название и основную голосовую фразу.');return}
  if(c.aliases.length>12){msg('Можно добавить не более 12 вариантов произнесения.');return}
+ if(c.aliases.some(x=>/\\s/.test(x))){msg('Варианты распознавания должны быть отдельными короткими словами, не полными фразами.');return}
  const all=new Set();for(const x of commands){if(x.id===editingId)continue;for(const p of [x.phrase,...(x.aliases||[])])all.add(p.trim().toLocaleLowerCase('ru'))}
  for(const p of [c.phrase,...c.aliases])if(all.has(p.toLocaleLowerCase('ru'))){msg('Эта фраза уже назначена другой команде: '+p);return}
  if(['app','bat','restart','close'].includes(kind)&&!target){msg('Укажи полный путь к файлу или EXE.');return}
@@ -1703,6 +1704,7 @@ function addCommand(){
  const aliases=el('aliases').value.split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean);
  const c={id:editingIndex>=0?commands[editingIndex].id:crypto.randomUUID().replaceAll('-',''),name:el('name').value.trim(),phrase:el('phrase').value.trim(),deviceName:el('commandDevice').value.trim(),comment:el('commandComment').value.trim(),aliases,kind,target,arguments:kind==='media'?el('mediaAction').value:(kind==='window'?action:(kind==='hotkey'?'':el('args').value.trim()))};
  if(aliases.length>12){msg('Можно добавить не более 12 вариантов распознавания.');return}
+ if(aliases.some(x=>/\\s/.test(x))){msg('Варианты распознавания должны быть отдельными короткими словами, не полными фразами.');return}
  if(!c.name||!c.phrase||(!c.target&&kind!=='window'&&kind!=='media')){msg('Заполни название, голосовую фразу и параметры команды.');return}
  if(kind==='window'&&!['next','previous'].includes(action)&&!c.target){msg('Укажи имя процесса или часть заголовка окна.');return}
  if(commands.some((x,i)=>i!==editingIndex&&x.phrase.toLowerCase()===c.phrase.toLowerCase())){msg('Такая голосовая фраза уже есть.');return}
