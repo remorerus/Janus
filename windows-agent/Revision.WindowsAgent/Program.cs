@@ -89,12 +89,14 @@ app.MapPut("/v1/ssh-manager/commands", async (HttpContext context) =>
         var kind = (item.Kind ?? "").Trim().ToLowerInvariant();
         var target = (item.Target ?? "").Trim();
         var arguments = item.Arguments ?? "";
+        var deviceName = (item.DeviceName ?? "").Trim();
+        var comment = (item.Comment ?? "").Trim();
         var aliases = (item.Aliases ?? new List<string>())
             .Select(x => (x ?? "").Trim()).Where(x => x.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (name.Length is < 1 or > 80 || phrase.Length is < 1 or > 160 ||
             aliases.Count > 12 || aliases.Any(x => x.Length > 160) ||
-            target.Length > 500 || arguments.Length > 500 ||
+            target.Length > 500 || arguments.Length > 500 || deviceName.Length > 64 || comment.Length > 500 ||
             kind is not ("app" or "bat" or "close" or "restart" or "media" or "hotkey" or "window" or "script"))
             return Results.BadRequest(new { error = "Проверь название, голосовую фразу, варианты (максимум 12), тип и параметры." });
 
@@ -133,7 +135,7 @@ app.MapPut("/v1/ssh-manager/commands", async (HttpContext context) =>
             return Results.BadRequest(new { error = "Укажи имя процесса или часть заголовка окна." });
 
         normalized.Add(new SshCommandEntry(id, name, phrase, kind, target, arguments, aliases,
-            item.Shell ?? "powershell", item.Command ?? "", (item.DeviceName ?? "").Trim(), (item.Comment ?? "").Trim()));
+            item.Shell ?? "powershell", item.Command ?? "", deviceName, comment));
     }
 
     var backupCreated = SshCommandCatalog.Save(sshCommandsPath, normalized);
@@ -213,6 +215,8 @@ app.MapPut("/v1/manager/commands", async (HttpContext context) =>
         var kind = (item.Kind ?? "").Trim().ToLowerInvariant();
         var target = (item.Target ?? "").Trim();
         var arguments = item.Arguments ?? "";
+        var deviceName = (item.DeviceName ?? "").Trim();
+        var comment = (item.Comment ?? "").Trim();
         var aliases = (item.Aliases ?? new List<string>())
             .Select(x => (x ?? "").Trim())
             .Where(x => x.Length > 0)
@@ -221,7 +225,7 @@ app.MapPut("/v1/manager/commands", async (HttpContext context) =>
         if (id.Length is < 1 or > 128 ||
             name.Length is < 1 or > 80 || phrase.Length is < 1 or > 160 ||
             aliases.Count > 12 || aliases.Any(x => x.Length > 160) ||
-            target.Length > 500 || arguments.Length > 500 ||
+            target.Length > 500 || arguments.Length > 500 || deviceName.Length > 64 || comment.Length > 500 ||
             kind is not ("app" or "bat" or "close" or "restart" or "media" or "hotkey" or "window"))
             return Results.BadRequest(new { error = "Проверь название, голосовую фразу, варианты распознавания (максимум 12), тип команды и параметры." });
         var localVoicePhrases = new HashSet<string>(StringComparer.Ordinal);
@@ -264,7 +268,7 @@ app.MapPut("/v1/manager/commands", async (HttpContext context) =>
             var normalizedPhrase = NormalizeVoicePhrase(spokenPhrase);
             if (normalizedPhrase.Length > 0) registeredVoicePhrases.Add(normalizedPhrase);
         }
-        normalized.Add(new AgentCommand(id, name, phrase, kind, target, arguments, aliases, (item.DeviceName ?? "").Trim()));
+        normalized.Add(new AgentCommand(id, name, phrase, kind, target, arguments, aliases, deviceName, comment));
     }
 
     var backupCreated = CommandCatalog.Save(commandsPath, normalized);
