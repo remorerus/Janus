@@ -189,7 +189,7 @@ try {
         },
         @{
             id = 'vnext-ssh-smoke-2'; name = 'SSH smoke script'; phrase = 'ssh smoke script'; deviceName = 'Laptop'; comment = 'SSH laptop script'
-            kind = 'script'; target = ''; arguments = ''; aliases = @('ssh smoke alias')
+            kind = 'script'; target = ''; arguments = ''; aliases = @('sshsmoke')
             shell = 'powershell'; command = 'Write-Output smoke'
         }
     )
