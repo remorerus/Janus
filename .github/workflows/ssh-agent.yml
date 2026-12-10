@@ -23,6 +23,11 @@ jobs:
           Copy-Item ssh-agent/uninstall-ssh-agent.ps1 ssh-agent/publish/
           Copy-Item ssh-agent/run-ssh-command.ps1 ssh-agent/publish/
           Copy-Item ssh-agent/README.md ssh-agent/publish/
+          @(
+            'RE:Vision SSH Agent diagnostic build',
+            ('Commit: ' + $env:GITHUB_SHA),
+            ('Built UTC: ' + [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))
+          ) | Set-Content -LiteralPath ssh-agent/publish/VERSION -Encoding UTF8
           Compress-Archive -Path ssh-agent/publish/* -DestinationPath ssh-agent/RE-Vision-SSH-Agent-win-x64.zip -Force
       - uses: actions/upload-artifact@v4
         with:
