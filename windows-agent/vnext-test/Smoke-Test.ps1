@@ -42,6 +42,7 @@ try {
             id = 'vnext-smoke-app-id'
             name = 'Smoke app'
             phrase = 'smoke app'
+            deviceName = 'Studio Local'
             kind = 'app'
             target = 'C:\Program Files\AIMP\AIMP.exe'
             arguments = ''
@@ -51,6 +52,7 @@ try {
             id = 'vnext-smoke-global-media-id'
             name = 'Smoke global media'
             phrase = 'smoke global media'
+            deviceName = 'Laptop'
             kind = 'media'
             target = 'C:\Program Files\AIMP\AIMP.exe'
             arguments = 'GLOBAL_PLAYPAUSE'
@@ -84,6 +86,10 @@ try {
         }
         if ($loadedDocument.RootElement[1].GetProperty('id').GetString() -ne 'vnext-smoke-global-media-id') {
             throw 'Command ID was not preserved during save.'
+        }
+        if ($loadedDocument.RootElement[0].GetProperty('deviceName').GetString() -ne 'Studio Local' -or
+            $loadedDocument.RootElement[1].GetProperty('deviceName').GetString() -ne 'Laptop') {
+            throw 'Windows command device binding was not preserved during save/refresh.'
         }
     }
     finally { $loadedDocument.Dispose() }
@@ -140,12 +146,12 @@ try {
     # Verify Win SSH command catalog save/refresh and backup recovery.
     $sshCommands = @(
         @{
-            id = 'vnext-ssh-smoke-1'; name = 'SSH smoke app'; phrase = 'ssh smoke app'
+            id = 'vnext-ssh-smoke-1'; name = 'SSH smoke app'; phrase = 'ssh smoke app'; deviceName = 'Studio Local'
             kind = 'app'; target = 'C:\Program Files\AIMP\AIMP.exe'; arguments = ''
             aliases = @(); shell = 'powershell'; command = ''
         },
         @{
-            id = 'vnext-ssh-smoke-2'; name = 'SSH smoke script'; phrase = 'ssh smoke script'
+            id = 'vnext-ssh-smoke-2'; name = 'SSH smoke script'; phrase = 'ssh smoke script'; deviceName = 'Laptop'
             kind = 'script'; target = ''; arguments = ''; aliases = @('ssh smoke alias')
             shell = 'powershell'; command = 'Write-Output smoke'
         }
@@ -159,7 +165,9 @@ try {
     try {
         if ($sshDocument.RootElement.ValueKind -ne [System.Text.Json.JsonValueKind]::Array -or
             $sshDocument.RootElement.GetArrayLength() -ne 2 -or
-            $sshDocument.RootElement[1].GetProperty('phrase').GetString() -ne 'ssh smoke script') {
+            $sshDocument.RootElement[1].GetProperty('phrase').GetString() -ne 'ssh smoke script' -or
+            $sshDocument.RootElement[0].GetProperty('deviceName').GetString() -ne 'Studio Local' -or
+            $sshDocument.RootElement[1].GetProperty('deviceName').GetString() -ne 'Laptop') {
             throw 'SSH catalog did not survive save and refresh.'
         }
     }
