@@ -43,6 +43,7 @@ try {
             name = 'Smoke app'
             phrase = 'smoke app'
             deviceName = 'Studio Local'
+            comment = 'Main studio command'
             kind = 'app'
             target = 'C:\Program Files\AIMP\AIMP.exe'
             arguments = ''
@@ -53,6 +54,7 @@ try {
             name = 'Smoke global media'
             phrase = 'smoke global media'
             deviceName = 'Laptop'
+            comment = 'Laptop media command'
             kind = 'media'
             target = 'C:\Program Files\AIMP\AIMP.exe'
             arguments = 'GLOBAL_PLAYPAUSE'
@@ -88,7 +90,9 @@ try {
             throw 'Command ID was not preserved during save.'
         }
         if ($loadedDocument.RootElement[0].GetProperty('deviceName').GetString() -ne 'Studio Local' -or
-            $loadedDocument.RootElement[1].GetProperty('deviceName').GetString() -ne 'Laptop') {
+            $loadedDocument.RootElement[1].GetProperty('deviceName').GetString() -ne 'Laptop' -or
+            $loadedDocument.RootElement[0].GetProperty('comment').GetString() -ne 'Main studio command' -or
+            $loadedDocument.RootElement[1].GetProperty('comment').GetString() -ne 'Laptop media command') {
             throw 'Windows command device binding was not preserved during save/refresh.'
         }
     }
@@ -146,12 +150,12 @@ try {
     # Verify Win SSH command catalog save/refresh and backup recovery.
     $sshCommands = @(
         @{
-            id = 'vnext-ssh-smoke-1'; name = 'SSH smoke app'; phrase = 'ssh smoke app'; deviceName = 'Studio Local'
+            id = 'vnext-ssh-smoke-1'; name = 'SSH smoke app'; phrase = 'ssh smoke app'; deviceName = 'Studio Local'; comment = 'SSH studio command'
             kind = 'app'; target = 'C:\Program Files\AIMP\AIMP.exe'; arguments = ''
             aliases = @(); shell = 'powershell'; command = ''
         },
         @{
-            id = 'vnext-ssh-smoke-2'; name = 'SSH smoke script'; phrase = 'ssh smoke script'; deviceName = 'Laptop'
+            id = 'vnext-ssh-smoke-2'; name = 'SSH smoke script'; phrase = 'ssh smoke script'; deviceName = 'Laptop'; comment = 'SSH laptop script'
             kind = 'script'; target = ''; arguments = ''; aliases = @('ssh smoke alias')
             shell = 'powershell'; command = 'Write-Output smoke'
         }
@@ -167,7 +171,9 @@ try {
             $sshDocument.RootElement.GetArrayLength() -ne 2 -or
             $sshDocument.RootElement[1].GetProperty('phrase').GetString() -ne 'ssh smoke script' -or
             $sshDocument.RootElement[0].GetProperty('deviceName').GetString() -ne 'Studio Local' -or
-            $sshDocument.RootElement[1].GetProperty('deviceName').GetString() -ne 'Laptop') {
+            $sshDocument.RootElement[1].GetProperty('deviceName').GetString() -ne 'Laptop' -or
+            $sshDocument.RootElement[0].GetProperty('comment').GetString() -ne 'SSH studio command' -or
+            $sshDocument.RootElement[1].GetProperty('comment').GetString() -ne 'SSH laptop script') {
             throw 'SSH catalog did not survive save and refresh.'
         }
     }
