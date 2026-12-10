@@ -108,8 +108,6 @@ app.MapPut("/v1/ssh-manager/commands", async (HttpContext context) =>
             if (!registeredPhrases.Add(normalizedPhrase))
                 return Results.BadRequest(new { error = $"Голосовая фраза или вариант уже используется другой командой: {spoken}" });
         }
-        if (kind == "script" && string.IsNullOrWhiteSpace(item.Command))
-            return Results.BadRequest(new { error = "Для старой команды-сценария нужен текст PowerShell/CMD." });
         if ((kind is "app" or "bat" or "restart") && target.Length == 0)
             return Results.BadRequest(new { error = "Укажи полный путь к EXE или BAT-файлу." });
         if (kind == "close" && target.Length == 0)
