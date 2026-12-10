@@ -1898,7 +1898,7 @@ sealed class SshCommandCatalog
                 verified.Where((item, index) => item.Id != commands[index].Id || item.Name != commands[index].Name ||
                     item.Phrase != commands[index].Phrase || item.Kind != commands[index].Kind ||
                     item.Target != commands[index].Target || item.Arguments != commands[index].Arguments ||
-                    item.Command != commands[index].Command || item.DeviceName != commands[index].DeviceName || item.Comment != commands[index].Comment || item.Comment != commands[index].Comment ||
+                    item.Command != commands[index].Command || item.DeviceName != commands[index].DeviceName || item.Comment != commands[index].Comment ||
                     item.Shell != commands[index].Shell || item.Comment != commands[index].Comment ||
                     !(item.Aliases ?? new List<string>()).SequenceEqual(commands[index].Aliases ?? new List<string>())).Any())
                 throw new IOException("Контрольное чтение временного SSH-каталога не совпало с исходным списком.");
