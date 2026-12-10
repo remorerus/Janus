@@ -44,7 +44,7 @@ else {
     Write-Host 'Используется ранее созданная тестовая копия commands.json.' -ForegroundColor Yellow
 }
 
-$liveSshCatalog = Join-Path $env:ProgramData 'WinSshAgent\\commands.json'
+$liveSshCatalog = Join-Path $env:ProgramData 'WinSshAgent\commands.json'
 $testSshCatalog = Join-Path $testSshData 'commands.json'
 if (-not (Test-Path -LiteralPath $testSshCatalog)) {
     if (Test-Path -LiteralPath $liveSshCatalog) {
