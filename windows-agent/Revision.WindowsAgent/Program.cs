@@ -53,13 +53,17 @@ app.MapGet("/", (HttpContext context) =>
 app.MapGet("/manager", (HttpContext context) =>
 {
     if (!IsLocal(context)) return Results.NotFound();
-    return Results.Content(GetManagerHtml(), "text/html; charset=utf-8");
+    var contentOnly = context.Request.Query["content"].ToString() == "1";
+    return Results.Content(contentOnly ? GetManagerHtml() : GetTabbedManagerHtml(), "text/html; charset=utf-8");
 });
 
 app.MapGet("/ssh-manager", (HttpContext context) =>
 {
     if (!IsLocal(context)) return Results.NotFound();
-    return Results.Content(GetSshManagerHtml(), "text/html; charset=utf-8");
+    var contentOnly = context.Request.Query["content"].ToString() == "1";
+    return contentOnly
+        ? Results.Content(GetSshManagerHtml(), "text/html; charset=utf-8")
+        : Results.Redirect("/manager#ssh");
 });
 
 app.MapGet("/v1/ssh-manager/commands", (HttpContext context) =>
@@ -1408,7 +1412,7 @@ static string GetSshManagerHtml() => """
 <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>RE:Vision SSH Agent</title><style>
 :root{color-scheme:dark;font:15px Segoe UI,Arial;background:#111827;color:#e5e7eb}*{box-sizing:border-box}body{margin:0;padding:28px;max-width:1240px;margin:auto}
-header{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:22px}.muted{color:#9ca3af}.pill{padding:6px 10px;border-radius:20px;background:#263449;color:#a7f3d0}.manager-nav{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}.manager-nav a{color:#bfdbfe;text-decoration:none;border:1px solid #475569;border-radius:8px;padding:7px 11px}.manager-nav a:hover{background:#334155}
+header{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:22px}.muted{color:#9ca3af}.pill{padding:6px 10px;border-radius:20px;background:#263449;color:#a7f3d0}.manager-nav{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}.manager-nav{display:none!important}.manager-nav a{color:#bfdbfe;text-decoration:none;border:1px solid #475569;border-radius:8px;padding:7px 11px}.manager-nav a:hover{background:#334155}
 main{display:grid;grid-template-columns:minmax(300px,.95fr) minmax(360px,1.05fr);gap:18px}.panel{background:#1f2937;border:1px solid #374151;border-radius:14px;padding:20px}h1{font-size:23px;margin:0}h2{font-size:18px;margin:0 0 16px}
 label{display:block;color:#cbd5e1;margin:12px 0 6px}input,select,textarea{width:100%;padding:11px;border-radius:8px;border:1px solid #4b5563;background:#111827;color:#f9fafb}textarea{min-height:90px;resize:vertical;font:13px Segoe UI,Arial}
 button{border:0;border-radius:8px;padding:10px 14px;background:#2563eb;color:white;font-weight:600;cursor:pointer;margin:8px 6px 0 0}button.secondary{background:#4b5563}button.danger{background:#991b1b}
@@ -1552,6 +1556,45 @@ function startSshRequestPolling(){
 }
 async function handleSshRequest(id,action){try{const r=await fetch('/v1/ssh-key-requests/'+encodeURIComponent(id)+'/'+action,{method:'POST'});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);el('sshRequestStatus').textContent=action==='approve'?'Подключение разрешено.':'Запрос отклонён.';await loadSshRequests()}catch(e){el('sshRequestStatus').textContent=e.message}}
 updateFields();loadIdentity();loadPairing();loadCommands();loadSshServerStatus();startSshRequestPolling();
+</script></body></html>
+""";
+
+
+static string GetTabbedManagerHtml() => """
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RE:Vision · Windows Agent / SSH Agent</title>
+<style>
+:root{color-scheme:dark;font:15px Segoe UI,Arial;background:#111827;color:#e5e7eb}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}
+body{display:flex;flex-direction:column;background:#111827}
+header{height:76px;flex:0 0 76px;display:flex;align-items:center;justify-content:space-between;padding:12px 24px;border-bottom:1px solid #374151;background:#1f2937}
+h1{font-size:22px;margin:0}.muted{color:#9ca3af;font-size:13px;margin-top:4px}
+.tabs{display:flex;gap:8px;padding:10px 20px 0;background:#111827;flex:0 0 auto}
+.tab{border:1px solid #475569;border-bottom:0;border-radius:9px 9px 0 0;background:#1f2937;color:#cbd5e1;padding:11px 20px;font-weight:600;cursor:pointer}
+.tab.active{background:#2563eb;color:white;border-color:#2563eb}
+main{position:relative;flex:1;min-height:0;background:#111827}
+.frame{position:absolute;inset:0;width:100%;height:100%;border:0;background:#111827;display:none}
+.frame.active{display:block}
+</style></head><body>
+<header><div><h1>RE:Vision · Центр управления</h1><div class="muted">Выбери вкладку нужного агента</div></div><div class="muted">Локальная панель</div></header>
+<nav class="tabs">
+<button class="tab" id="windowsTab" type="button" onclick="showTab('windows')">Windows Agent</button>
+<button class="tab" id="sshTab" type="button" onclick="showTab('ssh')">SSH Agent</button>
+</nav>
+<main>
+<iframe class="frame" id="windowsFrame" title="Windows Agent" src="/manager?content=1"></iframe>
+<iframe class="frame" id="sshFrame" title="SSH Agent" src="/ssh-manager?content=1"></iframe>
+</main>
+<script>
+function showTab(name){
+ const ssh=name==='ssh';
+ document.getElementById('windowsFrame').classList.toggle('active',!ssh);
+ document.getElementById('sshFrame').classList.toggle('active',ssh);
+ document.getElementById('windowsTab').classList.toggle('active',!ssh);
+ document.getElementById('sshTab').classList.toggle('active',ssh);
+ if(location.hash!==(ssh?'#ssh':'#windows'))history.replaceState(null,'',ssh?'#ssh':'#windows');
+}
+showTab(location.hash==='#ssh'?'ssh':'windows');
 </script></body></html>
 """;
 
