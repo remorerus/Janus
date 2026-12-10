@@ -1,4 +1,4 @@
-# RE:Vision Windows Agent vNext — isolated side-by-side test launcher.
+﻿# RE:Vision Windows Agent vNext — isolated side-by-side test launcher.
 # Does NOT install/replace a Windows service and does NOT write to live SSH data.
 # Run from an elevated Windows PowerShell 5.1 window.
 
