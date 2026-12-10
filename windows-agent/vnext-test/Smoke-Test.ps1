@@ -37,6 +37,22 @@ try {
         throw ("Agent failed to start. " + $logs)
     }
 
+    # Verify the single manager page exposes two isolated agent tabs.
+    $managerPage = Invoke-WebRequest -Uri "http://127.0.0.1:$port/manager" -Method Get
+    if ($managerPage.Content -notmatch 'windowsFrame' -or
+        $managerPage.Content -notmatch 'sshFrame' -or
+        $managerPage.Content -notmatch 'Windows Agent' -or
+        $managerPage.Content -notmatch 'SSH Agent') {
+        throw 'The manager page does not expose separate Windows Agent and SSH Agent tabs.'
+    }
+    $windowsPage = Invoke-WebRequest -Uri "http://127.0.0.1:$port/manager?content=1" -Method Get
+    $sshPage = Invoke-WebRequest -Uri "http://127.0.0.1:$port/ssh-manager?content=1" -Method Get
+    if ($windowsPage.Content -notmatch 'commandDevice' -or $windowsPage.Content -notmatch 'commandComment' -or
+        $sshPage.Content -notmatch 'commandDevice' -or $sshPage.Content -notmatch 'commandComment' -or
+        $sshPage.Content -notmatch 'scriptCommand') {
+        throw 'A command editor is missing the device, comment, or PowerShell/CMD script field.'
+    }
+
     $commands = @(
         @{
             id = 'vnext-smoke-app-id'
@@ -146,6 +162,23 @@ try {
         }
     }
     finally { $afterInvalidDocument.Dispose() }
+
+    # Verify Windows catalog recovery without overwriting the damaged source.
+    Set-Content -LiteralPath (Join-Path $data 'commands.json') -Value '{ damaged' -Encoding UTF8
+    $windowsRecovered = Invoke-WebRequest -Uri "http://127.0.0.1:$port/v1/manager/commands" -Method Get
+    $windowsRecoveredDocument = [System.Text.Json.JsonDocument]::Parse($windowsRecovered.Content)
+    try {
+        if ($windowsRecoveredDocument.RootElement.ValueKind -ne [System.Text.Json.JsonValueKind]::Array -or
+            $windowsRecoveredDocument.RootElement.GetArrayLength() -ne 3 -or
+            $windowsRecoveredDocument.RootElement[0].GetProperty('deviceName').GetString() -ne 'Studio Local' -or
+            $windowsRecoveredDocument.RootElement[0].GetProperty('comment').GetString() -ne 'Main studio command') {
+            throw 'Windows catalog did not recover all command fields from its last valid backup.'
+        }
+    }
+    finally { $windowsRecoveredDocument.Dispose() }
+    if ((Get-Content -LiteralPath (Join-Path $data 'commands.json') -Raw) -notmatch 'damaged') {
+        throw 'Windows recovery unexpectedly overwrote the damaged original catalog.'
+    }
 
     # Verify Win SSH command catalog save/refresh and backup recovery.
     $sshCommands = @(
