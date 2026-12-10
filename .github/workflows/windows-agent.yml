@@ -43,6 +43,11 @@ jobs:
           Copy-Item windows-agent/vnext-test/Start-VNext-Test.ps1 windows-agent/publish/
           Copy-Item windows-agent/vnext-test/Stop-VNext-Test.ps1 windows-agent/publish/
           Copy-Item windows-agent/vnext-test/README.md windows-agent/publish/
+          @(
+            'RE:Vision Windows Agent diagnostic build',
+            ('Commit: ' + $env:GITHUB_SHA),
+            ('Built UTC: ' + [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))
+          ) | Set-Content -LiteralPath windows-agent/publish/VERSION -Encoding UTF8
 
       - name: Smoke test with isolated ports and data
         shell: pwsh
