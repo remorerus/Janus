@@ -8,6 +8,7 @@ on:
       - fix/bridge-lab-widget-only-no-voice-commands-2026-12-08
       - feat/bridge-lab-sqlcipher-device-mirror-ping-history-2026-12-08
       - revision-ssh-bridgelab-widget-integration-2026-12-11
+      - revision-bridgelab-rewidget-preserve-ssh-2026-12-11
     paths:
       - "app/**"
       - "bridge-lab/**"
@@ -35,10 +36,10 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Compile Bridge Lab Debug
+      - name: Compile Janus provider host and Bridge Lab Debug
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon :bridge-lab:assembleDebug
+          ./gradlew --no-daemon :app:assembleDebug :bridge-lab:assembleDebug
 
       - name: Run Android unit tests
         run: |
@@ -54,6 +55,9 @@ jobs:
           profile: pixel_2
           emulator-boot-timeout: 300
           script: |
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell monkey -p com.ymid.wakeonlan 1
+            sleep 5
             chmod +x ./gradlew
             ./gradlew --no-daemon :bridge-lab:connectedDebugAndroidTest
 
@@ -103,6 +107,18 @@ jobs:
           test -s app/build/outputs/apk/release/app-release.apk
           test -s bridge-lab/build/outputs/apk/release/bridge-lab-release.apk
           ls -lh app/build/outputs/apk/release/app-release.apk bridge-lab/build/outputs/apk/release/bridge-lab-release.apk
+
+      - name: Verify release APK signing identity
+        run: |
+          APP_APK="app/build/outputs/apk/release/app-release.apk"
+          LAB_APK="bridge-lab/build/outputs/apk/release/bridge-lab-release.apk"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          APP_CERT="$("$APKSIGNER" verify --print-certs "$APP_APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1)"
+          LAB_CERT="$("$APKSIGNER" verify --print-certs "$LAB_APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1)"
+          test -n "$APP_CERT"
+          test -n "$LAB_CERT"
+          test "$APP_CERT" = "$LAB_CERT"
 
       - name: Upload paired Release APKs
         uses: actions/upload-artifact@v4

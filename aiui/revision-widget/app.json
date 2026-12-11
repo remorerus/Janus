@@ -1,0 +1,39 @@
+{
+  "agentName": "RE:Widget",
+  "agentDesc": "Отдельный визуальный AIUI-агент Rokid. Управляет только постоянными домашними виджетами Bridge Lab: устройства, состояние Wi-Fi и история задержек. Не содержит голосовых команд RE:Vision.",
+  "pages": [
+    "pages/index/index"
+  ],
+  "permissions": [
+    "INTERNET"
+  ],
+  "window": {
+    "navigationBarTitleText": "RE:Widget",
+    "viewport": {
+      "width": "device-width"
+    }
+  },
+  "widgets": [
+    {
+      "path": "widgets/bridge-status/index",
+      "family": "1x2",
+      "placement": "persistent",
+      "displayName": "Устройства RE:Vision",
+      "description": "Постоянный домашний статус: Wi-Fi, устройства, динамические IP, SSH и Windows Agent."
+    },
+    {
+      "path": "widgets/wifi-connection/index",
+      "family": "1x1",
+      "placement": "persistent",
+      "displayName": "Подключённая Wi-Fi сеть",
+      "description": "Показывает IPv4-адрес текущей подключённой сети Wi-Fi."
+    },
+    {
+      "path": "widgets/ping-history/index",
+      "family": "1x1",
+      "placement": "persistent",
+      "displayName": "История пинга RE:Vision",
+      "description": "Последние 24 измерения задержки для сохранённых устройств RE:Vision."
+    }
+  ]
+}

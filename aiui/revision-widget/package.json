@@ -1,0 +1,8 @@
+{
+  "name": "revision-widget-agent",
+  "version": "1.0.0",
+  "description": "Visual-only persistent widgets for Rokid powered by Bridge Lab",
+  "main": "app.js",
+  "type": "module",
+  "dependencies": {}
+}
