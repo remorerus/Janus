@@ -106,7 +106,6 @@
             android:exported="false"
             android:theme="@style/Theme.WakeOnLan.NoDrawerActivity" />
 
-
         <activity
             android:name=".ui.SettingsActivity"
             android:exported="false" />
@@ -242,13 +241,14 @@
             </intent-filter>
         </activity>
 
-    <provider
+        <provider
             android:name=".DeviceMirrorProvider"
             android:authorities="com.ymid.wakeonlan.devicemirror"
+            android:process=":device_mirror"
             android:exported="true"
             android:readPermission="com.ymid.wakeonlan.permission.READ_DEVICE_MIRROR" />
 
-    <provider
+        <provider
             android:name=".CommandRegistryProvider"
             android:authorities="com.ymid.wakeonlan.commandregistry"
             android:exported="true"
