@@ -10,9 +10,11 @@ on:
       - revision-ssh-bridgelab-widget-integration-2026-12-11
       - revision-bridgelab-rewidget-preserve-ssh-2026-12-11
       - fix/restore-bridgelab-hud-device-mirror-2026-12-11
+      - fix/bridgelab-provider-ci-isolation-2026-12-12
     paths:
       - "app/**"
       - "bridge-lab/**"
+      - "scripts/ci/**"
       - "shared-build.gradle"
       - "settings.gradle"
       - "proguard-rules.pro"
