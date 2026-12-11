@@ -9,6 +9,7 @@ on:
       - feat/bridge-lab-sqlcipher-device-mirror-ping-history-2026-12-08
       - revision-ssh-bridgelab-widget-integration-2026-12-11
       - revision-bridgelab-rewidget-preserve-ssh-2026-12-11
+      - fix/restore-bridgelab-hud-device-mirror-2026-12-11
     paths:
       - "app/**"
       - "bridge-lab/**"
