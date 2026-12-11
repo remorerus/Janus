@@ -44,7 +44,7 @@ android {
         applicationId "com.ymid.wakeonlan"
         minSdk 24
         targetSdk 28
-        versionName "1.9.29"
+        versionName "1.9.30"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
