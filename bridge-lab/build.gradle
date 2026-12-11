@@ -1,0 +1,59 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace 'com.remorerus.revisionbridgelab'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.remorerus.revisionbridgelab.experimental'
+        minSdk 26
+        // Keep the proven legacy Android Wi-Fi compatibility mode.
+        // Android 10+ permits WifiManager.setWifiEnabled() for legacy apps targeting <= 28.
+        targetSdk 28
+        versionCode 6
+        versionName '0.9-dynamic-network-mirror'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+    }
+
+    signingConfigs {
+        release {
+            storeFile file(project.findProperty('UPLOAD_KEYSTORE_PATH') ?: " ")
+            storePassword project.findProperty('KEYSTORE_PASSWORD') ?: ""
+            keyAlias project.findProperty('KEY_ALIAS') ?: ""
+            keyPassword project.findProperty('KEY_PASSWORD') ?: ""
+            v1SigningEnabled true
+            v2SigningEnabled true
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled false
+            shrinkResources false
+        }
+        diagnostic {
+            initWith release
+            versionNameSuffix '-diagnostic'
+            debuggable true
+            minifyEnabled false
+            shrinkResources false
+            signingConfig signingConfigs.release
+            matchingFallbacks = ['release']
+        }
+    }
+    // Sideloaded Rokid component: preserve targetSdk 28 for the proven Wi-Fi API path.
+    lint {
+        disable 'ExpiredTargetSdkVersion'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'org.java-websocket:Java-WebSocket:1.5.7'
+    implementation project(':ping')
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+}
