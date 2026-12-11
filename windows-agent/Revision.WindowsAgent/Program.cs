@@ -183,7 +183,12 @@ app.MapPost("/v1/ssh-manager/execute", async (HttpContext context) =>
 
     if (!executed)
         return Results.Problem("Windows Agent не смог выполнить SSH-команду. Проверь активную пользовательскую сессию, путь и параметры.");
-    return Results.Json(new { accepted = true, command = item.Name, phrase, executed = true });
+    var canonicalPhrase = NormalizeVoicePhrase(item.Phrase);
+    var matchedBy = normalizedPhrases.Contains(canonicalPhrase, StringComparer.Ordinal)
+        ? (string.Equals(canonicalPhrase, NormalizeVoicePhrase(phrase), StringComparison.Ordinal)
+            ? "exact" : "device-suffix")
+        : "alias";
+    return Results.Json(new { accepted = true, command = item.Name, phrase, matchedBy, executed = true });
 });
 
 app.MapGet("/v1/manager/commands", (HttpContext context) =>

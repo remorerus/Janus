@@ -68,9 +68,9 @@ public final class WinSshAgentClient {
             throw new IllegalStateException("SSH key is not generated. Generate the key in RE:Vision device settings.");
         int port = device.sshPort == null || device.sshPort < 1 ? 22 : device.sshPort;
 
-        // AIUI deliberately separates the spoken target device from commandPhrase.
-        // The Win SSH catalog stores the device suffix with each saved phrase, so restore
-        // that suffix here before sending the phrase to the Windows Agent catalog matcher.
+        // AIUI keeps the selected target separate from command text. Append the paired
+        // Agent display name for routing; Windows Agent strips this exact suffix before
+        // catalog matching, so saved Phrase fields remain short and device-independent.
         String commandPhrase = appendDeviceNameToPhrase(phrase, targetName);
         String encodedPhrase = Base64.encodeToString(commandPhrase.getBytes(StandardCharsets.UTF_8),
                 Base64.NO_WRAP | Base64.URL_SAFE);

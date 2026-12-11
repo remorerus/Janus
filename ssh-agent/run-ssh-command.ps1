@@ -15,6 +15,7 @@ try {
     $result = Invoke-RestMethod -Uri 'http://127.0.0.1:47821/v1/ssh-manager/execute' -Method Post -ContentType 'application/json; charset=utf-8' -Body $body -TimeoutSec 15
     if (-not $result.accepted) { throw 'Windows Agent did not accept the SSH command.' }
     Write-Output ('REVISION_SSH_COMMAND=' + $result.command)
+    Write-Output ('REVISION_SSH_MATCHED_BY=' + $result.matchedBy)
     Write-Output ('REVISION_SSH_EXECUTED=' + $result.executed)
 }
 catch {
