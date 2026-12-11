@@ -7,7 +7,7 @@
 </script>
 
 <script setup>
-const WS_URL = 'ws://127.0.0.1:38765/?token=revision-lab-only&client=widget-bridge-status';
+const WS_URL = 'ws://127.0.0.1:38765/bridge?token=revision-lab-only&client=widget-bridge-status';
 
 function formatWifi(wifi) {
   if (!wifi || wifi.enabled !== true) return 'Wi-Fi: ВЫКЛ';
@@ -82,11 +82,11 @@ export default {
       const errorCode = body && body.error ? String(body.error) : '';
       const detail = body && body.detail ? String(body.detail) : '';
       const message = unauthorized
-        ? 'Проверь ключ Voice Bridge в настройках агента'
-        : errorCode === 'voice_bridge_unavailable'
-          ? 'Voice Bridge не ответил' + (detail ? ' · ' + detail : '')
-          : errorCode ? 'Ошибка моста: ' + errorCode + (detail ? ' · ' + detail : '')
-          : 'Не удалось прочитать статусы устройств';
+        ? 'Bridge Lab: ключ не принят'
+        : errorCode === 'janus_unavailable_no_cached_snapshot'
+          ? 'Janus не передал список устройств'
+          : errorCode ? 'Bridge Lab: ' + errorCode + (detail ? ' · ' + detail : '')
+          : 'Bridge Lab не получил снимок устройств';
       this.setData({
         wifi: 'RE:Vision · нет ответа',
         devices: [],
@@ -177,7 +177,7 @@ export default {
 </script>
 
 <widget>
-  <view class="panel" bindtap="refreshStatus">
+  <view class="panel">
     <view class="top">
       <text class="title">{{title}}</text>
       <view class="indicator {{state}}"></view>
@@ -258,13 +258,9 @@ export default {
   font-size: 15px;
   opacity: 0.8;
 }
-.device-details {
-  font-size: 16px;
-  line-height: 0.9;
-}
-.empty, .more {
-  font-size: 17px;
-  line-height: 0.9;
+.device-details, .empty, .more {
+  font-size: 18px;
+  line-height: 1.0;
 }
 .more, .empty {
   opacity: 0.75;

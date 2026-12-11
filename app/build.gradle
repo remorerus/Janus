@@ -12,7 +12,7 @@ if (firebaseConfigured) {
 
 android {
     defaultConfig {
-        versionCode 138 // Release update: dynamic Bridge Lab network profile mirror
+        versionCode 140 // Bridge Lab device mirror + persistent RE:Widget support; exceeds installed 1.9.29 / 139
         buildConfigField 'boolean', 'FIREBASE_CONFIGURED', firebaseConfigured.toString()
         buildConfigField 'boolean', 'VOICE_BRIDGE_STANDALONE', 'false'
     }

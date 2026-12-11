@@ -7,7 +7,7 @@
 </script>
 
 <script setup>
-const WS_URL = 'ws://127.0.0.1:38765/?token=revision-lab-only&client=widget-wifi-connection';
+const WS_URL = 'ws://127.0.0.1:38765/bridge?token=revision-lab-only&client=widget-wifi-connection';
 
 function pingLabel(wifi) {
   const state = String(wifi && wifi.gatewayPingState || 'unavailable');

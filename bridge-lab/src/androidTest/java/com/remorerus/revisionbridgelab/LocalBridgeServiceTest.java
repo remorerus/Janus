@@ -163,7 +163,7 @@ public final class LocalBridgeServiceTest {
         }
     }
 
-    @Test public void test02DashboardAndPingEndpointsNeverProxyToExternalServices() throws Exception {
+    @Test public void test02DashboardAndPingEndpointsUseOnlyLocalData() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         Activity activity = launchForegroundHost(context);
         Intent service = new Intent(context, LocalBridgeService.class)
@@ -177,10 +177,13 @@ public final class LocalBridgeServiceTest {
                 connection.setConnectTimeout(1500);
                 connection.setReadTimeout(2000);
                 try {
-                    assertEquals("endpoint must not proxy upstream data: " + path,
-                            503, connection.getResponseCode());
+                    int statusCode = connection.getResponseCode();
+                    assertTrue("unexpected local response for " + path + ": " + statusCode,
+                            statusCode == 200 || statusCode == 503);
                     String body;
-                    try (java.io.InputStream input = connection.getErrorStream();
+                    java.io.InputStream responseStream = statusCode >= 400
+                            ? connection.getErrorStream() : connection.getInputStream();
+                    try (java.io.InputStream input = responseStream;
                          java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream()) {
                         byte[] buffer = new byte[1024];
                         int count;
@@ -188,10 +191,15 @@ public final class LocalBridgeServiceTest {
                         body = new String(output.toByteArray(), StandardCharsets.UTF_8);
                     }
                     org.json.JSONObject json = new org.json.JSONObject(body);
-                    assertFalse(json.toString(), json.optBoolean("ok"));
-                    assertEquals("janus_unavailable_no_cached_snapshot", json.optString("error"));
                     String expectedSource = path.equals("/dashboard/status") ? "Janus" : "BridgeLab";
                     assertEquals(expectedSource, json.optString("source"));
+                    if (statusCode == 503) {
+                        assertFalse(json.toString(), json.optBoolean("ok"));
+                        assertEquals("janus_unavailable_no_cached_snapshot", json.optString("error"));
+                    } else {
+                        assertTrue(json.toString(), json.optBoolean("ok"));
+                        assertNotNull("local snapshot must include devices", json.optJSONArray("devices"));
+                    }
                 } finally {
                     connection.disconnect();
                 }
@@ -199,6 +207,79 @@ public final class LocalBridgeServiceTest {
         } finally {
             context.stopService(service);
             InstrumentationRegistry.getInstrumentation().runOnMainSync(activity::finish);
+        }
+    }
+
+
+    @Test public void test05WidgetsReceiveDashboardAndPingHistoryFromJanusProvider() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        try {
+            context.getPackageManager().getPackageInfo("com.ymid.wakeonlan", 0);
+        } catch (Exception missingHostApp) {
+            org.junit.Assume.assumeNoException("Janus provider host app is not installed", missingHostApp);
+        }
+        Activity activity = launchForegroundHost(context);
+        Intent service = new Intent(context, LocalBridgeService.class)
+                .setAction(LocalBridgeService.ACTION_START);
+        context.startForegroundService(service);
+        try {
+            assertTrue("Bridge Lab HTTP listener did not start", waitForHttpHealth());
+            org.json.JSONObject dashboard = readWidgetSocketPayload("dashboard");
+            assertTrue("dashboard payload: " + dashboard, dashboard.optBoolean("ok"));
+            assertEquals("Janus", dashboard.optString("source"));
+            assertNotNull(dashboard.optJSONArray("devices"));
+            org.json.JSONObject history = readWidgetSocketPayload("ping-history");
+            assertTrue("ping-history payload: " + history, history.optBoolean("ok"));
+            assertEquals("BridgeLab", history.optString("source"));
+            assertNotNull(history.optJSONArray("devices"));
+        } finally {
+            context.stopService(service);
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(activity::finish);
+        }
+    }
+
+    private static org.json.JSONObject readWidgetSocketPayload(String topic) throws Exception {
+        CountDownLatch payloadLatch = new CountDownLatch(1);
+        AtomicReference<org.json.JSONObject> payload = new AtomicReference<>();
+        AtomicReference<String> failure = new AtomicReference<>();
+        WebSocketClient client = new WebSocketClient(new URI(
+                "ws://127.0.0.1:38765/bridge?token=" + LocalBridgeService.LAB_TOKEN)) {
+            @Override public void onOpen(ServerHandshake handshake) {
+                send("{\\"type\\":\\"widget_subscribe\\",\\"topic\\":\\"" + topic + "\\"}");
+            }
+            @Override public void onMessage(String message) {
+                try {
+                    org.json.JSONObject envelope = new org.json.JSONObject(message);
+                    if ("widget_data".equals(envelope.optString("type"))
+                            && topic.equals(envelope.optString("topic"))) {
+                        payload.set(envelope.optJSONObject("payload"));
+                        payloadLatch.countDown();
+                        close();
+                    } else if ("widget_error".equals(envelope.optString("type"))) {
+                        failure.set(envelope.optString("error"));
+                        payloadLatch.countDown();
+                    }
+                } catch (Exception invalid) {
+                    failure.set(invalid.toString());
+                    payloadLatch.countDown();
+                }
+            }
+            @Override public void onClose(int code, String reason, boolean remote) {}
+            @Override public void onError(Exception error) {
+                failure.set(error.toString());
+                payloadLatch.countDown();
+            }
+        };
+        try {
+            assertTrue("WebSocket did not connect for topic " + topic,
+                    client.connectBlocking(8, TimeUnit.SECONDS));
+            assertTrue("No widget payload for " + topic + "; error=" + failure.get(),
+                    payloadLatch.await(25, TimeUnit.SECONDS));
+            if (failure.get() != null) throw new AssertionError("Widget topic " + topic + ": " + failure.get());
+            assertNotNull("Missing widget payload for " + topic, payload.get());
+            return payload.get();
+        } finally {
+            client.close();
         }
     }
 

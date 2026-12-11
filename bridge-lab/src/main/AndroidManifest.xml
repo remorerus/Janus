@@ -49,17 +49,5 @@
             android:exported="false"
             android:directBootAware="true"
             android:stopWithTask="false" />
-        <service
-            android:name=".WifiHudAccessibilityService"
-            android:label="Bridge Lab — Wi-Fi HUD"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/wifi_hud_accessibility_service" />
-        </service>
-    </application>
+</application>
 </manifest>

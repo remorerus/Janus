@@ -7,7 +7,7 @@
 </script>
 
 <script setup>
-const WS_URL = 'ws://127.0.0.1:38765/?token=revision-lab-only&client=widget-ping-history';
+const WS_URL = 'ws://127.0.0.1:38765/bridge?token=revision-lab-only&client=widget-ping-history';
 const SPARK = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
 
 function formatDevices(devices) {

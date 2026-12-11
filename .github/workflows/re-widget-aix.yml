@@ -5,6 +5,7 @@ on:
     branches:
       - fix/bridge-runtime-isolation-dashboard-2026-12-05
       - feat/bridge-lab-sqlcipher-device-mirror-ping-history-2026-12-08
+      - revision-bridgelab-widget-only-2026-12-11
     paths:
       - "aiui/revision-widget/**"
       - ".github/workflows/re-widget-aix.yml"
