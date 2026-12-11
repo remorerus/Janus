@@ -69,8 +69,11 @@ jobs:
 
       - name: Archive source project with VERSION
         run: |
-          cd aiui
-          zip -r ../dist/RE-Vision-Voice-Assistant-Source.zip revision-voice
+          mkdir -p dist/source-project
+          cp -R aiui/revision-voice/. dist/source-project/
+          cp VERSION dist/source-project/VERSION
+          cd dist
+          zip -r RE-Vision-Voice-Assistant-Source.zip source-project
 
       - name: Upload source project with stable Agent ID
         uses: actions/upload-artifact@v4
