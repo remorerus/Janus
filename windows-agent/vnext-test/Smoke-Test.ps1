@@ -44,6 +44,13 @@ try {
         }
     }
 
+    $sshManagerPage = Invoke-WebRequest -Uri "http://127.0.0.1:$port/ssh-manager" -UseBasicParsing
+    foreach ($requiredText in @('Каталог голосовых SSH-команд', 'Мои команды', 'href="/manager"', '/v1/ssh-manager/commands')) {
+        if ($sshManagerPage.Content -notmatch [regex]::Escape($requiredText)) {
+            throw "SSH Agent page is missing section or route: $requiredText"
+        }
+    }
+
     $commands = @(
         @{
             id = 'vnext-smoke-app-id'

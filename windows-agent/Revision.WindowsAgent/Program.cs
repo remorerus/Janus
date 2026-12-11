@@ -59,7 +59,7 @@ app.MapGet("/manager", (HttpContext context) =>
 app.MapGet("/ssh-manager", (HttpContext context) =>
 {
     if (!IsLocal(context)) return Results.NotFound();
-    return Results.Redirect("/manager");
+    return Results.Content(GetSshManagerHtml(), "text/html; charset=utf-8");
 });
 
 app.MapGet("/v1/ssh-manager/commands", (HttpContext context) =>
@@ -1443,7 +1443,7 @@ button{border:0;border-radius:8px;padding:10px 14px;background:#2563eb;color:whi
 .full{grid-column:1/-1}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.item{padding:12px;border:1px solid #374151;border-radius:9px;margin:8px 0;display:flex;justify-content:space-between;gap:12px;align-items:center}.item small{display:block;color:#9ca3af;margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere}.item button{margin:0}.actions{display:flex;gap:6px;flex-wrap:wrap}.note{font-size:13px;line-height:1.5;color:#fcd34d;margin-top:16px}.status{min-height:24px;color:#a7f3d0;margin-top:10px}
 @media(max-width:820px){body{padding:14px}main{grid-template-columns:1fr}.grid2{grid-template-columns:1fr}header{align-items:flex-start;flex-direction:column}}
 </style></head><body>
-<header><div><h1>RE:Vision · SSH Agent</h1><div class="muted">Компьютер, привязка RE:Vision и каталог голосовых SSH-команд</div></div><span class="pill">OpenSSH · ключевая авторизация</span></header>
+<header><div><h1>RE:Vision · SSH Agent</h1><div class="muted">Компьютер, привязка RE:Vision и каталог голосовых SSH-команд</div><nav class="manager-nav"><a href="/manager">Windows Agent</a><a href="/ssh-manager">SSH Agent</a></nav></div><span class="pill">OpenSSH · ключевая авторизация</span></header>
 <main>
 <section class="panel full"><h2>Имя компьютера в сети</h2>
 <div class="grid2"><div><label>Постоянный ID</label><input id="deviceId" readonly></div><div><label>Отображаемое имя</label><input id="deviceName" maxlength="64" placeholder="Например, Студио Локал"></div></div>
