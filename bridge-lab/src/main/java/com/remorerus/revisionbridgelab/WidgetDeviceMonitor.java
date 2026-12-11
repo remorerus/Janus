@@ -55,6 +55,15 @@ final class WidgetDeviceMonitor {
     private volatile long lastSyncAt;
     private ContentObserver observer;
 
+    private static final class AgentProbe {
+        final int status;
+        final String address;
+        AgentProbe(int status, String address) {
+            this.status = status;
+            this.address = address == null ? "" : address.trim();
+        }
+    }
+
     WidgetDeviceMonitor(Context context) {
         this.context = context.getApplicationContext();
         this.resolver = this.context.getContentResolver();
@@ -171,17 +180,14 @@ final class WidgetDeviceMonitor {
             java.util.List<String> candidates = profileAddresses(device);
             candidates = prioritizeForActiveRoutes(candidates, activeLinks);
             if (id < 0 || candidates.isEmpty()) {
-                appendMeasurement(id, "no_target", null, -1, probeAgent(device));
+                AgentProbe agent = probeAgent(device, candidates);
+                appendMeasurement(id, "no_target", null, -1, agent.status, "");
                 continue;
             }
-            probe(device, candidates, activeNetwork);
+            probe(device, candidates, activeNetwork, activeLinks);
         }
     }
 
-    /**
-     * Build the target list from Janus' primary and additional named Wi-Fi profiles.
-     * Profiles are metadata only; no credential-bearing fields are read or mirrored.
-     */
     private java.util.List<String> profileAddresses(JSONObject device) {
         java.util.LinkedHashSet<String> addresses = new java.util.LinkedHashSet<>();
         addAddress(addresses, device.optString("statusIp", ""));
@@ -251,11 +257,15 @@ final class WidgetDeviceMonitor {
         return ordered;
     }
 
-    private void probe(JSONObject device, java.util.List<String> candidates, Network activeNetwork) {
+    private void probe(JSONObject device, java.util.List<String> candidates,
+            Network activeNetwork, LinkProperties activeLinks) {
         int deviceId = device.optInt("id", -1);
         AtomicReference<String> state = new AtomicReference<>("error");
         AtomicReference<Long> latency = new AtomicReference<>(null);
         int sshState = probeSsh(device, candidates);
+        AgentProbe agent = probeAgent(device, candidates);
+        // A Windows Agent address is current only after its saved HMAC pairing verifies.
+        String activeAddress = agent.status == 1 ? agent.address : "";
         for (String address : candidates) {
             if (!started.get()) return;
             AtomicReference<String> candidateState = new AtomicReference<>("error");
@@ -276,7 +286,6 @@ final class WidgetDeviceMonitor {
                     }
                 });
                 ping.setTimeoutMs(1200);
-                // Bind ICMP probing to Android's active network, just as RE:Vision does.
                 if (activeNetwork != null) ping.setNetwork(activeNetwork);
                 ping.run();
             } catch (Exception error) {
@@ -285,19 +294,14 @@ final class WidgetDeviceMonitor {
             if ("ok".equals(candidateState.get())) {
                 state.set("ok");
                 latency.set(candidateLatency.get());
+                if (activeAddress.isEmpty()) activeAddress = address;
                 break;
             }
             if ("timeout".equals(candidateState.get())) state.set("timeout");
         }
-        appendMeasurement(deviceId, state.get(), latency.get(), sshState, probeAgent(device));
+        appendMeasurement(deviceId, state.get(), latency.get(), sshState, agent.status, activeAddress);
     }
 
-    /**
-     * Ask Janus to run its existing SSHJ + Android Keystore authentication probe.
-     * Only the integer result crosses the signature-protected provider boundary.
-     * 1=authenticated, 2=TCP reachable but authentication failed, 0=unreachable,
-     * -1=SSH credentials/key are not configured.
-     */
     private int probeSsh(JSONObject device, java.util.List<String> candidates) {
         if (device == null) return -1;
         int deviceId = device.optInt("id", -1);
@@ -317,20 +321,27 @@ final class WidgetDeviceMonitor {
     }
 
     /** Verify pairing through Janus' protected provider; no secret enters Bridge Lab. */
-    private int probeAgent(JSONObject device) {
-        if (device == null || !device.optBoolean("agentConfigured", false)) return -1;
-        String agentId = device.optString("agentDeviceId", "").trim();
-        if (agentId.isEmpty()) return -1;
+    private AgentProbe probeAgent(JSONObject device, java.util.List<String> candidates) {
+        if (device == null || !device.optBoolean("agentConfigured", false))
+            return new AgentProbe(-1, "");
+        int deviceId = device.optInt("id", -1);
+        if (deviceId < 0) return new AgentProbe(-1, "");
         try {
-            Bundle response = resolver.call(DEVICES_URI, "probe_windows_agent", agentId, null);
-            return response == null ? 0 : response.getInt("agent", 0);
+            Bundle extras = new Bundle();
+            extras.putString("activeAddress",
+                    candidates == null || candidates.isEmpty() ? "" : candidates.get(0));
+            Bundle response = resolver.call(DEVICES_URI, "probe_windows_agent",
+                    String.valueOf(deviceId), extras);
+            if (response == null) return new AgentProbe(0, "");
+            return new AgentProbe(response.getInt("agent", 0), response.getString("address", ""));
         } catch (Exception error) {
             Log.w(TAG, "Windows Agent status probe failed", error);
-            return 0;
+            return new AgentProbe(0, "");
         }
     }
 
-    private void appendMeasurement(int deviceId, String state, Long latencyMs, int sshState, int agentState) {
+    private void appendMeasurement(int deviceId, String state, Long latencyMs,
+            int sshState, int agentState, String activeAddress) {
         if (deviceId < 0) return;
         synchronized (lock) {
             JSONObject history = readHistoryLocked();
@@ -344,6 +355,7 @@ final class WidgetDeviceMonitor {
                 sample.put("latencyMs", latencyMs == null ? JSONObject.NULL : latencyMs);
                 sample.put("ssh", sshState);
                 sample.put("agent", agentState);
+                sample.put("activeAddress", activeAddress == null ? "" : activeAddress.trim());
                 samples.put(sample);
                 while (samples.length() > HISTORY_LIMIT) samples.remove(0);
                 history.put(key, samples);
@@ -385,12 +397,38 @@ final class WidgetDeviceMonitor {
                     JSONObject latest = samples == null || samples.length() == 0
                             ? null : samples.optJSONObject(samples.length() - 1);
                     String pingState = latest == null ? "not_checked" : latest.optString("state", "unknown");
+                    int sshState = latest == null ? -1 : latest.optInt("ssh", -1);
+                    int agentState = latest == null ? -1 : latest.optInt("agent", -1);
+
+                    String chosenAddress = latest == null ? "" : latest.optString("activeAddress", "").trim();
+                    boolean ipCurrent = !chosenAddress.isEmpty();
+                    if (chosenAddress.isEmpty() && samples != null) {
+                        for (int n = samples.length() - 1; n >= 0; n--) {
+                            JSONObject sample = samples.optJSONObject(n);
+                            if (sample == null) continue;
+                            String lastKnown = sample.optString("activeAddress", "").trim();
+                            if (!lastKnown.isEmpty()) {
+                                chosenAddress = lastKnown;
+                                break;
+                            }
+                        }
+                    }
+                    if (chosenAddress.isEmpty()) {
+                        chosenAddress = item.optString("monitorAddress", "").trim();
+                        if (chosenAddress.isEmpty()) chosenAddress = item.optString("ip", "").trim();
+                    }
+
+                    item.put("ip", chosenAddress);
+                    item.put("ipCurrent", ipCurrent);
+                    item.put("addressSource", ipCurrent ? "active_network_verified" : "last_known_or_configured");
                     item.put("pingState", pingState);
-                    item.put("online", "ok".equals(pingState));
+                    item.put("online", "ok".equals(pingState)
+                            || sshState == 1 || sshState == 2
+                            || agentState == 1 || agentState == 2 || agentState == 3);
                     item.put("pingMs", latest == null ? JSONObject.NULL : latest.opt("latencyMs"));
                     item.put("lastPingAt", latest == null ? JSONObject.NULL : latest.opt("at"));
-                    item.put("ssh", latest == null ? -1 : latest.optInt("ssh", -1));
-                    item.put("agent", latest == null ? -1 : latest.optInt("agent", -1));
+                    item.put("ssh", sshState);
+                    item.put("agent", agentState);
                     output.put(item);
                 }
             }

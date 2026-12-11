@@ -7,26 +7,8 @@
 </script>
 
 <script setup>
-const BRIDGE_URL = 'http://127.0.0.1:38761/dashboard/status';
-const TOKEN_KEY = 'revision_bridge_token';
+const BRIDGE_URL = 'http://127.0.0.1:38764/dashboard/status';
 const REFRESH_MS = 30000;
-
-function readToken() {
-  let token = '';
-  try {
-    if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') {
-      token = String(wx.getStorageSync(TOKEN_KEY) || '').trim();
-    }
-  } catch (ignored) {}
-  if (!/^\d{4}$/.test(token)) {
-    try {
-      if (typeof localStorage !== 'undefined') {
-        token = String(localStorage.getItem(TOKEN_KEY) || '').trim();
-      }
-    } catch (ignored) {}
-  }
-  return /^\d{4}$/.test(token) ? token : '';
-}
 
 function formatWifi(wifi) {
   if (!wifi || wifi.enabled !== true) return 'Wi-Fi: ВЫКЛ';
@@ -97,19 +79,6 @@ export default {
 
   refreshStatus() {
     if (this.refreshing === true) return;
-    const token = readToken();
-    if (!token) {
-      this.setData({
-        wifi: 'RE:Vision · нет ключа связи',
-        devices: [],
-        emptyText: 'Открой агент Ревижн и проверь ключ Voice Bridge',
-        moreText: '',
-        updated: '',
-        state: 'offline',
-        error: ''
-      });
-      return;
-    }
     if (typeof wx === 'undefined' || typeof wx.request !== 'function') {
       this.setData({
         devices: [],
@@ -127,7 +96,6 @@ export default {
       method: 'GET',
       dataType: 'json',
       timeout: 30000,
-      header: { 'x-revision-token': token },
       success: (res) => {
         this.refreshing = false;
         const body = res && res.data;
@@ -166,7 +134,7 @@ export default {
         this.setData({
           wifi: 'RE:Vision · нет связи',
           devices: [],
-          emptyText: 'Локальный Voice Bridge недоступен',
+          emptyText: 'Локальный Bridge Lab недоступен',
           moreText: '',
           updated: 'Последняя проверка: ' + new Date().toLocaleTimeString(),
           state: 'offline',
@@ -276,8 +244,8 @@ export default {
   opacity: 0.8;
 }
 .device-details, .empty, .more {
-  font-size: 7px;
-  line-height: 1.2;
+  font-size: 18px;
+  line-height: 1.0;
 }
 .more, .empty {
   opacity: 0.75;

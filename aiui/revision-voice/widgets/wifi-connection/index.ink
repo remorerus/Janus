@@ -7,41 +7,35 @@
 </script>
 
 <script setup>
-const STATUS_URL = 'http://127.0.0.1:38761/wifi/status';
-const TOKEN_KEY = 'revision_bridge_token';
-const REFRESH_MS = 30000;
+const STATUS_URL = 'http://127.0.0.1:38764/wifi/status';
+const REFRESH_MS = 5000;
 
-function readToken() {
-  let token = '';
-  try {
-    if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') {
-      token = String(wx.getStorageSync(TOKEN_KEY) || '').trim();
-    }
-  } catch (ignored) {}
-  if (!/^\d{4}$/.test(token)) {
-    try {
-      if (typeof localStorage !== 'undefined') {
-        token = String(localStorage.getItem(TOKEN_KEY) || '').trim();
-      }
-    } catch (ignored) {}
+function pingLabel(wifi) {
+  const state = String(wifi && wifi.gatewayPingState || 'unavailable');
+  if (state === 'ok' && wifi.gatewayPingMs !== undefined && wifi.gatewayPingMs !== null) {
+    return 'PING ' + String(wifi.gatewayPingMs) + ' ms';
   }
-  return /^\d{4}$/.test(token) ? token : '';
+  if (state === 'checking') return 'PING …';
+  if (state === 'timeout') return 'PING нет ответа';
+  if (state === 'error') return 'PING ошибка';
+  return 'PING недоступен';
 }
 
 export default {
   data: {
-    label: 'Wi-Fi',
-    network: 'Проверка подключения…',
-    state: 'loading',
-    updated: ''
+    network: 'Получение IP…',
+    gateway: 'ШЛЮЗ …',
+    ping: 'PING …',
+    state: 'loading'
   },
 
   refreshStatus() {
     if (this.refreshing === true) return;
-    const token = readToken();
-    if (!token || typeof wx === 'undefined' || typeof wx.request !== 'function') {
+    if (typeof wx === 'undefined' || typeof wx.request !== 'function') {
       this.setData({
-        network: 'Нет данных о подключении',
+        network: 'IP недоступен',
+        gateway: 'ШЛЮЗ —',
+        ping: 'PING —',
         state: 'offline'
       });
       return;
@@ -52,36 +46,57 @@ export default {
       url: STATUS_URL,
       method: 'GET',
       dataType: 'json',
-      timeout: 15000,
-      header: { 'x-revision-token': token },
+      timeout: 10000,
       success: (res) => {
         this.refreshing = false;
         const body = res && res.data;
         if (!(res && Number(res.statusCode) >= 200 && Number(res.statusCode) < 300
               && body && body.ok === true)) {
-          this.setData({ network: 'Нет данных о подключении', state: 'offline' });
+          this.setData({
+            network: 'IP недоступен',
+            gateway: 'ШЛЮЗ —',
+            ping: 'Bridge Lab недоступен',
+            state: 'offline'
+          });
           return;
         }
-        const wifi = body;
-        if (wifi.enabled !== true) {
-          this.setData({ network: 'Wi-Fi выключен', state: 'offline', updated: new Date().toLocaleTimeString() });
+
+        if (body.enabled !== true) {
+          this.setData({
+            network: 'Wi-Fi выключен',
+            gateway: 'ШЛЮЗ —',
+            ping: 'PING —',
+            state: 'offline'
+          });
           return;
         }
-        if (wifi.connected !== true) {
-          this.setData({ network: 'Нет подключения', state: 'offline', updated: new Date().toLocaleTimeString() });
+        if (body.connected !== true) {
+          this.setData({
+            network: 'Нет подключения',
+            gateway: 'ШЛЮЗ —',
+            ping: 'PING —',
+            state: 'offline'
+          });
           return;
         }
-        const ssid = String(wifi.ssid || '').trim();
-        const validSsid = ssid && ssid !== '<unknown ssid>';
+
+        const ipAddress = String(body.ipAddress || '').trim();
+        const gatewayAddress = String(body.gatewayAddress || '').trim();
         this.setData({
-          network: validSsid ? ssid : 'Подключено · SSID недоступен',
-          state: 'online',
-          updated: new Date().toLocaleTimeString()
+          network: ipAddress ? 'IP ' + ipAddress : 'IP недоступен',
+          gateway: gatewayAddress ? 'GW ' + gatewayAddress : 'ШЛЮЗ не найден',
+          ping: pingLabel(body),
+          state: ipAddress ? 'online' : 'offline'
         });
       },
       fail: () => {
         this.refreshing = false;
-        this.setData({ network: 'Нет связи с RE:Vision', state: 'offline' });
+        this.setData({
+          network: 'Нет связи с RE:Vision',
+          gateway: 'ШЛЮЗ —',
+          ping: 'PING —',
+          state: 'offline'
+        });
       }
     });
   },
@@ -111,18 +126,21 @@ export default {
 <widget>
   <view class="wifi-widget">
     <text class="network">{{network}}</text>
+    <text class="gateway">{{gateway}}</text>
+    <text class="ping">{{ping}}</text>
   </view>
 </widget>
 
 <style>
 .wifi-widget {
   display: flex;
-  flex-direction: row;
-  justify-content: flex-start;
-  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
   width: 100%;
   height: 100%;
-  padding: 0;
+  padding: 2px 3px;
+  gap: 3px;
   margin: 0;
   box-sizing: border-box;
   color: #40ff5e;
@@ -131,7 +149,18 @@ export default {
   border-radius: 0;
 }
 .network {
-  font-size: 11px;
+  font-size: 25px;
+  line-height: 1.0;
+  font-weight: 700;
+}
+.gateway {
+  font-size: 13px;
+  line-height: 1.0;
+  opacity: 0.85;
+}
+.ping {
+  font-size: 16px;
+  line-height: 1.0;
   font-weight: 700;
 }
 </style>
