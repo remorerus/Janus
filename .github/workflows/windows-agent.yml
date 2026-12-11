@@ -4,8 +4,10 @@ on:
   push:
     branches:
       - revision-windows-agent-vnext-loopback-ci-2026-12-04
+      - revision-ssh-bridgelab-widget-integration-2026-12-11
     paths:
       - 'windows-agent/**'
+      - 'ssh-agent/run-ssh-command.ps1'
       - '.github/workflows/windows-agent.yml'
   workflow_dispatch:
 
@@ -35,6 +37,27 @@ jobs:
         run: |
           dotnet publish windows-agent/Revision.WindowsAgent/Revision.WindowsAgent.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o windows-agent/publish
           if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
+
+      - name: Add production SSH runner and installer scripts
+        shell: pwsh
+        run: |
+          Copy-Item ssh-agent/run-ssh-command.ps1 windows-agent/publish/
+          Copy-Item windows-agent/install-agent.ps1 windows-agent/publish/
+          Copy-Item windows-agent/install-ssh-public-key.ps1 windows-agent/publish/
+          if (-not (Test-Path windows-agent/publish/run-ssh-command.ps1)) { throw "SSH runner is missing from the production payload." }
+
+      - name: Build production Windows Agent installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path windows-agent/artifacts -Force | Out-Null
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path -LiteralPath $iscc)) { throw "Inno Setup compiler not found: $iscc" }
+          & $iscc "/O$env:GITHUB_WORKSPACE\windows-agent\artifacts" windows-agent/Revision.WindowsAgent-Setup.iss
+          if ($LASTEXITCODE -ne 0) { throw "Production installer compilation failed: $LASTEXITCODE" }
+          $setup = 'windows-agent/artifacts/RE-Vision-Windows-Agent-Setup.exe'
+          if (-not (Test-Path -LiteralPath $setup)) { throw "Production installer was not created: $setup" }
+          $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
+          Set-Content -LiteralPath ($setup + '.sha256') -Value ($hash + '  ' + [IO.Path]::GetFileName($setup)) -Encoding ASCII
 
       - name: Add side-by-side test scripts
         shell: pwsh
@@ -80,6 +103,8 @@ jobs:
           path: |
             windows-agent/artifacts/RE-Vision-Windows-Agent-vNext-Setup-win-x64.exe
             windows-agent/artifacts/RE-Vision-Windows-Agent-vNext-Setup-win-x64.exe.sha256
+            windows-agent/artifacts/RE-Vision-Windows-Agent-Setup.exe
+            windows-agent/artifacts/RE-Vision-Windows-Agent-Setup.exe.sha256
             windows-agent/artifacts/RE-Vision-Windows-Agent-vNext-Test-win-x64.zip
             windows-agent/artifacts/RE-Vision-Windows-Agent-vNext-Test-win-x64.zip.sha256
           if-no-files-found: error

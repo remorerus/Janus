@@ -26,6 +26,7 @@ on:
       - revision-glasses-home-widget-2026-12-03
       - revision-pr17-aix-widget-package-2026-12-04
       - revision-windows-agent-vnext-loopback-ci-2026-12-04
+      - revision-ssh-bridgelab-widget-integration-2026-12-11
     paths:
       - "aiui/revision-voice/**"
       - ".github/workflows/build-aiui-agent.yml"
@@ -66,6 +67,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Archive source project with VERSION
+        run: |
+          cd aiui
+          zip -r ../dist/RE-Vision-Voice-Assistant-Source.zip revision-voice
+
       - name: Upload source project with stable Agent ID
         uses: actions/upload-artifact@v4
         with:
@@ -74,3 +80,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           include-hidden-files: true
+
+      - name: Upload source project archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: RE-Vision-Voice-Assistant-Source-Archive
+          path: dist/RE-Vision-Voice-Assistant-Source.zip
+          if-no-files-found: error
+          retention-days: 30
