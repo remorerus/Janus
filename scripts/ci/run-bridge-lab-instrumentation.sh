@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+mkdir -p ci-diagnostics
+
+capture_diagnostics() {
+  result=$?
+  trap - EXIT
+  set +e
+  mkdir -p ci-diagnostics/logs ci-diagnostics/reports
+
+  adb logcat -b all -d -v threadtime > ci-diagnostics/logs/emulator-logcat.txt 2>&1
+  adb shell getprop > ci-diagnostics/logs/emulator-getprop.txt 2>&1
+  adb shell dumpsys activity processes > ci-diagnostics/logs/activity-processes.txt 2>&1
+  adb shell dumpsys dropbox --print data_app_crash > ci-diagnostics/logs/dropbox-app-crashes.txt 2>&1
+
+  if [[ -d bridge-lab/build/outputs/androidTest-results ]]; then
+    cp -R bridge-lab/build/outputs/androidTest-results/. ci-diagnostics/reports/
+  fi
+  if [[ -d bridge-lab/build/reports/androidTests ]]; then
+    cp -R bridge-lab/build/reports/androidTests ci-diagnostics/reports/
+  fi
+
+  printf 'instrumentation_exit_code=%s\n' "$result" > ci-diagnostics/exit-status.txt
+  exit "$result"
+}
+trap capture_diagnostics EXIT
+
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell monkey -p com.ymid.wakeonlan 1
+sleep 5
+chmod +x ./gradlew
+./gradlew --no-daemon --stacktrace :bridge-lab:connectedDebugAndroidTest 2>&1 | tee ci-diagnostics/connected-android-test.log
