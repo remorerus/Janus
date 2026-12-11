@@ -29,6 +29,7 @@ on:
       - revision-pr14-wifi-overlay-restore-2026-12-03
       - revision-pr16-home-only-wifi-overlay-2026-12-04
       - revision-windows-agent-vnext-loopback-ci-2026-12-04
+      - revision-ssh-device-routing-fix-2026-12-11
     paths:
       - "app/**"
       - "command-manager/**"
