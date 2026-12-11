@@ -146,7 +146,7 @@ app.MapPost("/v1/ssh-manager/execute", async (HttpContext context) =>
     if (phrase.Length is < 1 or > 160)
         return Results.BadRequest(new { error = "Не указана голосовая фраза." });
 
-    var normalizedPhrases = NormalizeVoicePhraseVariants(phrase, config.Name);
+    var normalizedPhrases = NormalizeVoicePhraseVariants(phrase, config.DeviceName);
     var catalog = SshCommandCatalog.Load(sshCommandsPath);
     var matches = catalog.Where(item => new[] { item.Phrase }.Concat(item.Aliases ?? new List<string>())
         .Any(saved => normalizedPhrases.Contains(NormalizeVoicePhrase(saved), StringComparer.Ordinal)))
@@ -679,7 +679,7 @@ app.MapPost("/v1/command/execute", async (HttpContext context) =>
     for (var hypothesisIndex = 0; hypothesisIndex < hypotheses.Count; hypothesisIndex++)
     {
         var heard = hypotheses[hypothesisIndex];
-        var normalizedHeard = NormalizeVoicePhraseVariants(heard, config.Name);
+        var normalizedHeard = NormalizeVoicePhraseVariants(heard, config.DeviceName);
         var exactMatches = catalog.Where(x => GetCommandPhrases(x).Any(saved =>
             normalizedHeard.Contains(NormalizeVoicePhrase(saved), StringComparer.Ordinal)))
             .ToList();
@@ -711,8 +711,9 @@ app.MapPost("/v1/command/execute", async (HttpContext context) =>
                 {
                     Heard = heard,
                     HypothesisIndex = index,
-                    Score = NormalizeVoicePhraseVariants(heard, config.Name)
-                        .Select(variant => VoicePhraseDistance(saved, variant)).Min()
+                    Score = NormalizeVoicePhraseVariants(heard, config.DeviceName) is var variants && variants.Count > 0
+                        ? variants.Select(variant => VoicePhraseDistance(saved, variant)).Min()
+                        : 1000
                 }))
                 .OrderBy(x => x.Score)
                 .ThenBy(x => x.HypothesisIndex)
@@ -728,7 +729,7 @@ app.MapPost("/v1/command/execute", async (HttpContext context) =>
         {
             // AIMP is a built-in safe launch fallback: older/empty command catalogs
             // must not make the standard "open AIMP" voice command unusable.
-            if (NormalizeVoicePhraseVariants(phrase, config.Name).Any(IsAimpLaunchPhrase))
+            if (NormalizeVoicePhraseVariants(phrase, config.DeviceName).Any(IsAimpLaunchPhrase))
             {
                 var aimpPath = ResolveAimpExecutable();
                 if (aimpPath is not null)
