@@ -63,7 +63,11 @@ public final class WinSshAgentClient {
             throw new IllegalStateException("SSH key is not generated. Generate the key in RE:Vision device settings.");
         int port = device.sshPort == null || device.sshPort < 1 ? 22 : device.sshPort;
 
-        String encodedPhrase = Base64.encodeToString(phrase.trim().getBytes(StandardCharsets.UTF_8),
+        // AIUI deliberately separates the spoken target device from commandPhrase.
+        // The Win SSH catalog stores the device suffix with each saved phrase, so restore
+        // that suffix here before sending the phrase to the Windows Agent catalog matcher.
+        String commandPhrase = appendDeviceNameToPhrase(phrase, device.name);
+        String encodedPhrase = Base64.encodeToString(commandPhrase.getBytes(StandardCharsets.UTF_8),
                 Base64.NO_WRAP | Base64.URL_SAFE);
         String remoteCommand = "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \""
                 + RUNNER + "\" -PhraseBase64 " + encodedPhrase;
@@ -93,6 +97,8 @@ public final class WinSshAgentClient {
                     response.put("ok", true);
                     response.put("accepted", true);
                     response.put("phrase", phrase.trim());
+                    response.put("matchedPhrase", commandPhrase);
+                    response.put("device", device.name);
                     response.put("output", result);
                     response.put("connectedHost", candidateHost);
                     return response;
@@ -108,6 +114,18 @@ public final class WinSshAgentClient {
             }
         }
         throw lastError == null ? new IllegalStateException("No SSH route is available.") : lastError;
+    }
+
+    static String appendDeviceNameToPhrase(String phrase, String deviceName) {
+        String command = phrase == null ? "" : phrase.trim();
+        String target = deviceName == null ? "" : deviceName.trim();
+        if (command.isEmpty()) throw new IllegalArgumentException("Voice phrase is empty.");
+        if (target.isEmpty()) throw new IllegalArgumentException("SSH target device name is missing.");
+
+        String normalizedCommand = normalizeName(command);
+        String normalizedTarget = normalizeName(target);
+        if (normalizedCommand.endsWith(normalizedTarget)) return command;
+        return command + " " + target;
     }
 
     private static String normalizeName(String value) {
