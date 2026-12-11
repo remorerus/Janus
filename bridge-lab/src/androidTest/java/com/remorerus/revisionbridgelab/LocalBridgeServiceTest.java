@@ -245,7 +245,7 @@ public final class LocalBridgeServiceTest {
         WebSocketClient client = new WebSocketClient(new URI(
                 "ws://127.0.0.1:38765/bridge?token=" + LocalBridgeService.LAB_TOKEN)) {
             @Override public void onOpen(ServerHandshake handshake) {
-                send("{\\"type\\":\\"widget_subscribe\\",\\"topic\\":\\"" + topic + "\\"}");
+                send("{\"type\":\"widget_subscribe\",\"topic\":\"" + topic + "\"}");
             }
             @Override public void onMessage(String message) {
                 try {

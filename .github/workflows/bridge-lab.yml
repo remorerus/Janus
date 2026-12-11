@@ -7,6 +7,7 @@ on:
       - fix/bridge-runtime-isolation-dashboard-2026-12-05
       - fix/bridge-lab-widget-only-no-voice-commands-2026-12-08
       - feat/bridge-lab-sqlcipher-device-mirror-ping-history-2026-12-08
+      - revision-bridgelab-widget-only-2026-12-11
     paths:
       - "app/**"
       - "bridge-lab/**"
@@ -34,12 +35,12 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Compile Bridge Lab Debug
+      - name: Compile Janus provider host and Bridge Lab Debug
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon :bridge-lab:assembleDebug
+          ./gradlew --no-daemon :app:assembleDebug :bridge-lab:assembleDebug :app:testDebugUnitTest
 
-      - name: Run loopback instrumentation tests
+      - name: Run loopback and Janus-provider integration tests
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
         uses: reactivecircus/android-emulator-runner@v2
@@ -49,6 +50,9 @@ jobs:
           profile: pixel_2
           emulator-boot-timeout: 300
           script: |
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell monkey -p com.ymid.wakeonlan 1
+            sleep 5
             chmod +x ./gradlew
             ./gradlew --no-daemon :bridge-lab:connectedDebugAndroidTest
 
