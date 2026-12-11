@@ -1458,8 +1458,10 @@ button{border:0;border-radius:8px;padding:10px 14px;background:#2563eb;color:whi
 <section class="panel full"><h2>Запросы на SSH-подключение</h2><div id="sshRequests" class="muted">Проверка запросов…</div><div class="status" id="sshRequestStatus"></div></section>
 <section class="panel"><h2 id="formTitle">Добавить команду в каталог</h2>
 <label>Название команды</label><input id="name" maxlength="80" placeholder="Например, Запуск AIMP">
-<label>Голосовая фраза</label><input id="phrase" maxlength="160" placeholder="Воспроизведи AIMP">
-<label>Варианты распознавания через запятую</label><input id="aliases" maxlength="2000" placeholder="Включи AIMP, Запусти плеер">
+<label>Голосовая фраза</label><input id="phrase" maxlength="160" placeholder="Открой AIMP">
+<div class="note">Имя выбранного компьютера RE:Vision добавляет автоматически. Не вводи и не произноси имя ПК.</div>
+<label>Варианты распознавания через запятую</label><input id="aliases" maxlength="2000" placeholder="аимб, аип, аймп">
+<div class="note">Варианты — короткие слова, которые реально распознаёт Rokid, а не полные фразы.</div>
 <label>Тип действия</label><select id="kind" onchange="updateFields()">
 <option value="app">Запустить приложение (.exe)</option><option value="close">Закрыть приложение (.exe)</option><option value="restart">Перезапустить приложение (.exe)</option><option value="bat">Запустить BAT-файл</option><option value="media">Управление мультимедиа</option><option value="hotkey">Горячие клавиши</option><option value="window">Управление окнами и фокусом</option><option value="script">Сценарий PowerShell / CMD (совместимость)</option>
 </select>
@@ -1702,8 +1704,10 @@ button{border:0;border-radius:8px;padding:10px 14px;background:#2563eb;color:whi
 <button type="button" onclick="generatePairingCode()">Сгенерировать новый код</button><button type="button" class="secondary" onclick="loadPairing()">Обновить состояние</button>
 </section><section class="panel"><h2>Добавить команду в каталог</h2>
 <label>Название</label><input id="name" placeholder="Например, Запуск Mixxx">
-<label>Голосовая фраза</label><input id="phrase" placeholder="Запусти Mixxx">
-<label>Варианты распознавания через запятую</label><input id="aliases" placeholder="Например: запусти аимб, открой а имп, запусти AIMP">
+<label>Голосовая фраза</label><input id="phrase" placeholder="Открой Mixxx">
+<div class="note">Имя выбранного компьютера RE:Vision добавляет автоматически. Не вводи и не произноси имя ПК.</div>
+<label>Варианты распознавания через запятую</label><input id="aliases" placeholder="микс, миксх, миксик">
+<div class="note">Варианты — короткие слова, которые реально распознаёт Rokid, а не полные фразы.</div>
 <label>Тип</label><select id="kind" onchange="updateKindFields()"><option value="app">Запустить приложение (.exe)</option><option value="close">Закрыть приложение (.exe)</option><option value="restart">Перезапустить приложение (.exe)</option><option value="bat">Запустить BAT-файл</option><option value="media">Управление мультимедиа</option><option value="hotkey">Горячие клавиши</option><option value="window">Управление окнами и фокусом</option></select>
 <div id="mediaOptions" style="display:none"><label>Системное мультимедиа-действие Windows</label><select id="mediaAction"><option value="GLOBAL_PLAYPAUSE">Воспроизведение / Пауза</option><option value="GLOBAL_NEXT">Следующий трек</option><option value="GLOBAL_PREV">Предыдущий трек</option><option value="GLOBAL_STOP">Остановить</option><option value="GLOBAL_MUTE">Включить / выключить системный звук</option><option value="GLOBAL_VOLUP">Увеличить системную громкость</option><option value="GLOBAL_VOLDWN">Уменьшить системную громкость</option></select><div class="note">Команды отправляются через системные мультимедиа-клавиши Windows. Работают с плеерами и браузерами, которые поддерживают системное управление мультимедиа.</div></div>
 <div id="hotkeyOptions" style="display:none"><label>Сочетание клавиш</label><input id="hotkeyCombo" placeholder="CTRL+ALT+T"></div>
@@ -1721,8 +1725,10 @@ button{border:0;border-radius:8px;padding:10px 14px;background:#2563eb;color:whi
 <section class="panel full"><h2>Запросы на SSH-подключение</h2><div id="sshRequests" class="muted">Проверка запросов…</div><div class="status" id="sshRequestStatus"></div></section>
 <section class="panel"><h2 id="sshFormTitle">Добавить команду в каталог</h2>
 <label>Название команды</label><input id="sshName" maxlength="80" placeholder="Например, Запуск AIMP">
-<label>Голосовая фраза</label><input id="sshPhrase" maxlength="160" placeholder="Воспроизведи AIMP">
-<label>Варианты распознавания через запятую</label><input id="sshAliases" maxlength="2000" placeholder="Включи AIMP, Запусти плеер">
+<label>Голосовая фраза</label><input id="sshPhrase" maxlength="160" placeholder="Открой AIMP">
+<div class="note">Имя выбранного компьютера RE:Vision добавляет автоматически. Не вводи и не произноси имя ПК.</div>
+<label>Варианты распознавания через запятую</label><input id="sshAliases" maxlength="2000" placeholder="аимб, аип, аймп">
+<div class="note">Варианты — короткие слова, которые реально распознаёт Rokid, а не полные фразы.</div>
 <label>Тип действия</label><select id="sshKind" onchange="sshUpdateFields()">
 <option value="app">Запустить приложение (.exe)</option><option value="close">Закрыть приложение (.exe)</option><option value="restart">Перезапустить приложение (.exe)</option><option value="bat">Запустить BAT-файл</option><option value="media">Управление мультимедиа</option><option value="hotkey">Горячие клавиши</option><option value="window">Управление окнами и фокусом</option><option value="script">Сценарий PowerShell / CMD (совместимость)</option>
 </select>
