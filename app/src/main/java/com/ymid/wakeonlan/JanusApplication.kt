@@ -1,6 +1,7 @@
 package com.ymid.wakeonlan
 
 import android.app.Application
+import android.os.Build
 import com.ymid.wakeonlan.config.RemoteConfigManager
 import com.ymid.wakeonlan.crash.CrashLogDirectory
 import com.ymid.wakeonlan.crash.CrashReporter
@@ -10,11 +11,18 @@ import com.ymid.wakeonlan.persistence.DatabaseInstanceManager
 import com.ymid.wakeonlan.ui.LauncherIconManager
 import com.ymid.wakeonlan.ui.notifications.NotificationHelper
 import com.ymid.wakeonlan.voice.VoiceBridgeRecoveryService
+import java.io.File
 import java.util.concurrent.Executors
 
 class JanusApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+
+        // DeviceMirrorProvider runs in a lightweight isolated process. Starting
+        // the UI/voice recovery stack from that process can prevent Android from
+        // publishing the provider in time and can kill clients bound to it.
+        if (isDeviceMirrorProcess()) return
+
         // Prepare local report locations and install the crash handler before
         // starting services or touching the encrypted database.
         CrashLogDirectory.ensure(this)
@@ -41,5 +49,18 @@ class JanusApplication : Application() {
                 CrashReporter.recordException("database.background_init", failure)
             }
         }
+    }
+
+    private fun isDeviceMirrorProcess(): Boolean {
+        val processName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            Application.getProcessName()
+        } else {
+            runCatching {
+                File("/proc/self/cmdline").readText()
+                    .substringBefore('\u0000')
+                    .trim()
+            }.getOrNull()
+        }
+        return processName == "$packageName:device_mirror"
     }
 }
