@@ -24,7 +24,7 @@ import java.util.List;
 /** Executes a saved phrase through Windows OpenSSH and the Win SSH Agent command runner. */
 public final class WinSshAgentClient {
     private static final int CONNECT_TIMEOUT_MS = 5000;
-    private static final int COMMAND_TIMEOUT_MS = 15000;
+    private static final int COMMAND_TIMEOUT_MS = 20000;
     private static final String RUNNER = "C:\\Program Files\\REVision Windows Agent\\run-ssh-command.ps1";
 
     private WinSshAgentClient() {}
@@ -35,7 +35,7 @@ public final class WinSshAgentClient {
         String host = device.sshAddress == null || device.sshAddress.trim().isEmpty()
                 ? device.statusIp : device.sshAddress;
         LinkedHashSet<String> hosts = new LinkedHashSet<>();
-        if (host != null && !host.trim().isEmpty()) hosts.add(host.trim());
+        String targetName = device.name == null ? "" : device.name.trim();
         // Resolve the same named, already paired Windows Agent and add its current LAN
         // address as an SSH route. The SSH username and Android Keystore key remain unchanged.
         try {
@@ -51,11 +51,16 @@ public final class WinSshAgentClient {
                 boolean sameNamedPc = wanted.equals(agentName)
                         || (wanted.contains("studio") && agentName.contains("studio"));
                 if (sameNamedPc) {
+                    if (paired.displayName != null && !paired.displayName.trim().isEmpty())
+                        targetName = paired.displayName.trim();
                     String address = discovered.optString("address", "").trim();
                     if (!address.isEmpty()) hosts.add(address);
                 }
             }
         } catch (Exception ignored) { }
+        // A freshly discovered paired route is tried before the saved address; the
+        // saved address remains a fallback for networks without UDP discovery.
+        if (host != null && !host.trim().isEmpty()) hosts.add(host.trim());
         if (hosts.isEmpty()) throw new IllegalStateException("SSH address is missing.");
         if (device.sshUsername == null || device.sshUsername.trim().isEmpty())
             throw new IllegalStateException("SSH Windows username is missing.");
@@ -66,7 +71,7 @@ public final class WinSshAgentClient {
         // AIUI deliberately separates the spoken target device from commandPhrase.
         // The Win SSH catalog stores the device suffix with each saved phrase, so restore
         // that suffix here before sending the phrase to the Windows Agent catalog matcher.
-        String commandPhrase = appendDeviceNameToPhrase(phrase, device.name);
+        String commandPhrase = appendDeviceNameToPhrase(phrase, targetName);
         String encodedPhrase = Base64.encodeToString(commandPhrase.getBytes(StandardCharsets.UTF_8),
                 Base64.NO_WRAP | Base64.URL_SAFE);
         String remoteCommand = "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \""
@@ -84,14 +89,21 @@ public final class WinSshAgentClient {
                 client.authPublickey(device.sshUsername.trim(), new AndroidKeyStoreKeyProvider(device.sshKeyAlias));
                 try (Session session = client.startSession()) {
                     Session.Command command = session.exec(remoteCommand);
-                    ByteArrayOutputStream output = new ByteArrayOutputStream();
-                    copyLimited(command.getInputStream(), output);
                     command.join(COMMAND_TIMEOUT_MS, TimeUnit.MILLISECONDS);
                     Integer exit = command.getExitStatus();
+                    if (exit == null)
+                        throw new IllegalStateException("Win SSH Agent command timed out after "
+                                + COMMAND_TIMEOUT_MS + " ms.");
+                    ByteArrayOutputStream output = new ByteArrayOutputStream();
+                    ByteArrayOutputStream errorOutput = new ByteArrayOutputStream();
+                    copyLimited(command.getInputStream(), output);
+                    copyLimited(command.getErrorStream(), errorOutput);
                     String result = output.toString(StandardCharsets.UTF_8.name()).trim();
-                    if (exit != null && exit != 0) {
-                        throw new IllegalStateException(result.isEmpty()
-                                ? "Win SSH Agent command failed with exit code " + exit : result);
+                    String errorText = errorOutput.toString(StandardCharsets.UTF_8.name()).trim();
+                    if (exit != 0) {
+                        String detail = !errorText.isEmpty() ? errorText : result;
+                        throw new IllegalStateException(detail.isEmpty()
+                                ? "Win SSH Agent command failed with exit code " + exit : detail);
                     }
                     JSONObject response = new JSONObject();
                     response.put("ok", true);
@@ -125,7 +137,10 @@ public final class WinSshAgentClient {
         String normalizedCommand = normalizeName(command);
         String normalizedTarget = normalizeName(target);
         if (normalizedCommand.endsWith(normalizedTarget)) return command;
-        return command + " " + target;
+        String combined = command + " " + target;
+        if (combined.length() > 160)
+            throw new IllegalArgumentException("Voice phrase plus device name exceeds 160 characters.");
+        return combined;
     }
 
     private static String normalizeName(String value) {

@@ -146,10 +146,10 @@ app.MapPost("/v1/ssh-manager/execute", async (HttpContext context) =>
     if (phrase.Length is < 1 or > 160)
         return Results.BadRequest(new { error = "Не указана голосовая фраза." });
 
-    var normalizedPhrase = NormalizeVoicePhrase(phrase);
+    var normalizedPhrases = NormalizeVoicePhraseVariants(phrase, config.Name);
     var catalog = SshCommandCatalog.Load(sshCommandsPath);
     var matches = catalog.Where(item => new[] { item.Phrase }.Concat(item.Aliases ?? new List<string>())
-        .Any(saved => string.Equals(NormalizeVoicePhrase(saved), normalizedPhrase, StringComparison.Ordinal)))
+        .Any(saved => normalizedPhrases.Contains(NormalizeVoicePhrase(saved), StringComparer.Ordinal)))
         .ToList();
     if (matches.Count == 0)
         return Results.NotFound(new { error = "В SSH Agent нет команды для фразы: " + phrase });
@@ -679,8 +679,9 @@ app.MapPost("/v1/command/execute", async (HttpContext context) =>
     for (var hypothesisIndex = 0; hypothesisIndex < hypotheses.Count; hypothesisIndex++)
     {
         var heard = hypotheses[hypothesisIndex];
+        var normalizedHeard = NormalizeVoicePhraseVariants(heard, config.Name);
         var exactMatches = catalog.Where(x => GetCommandPhrases(x).Any(saved =>
-            string.Equals(NormalizeVoicePhrase(saved), NormalizeVoicePhrase(heard), StringComparison.Ordinal)))
+            normalizedHeard.Contains(NormalizeVoicePhrase(saved), StringComparer.Ordinal)))
             .ToList();
         if (exactMatches.Count > 1)
             return Results.Conflict(new { error = "Несколько команд совпали с распознанной фразой; ничего не выполнено.",
@@ -691,7 +692,10 @@ app.MapPost("/v1/command/execute", async (HttpContext context) =>
             matchedHeard = heard;
             var canonicalMatch = string.Equals(NormalizeVoicePhrase(command.Phrase),
                 NormalizeVoicePhrase(heard), StringComparison.Ordinal);
-            matchedBy = hypothesisIndex > 0 ? "alternative-exact" : (canonicalMatch ? "exact" : "alias");
+            var matchedByDeviceSuffix = normalizedHeard.Contains(
+                NormalizeVoicePhrase(command.Phrase), StringComparer.Ordinal) && !canonicalMatch;
+            matchedBy = hypothesisIndex > 0 ? "alternative-exact"
+                : (canonicalMatch ? "exact" : (matchedByDeviceSuffix ? "device-suffix" : "alias"));
             break;
         }
     }
@@ -707,7 +711,8 @@ app.MapPost("/v1/command/execute", async (HttpContext context) =>
                 {
                     Heard = heard,
                     HypothesisIndex = index,
-                    Score = VoicePhraseDistance(saved, heard)
+                    Score = NormalizeVoicePhraseVariants(heard, config.Name)
+                        .Select(variant => VoicePhraseDistance(saved, variant)).Min()
                 }))
                 .OrderBy(x => x.Score)
                 .ThenBy(x => x.HypothesisIndex)
@@ -723,7 +728,7 @@ app.MapPost("/v1/command/execute", async (HttpContext context) =>
         {
             // AIMP is a built-in safe launch fallback: older/empty command catalogs
             // must not make the standard "open AIMP" voice command unusable.
-            if (IsAimpLaunchPhrase(phrase))
+            if (NormalizeVoicePhraseVariants(phrase, config.Name).Any(IsAimpLaunchPhrase))
             {
                 var aimpPath = ResolveAimpExecutable();
                 if (aimpPath is not null)
@@ -938,6 +943,23 @@ static string NormalizeVoicePhrase(string value)
     }
 
     return string.Join(" ", tokens);
+}
+
+static List<string> NormalizeVoicePhraseVariants(string phrase, string deviceName)
+{
+    var normalized = NormalizeVoicePhrase(phrase);
+    var variants = new List<string>();
+    if (!string.IsNullOrWhiteSpace(normalized)) variants.Add(normalized);
+    var suffix = NormalizeVoicePhrase(deviceName);
+    if (!string.IsNullOrWhiteSpace(suffix) && normalized.Length > suffix.Length &&
+        normalized.EndsWith(" " + suffix, StringComparison.Ordinal))
+    {
+        var withoutSuffix = normalized[..^(suffix.Length + 1)].Trim();
+        if (!string.IsNullOrWhiteSpace(withoutSuffix) &&
+            !variants.Contains(withoutSuffix, StringComparer.Ordinal))
+            variants.Add(withoutSuffix);
+    }
+    return variants;
 }
 
 static IEnumerable<string> GetCommandPhrases(AgentCommand command)

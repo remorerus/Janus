@@ -795,8 +795,13 @@ public final class WindowsAgentClient {
                 new com.ymid.wakeonlan.persistence.WindowsAgentDeviceRegistry(context).get(deviceId);
         if (device == null || !device.enabled)
             throw new IllegalStateException("Компьютер не найден или отключён в списке устройств.");
+        String commandPhrase = phrase.trim();
+        if (device.displayName != null && !device.displayName.trim().isEmpty())
+            commandPhrase = WinSshAgentClient.appendDeviceNameToPhrase(commandPhrase, device.displayName);
+        if (commandPhrase.length() > 160)
+            throw new IllegalArgumentException("Voice phrase plus device name exceeds 160 characters.");
         JSONObject body = new JSONObject();
-        body.put("phrase", phrase.trim());
+        body.put("phrase", commandPhrase);
         return authenticatedRequestForDevice(context, device,
                 "/v1/command/execute", body.toString());
     }
@@ -811,14 +816,23 @@ public final class WindowsAgentClient {
                 new com.ymid.wakeonlan.persistence.WindowsAgentDeviceRegistry(context).get(deviceId);
         if (device == null || !device.enabled)
             throw new IllegalStateException("Компьютер не найден или отключён в списке устройств.");
+        String commandPhrase = phrase.trim();
+        if (device.displayName != null && !device.displayName.trim().isEmpty())
+            commandPhrase = WinSshAgentClient.appendDeviceNameToPhrase(commandPhrase, device.displayName);
+        if (commandPhrase.length() > 160)
+            throw new IllegalArgumentException("Voice phrase plus device name exceeds 160 characters.");
         JSONObject body = new JSONObject();
-        body.put("phrase", phrase.trim());
+        body.put("phrase", commandPhrase);
         org.json.JSONArray arr = new org.json.JSONArray();
         java.util.LinkedHashSet<String> unique = new java.util.LinkedHashSet<>();
-        unique.add(phrase.trim());
+        unique.add(commandPhrase);
         if (alternatives != null) for (String item : alternatives) {
-            if (item != null && !item.trim().isEmpty() && item.trim().length() <= 160 && unique.size() < 5)
-                unique.add(item.trim());
+            if (item != null && !item.trim().isEmpty() && item.trim().length() <= 160 && unique.size() < 5) {
+                String candidate = device.displayName == null || device.displayName.trim().isEmpty()
+                        ? item.trim()
+                        : WinSshAgentClient.appendDeviceNameToPhrase(item, device.displayName);
+                if (candidate.length() <= 160) unique.add(candidate);
+            }
         }
         for (String item : unique) arr.put(item);
         body.put("alternatives", arr);
