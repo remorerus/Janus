@@ -2,6 +2,7 @@ package com.remorerus.revisionbridgelab;
 
 import android.content.ContentResolver;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.database.ContentObserver;
 import android.net.ConnectivityManager;
 import android.net.LinkProperties;
@@ -53,6 +54,9 @@ final class WidgetDeviceMonitor {
     private volatile JSONObject snapshot;
     private volatile String syncState = "unavailable";
     private volatile long lastSyncAt;
+    private volatile String lastSyncError = "";
+    private final AtomicBoolean retryScheduled = new AtomicBoolean(false);
+    private volatile long retryDelayMs = 5000L;
     private ContentObserver observer;
 
     WidgetDeviceMonitor(Context context) {
@@ -103,7 +107,15 @@ final class WidgetDeviceMonitor {
     private void refreshFromJanus() {
         if (!started.get()) return;
         try {
+            if (android.os.Build.VERSION.SDK_INT >= 23
+                    && context.checkSelfPermission("com.ymid.wakeonlan.permission.READ_DEVICE_MIRROR")
+                    != PackageManager.PERMISSION_GRANTED) {
+                throw new SecurityException("missing_READ_DEVICE_MIRROR_permission");
+            }
             Bundle response = resolver.call(DEVICES_URI, "read_devices_snapshot", null, null);
+            if (response != null && response.containsKey("error")) {
+                throw new IllegalStateException("janus_provider_" + response.getString("error"));
+            }
             String raw = response == null ? null : response.getString("json");
             if (raw == null || raw.isEmpty()) {
                 String error = response == null ? "empty_provider_response" : response.getString("error", "empty_snapshot");
@@ -117,6 +129,8 @@ final class WidgetDeviceMonitor {
                 snapshot = next;
                 lastSyncAt = System.currentTimeMillis();
                 syncState = "connected";
+                lastSyncError = "";
+                retryDelayMs = 5000L;
                 prefs.edit()
                         .putString(KEY_SNAPSHOT, next.toString())
                         .putLong(KEY_LAST_SYNC, lastSyncAt)
@@ -126,8 +140,29 @@ final class WidgetDeviceMonitor {
             BridgeDiag.log("DEVICE_MIRROR_SYNC", "ok=true count=" + devices.length());
         } catch (Exception error) {
             syncState = snapshot == null ? "unavailable" : "stale";
-            BridgeDiag.log("DEVICE_MIRROR_SYNC_ERROR", error.getClass().getSimpleName());
+            String detail = error.getClass().getSimpleName()
+                    + (error.getMessage() == null ? "" : ":" + error.getMessage());
+            if (detail.length() > 240) detail = detail.substring(0, 240);
+            lastSyncError = detail;
+            BridgeDiag.log("DEVICE_MIRROR_SYNC_ERROR", detail);
             Log.w(TAG, "Janus device mirror unavailable; retaining last snapshot", error);
+            scheduleRetry();
+        }
+    }
+
+    /** Retry quickly after boot/provider/database readiness failures; back off to one minute. */
+    private void scheduleRetry() {
+        if (!started.get() || !retryScheduled.compareAndSet(false, true)) return;
+        final long delay = retryDelayMs;
+        retryDelayMs = Math.min(60000L, retryDelayMs * 2L);
+        try {
+            worker.schedule(() -> {
+                retryScheduled.set(false);
+                refreshFromJanus();
+            }, delay, TimeUnit.MILLISECONDS);
+        } catch (RuntimeException rejected) {
+            retryScheduled.set(false);
+            if (started.get()) Log.w(TAG, "Unable to schedule Janus mirror retry", rejected);
         }
     }
 
@@ -371,6 +406,7 @@ final class WidgetDeviceMonitor {
             result.put("source", "Janus");
             result.put("syncState", syncState);
             result.put("lastSyncAt", lastSyncAt);
+            result.put("lastSyncError", lastSyncError);
             result.put("error", current == null ? "janus_unavailable_no_cached_snapshot" : JSONObject.NULL);
             JSONArray devices = current == null ? new JSONArray() : current.optJSONArray("devices");
             if (devices == null) devices = new JSONArray();
@@ -412,6 +448,7 @@ final class WidgetDeviceMonitor {
             if (current == null) result.put("error", "janus_unavailable_no_cached_snapshot");
             result.put("syncState", syncState);
             result.put("lastSyncAt", lastSyncAt);
+            result.put("lastSyncError", lastSyncError);
             JSONArray devices = current == null ? new JSONArray() : current.optJSONArray("devices");
             if (devices == null) devices = new JSONArray();
             JSONArray deviceHistory = new JSONArray();
@@ -469,6 +506,7 @@ final class WidgetDeviceMonitor {
             result.put("error", code);
             result.put("syncState", syncState);
             result.put("lastSyncAt", lastSyncAt);
+            result.put("lastSyncError", lastSyncError);
             result.put("devices", new JSONArray());
         } catch (Exception ignored) {}
         return result;
