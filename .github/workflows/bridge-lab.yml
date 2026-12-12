@@ -48,6 +48,7 @@ jobs:
           ./gradlew --no-daemon :app:testDebugUnitTest
 
       - name: Run loopback instrumentation tests
+        timeout-minutes: 12
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
         uses: reactivecircus/android-emulator-runner@v2
@@ -58,14 +59,31 @@ jobs:
           emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
-            mkdir -p "$RUNNER_TEMP/bridge-lab-diagnostics"
+            set -o pipefail
+            OUT="$RUNNER_TEMP/bridge-lab-diagnostics"
+            mkdir -p "$OUT"
+            collect_diagnostics() {
+              RESULT=$?
+              echo "$RESULT" > "$OUT/instrumentation-exit-code.txt"
+              adb devices -l > "$OUT/adb-devices-before-teardown.txt" 2>&1 || true
+              adb logcat -b all -d -v threadtime > "$OUT/logcat-before-teardown.txt" 2>&1 || true
+              adb shell dumpsys activity processes > "$OUT/activity-processes-before-teardown.txt" 2>&1 || true
+              adb shell dumpsys activity services > "$OUT/activity-services-before-teardown.txt" 2>&1 || true
+              adb shell dumpsys package com.ymid.wakeonlan > "$OUT/janus-package-before-teardown.txt" 2>&1 || true
+              adb shell dumpsys package com.remorerus.revisionbridgelab.test > "$OUT/bridge-lab-test-package-before-teardown.txt" 2>&1 || true
+              mkdir -p "$OUT/gradle-reports" "$OUT/test-results"
+              cp -R bridge-lab/build/reports/androidTests "$OUT/gradle-reports/" 2>/dev/null || true
+              cp -R bridge-lab/build/outputs/androidTest-results "$OUT/test-results/" 2>/dev/null || true
+              cp -R bridge-lab/build/test-results "$OUT/test-results/" 2>/dev/null || true
+              return "$RESULT"
+            }
+            trap collect_diagnostics EXIT
             adb logcat -c
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell monkey -p com.ymid.wakeonlan 1
             sleep 5
             chmod +x ./gradlew
-            ./gradlew --no-daemon :bridge-lab:connectedDebugAndroidTest
-
+            timeout --signal=TERM --kill-after=20s 6m ./gradlew --no-daemon :bridge-lab:connectedDebugAndroidTest --stacktrace --info 2>&1 | tee "$OUT/connected-instrumentation.log"
 
       - name: Collect instrumentation diagnostics (always)
         if: always()
@@ -73,18 +91,26 @@ jobs:
           set +e
           OUT="$RUNNER_TEMP/bridge-lab-diagnostics"
           mkdir -p "$OUT"
-          adb devices -l > "$OUT/adb-devices.txt" 2>&1
-          adb logcat -b all -d -v threadtime > "$OUT/logcat-all.txt" 2>&1
-          adb shell dumpsys activity processes > "$OUT/activity-processes.txt" 2>&1
-          adb shell dumpsys activity services > "$OUT/activity-services.txt" 2>&1
-          adb shell dumpsys package com.ymid.wakeonlan > "$OUT/janus-package.txt" 2>&1
-          adb shell dumpsys package com.remorerus.revisionbridgelab.test > "$OUT/bridge-lab-test-package.txt" 2>&1
+          ADB=""
+          if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/platform-tools/adb" ]; then
+            ADB="$ANDROID_HOME/platform-tools/adb"
+          elif command -v adb >/dev/null 2>&1; then
+            ADB="$(command -v adb)"
+          fi
+          if [ -n "$ADB" ]; then
+            "$ADB" devices -l > "$OUT/adb-devices-after-step.txt" 2>&1
+            "$ADB" logcat -b all -d -v threadtime > "$OUT/logcat-after-step.txt" 2>&1
+            "$ADB" shell dumpsys activity processes > "$OUT/activity-processes-after-step.txt" 2>&1
+            "$ADB" shell dumpsys activity services > "$OUT/activity-services-after-step.txt" 2>&1
+          else
+            echo "adb executable unavailable after emulator action; see before-teardown captures." > "$OUT/adb-after-step-unavailable.txt"
+          fi
           mkdir -p "$OUT/gradle-reports" "$OUT/test-results"
           cp -R bridge-lab/build/reports/androidTests "$OUT/gradle-reports/" 2>/dev/null || true
           cp -R bridge-lab/build/outputs/androidTest-results "$OUT/test-results/" 2>/dev/null || true
           cp -R bridge-lab/build/test-results "$OUT/test-results/" 2>/dev/null || true
           find "$OUT" -maxdepth 5 -type f -printf '%p %s bytes\n' > "$OUT/file-index.txt"
-          echo "Diagnostics collected; missing adb after emulator teardown is tolerated."
+          echo "Diagnostic collection completed."
 
       - name: Upload instrumentation diagnostics (always)
         if: always()
@@ -124,16 +150,16 @@ jobs:
               "KEY_PASSWORD=" + values["KEY_PASSWORD"],
           ]
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
-              env_file.write("\n".join(commands) + "\n")
+              env_file.write("\\n".join(commands) + "\\n")
           PY
           test -s "$RUNNER_TEMP/revision-signing.jks"
 
       - name: Build signed Release APKs
         run: |
-          ./gradlew --no-daemon :app:assembleRelease :bridge-lab:assembleRelease \
-            -PUPLOAD_KEYSTORE_PATH="$UPLOAD_KEYSTORE_PATH" \
-            -PKEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" \
-            -PKEY_ALIAS="$KEY_ALIAS" \
+          ./gradlew --no-daemon :app:assembleRelease :bridge-lab:assembleRelease \\
+            -PUPLOAD_KEYSTORE_PATH="$UPLOAD_KEYSTORE_PATH" \\
+            -PKEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" \\
+            -PKEY_ALIAS="$KEY_ALIAS" \\
             -PKEY_PASSWORD="$KEY_PASSWORD"
 
       - name: Verify paired Release APKs
