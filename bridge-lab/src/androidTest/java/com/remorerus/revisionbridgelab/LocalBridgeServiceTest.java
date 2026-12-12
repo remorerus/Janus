@@ -3,6 +3,9 @@ package com.remorerus.revisionbridgelab;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Bundle;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import org.java_websocket.client.WebSocketClient;
@@ -31,6 +34,25 @@ import static org.junit.Assert.*;
 @RunWith(AndroidJUnit4.class)
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 public final class LocalBridgeServiceTest {
+    @Test public void test05BridgeLabReadsJanusDeviceMirrorSnapshot() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String permission = "com.ymid.wakeonlan.permission.READ_DEVICE_MIRROR";
+        assertEquals("Bridge Lab must hold Janus' signature permission",
+                PackageManager.PERMISSION_GRANTED, context.checkSelfPermission(permission));
+
+        Uri uri = Uri.parse("content://com.ymid.wakeonlan.devicemirror/devices");
+        Bundle response = context.getContentResolver().call(
+                uri, "read_devices_snapshot", null, null);
+        assertNotNull("Janus DeviceMirrorProvider returned null", response);
+        assertFalse("Janus provider returned error: " + response.getString("error"),
+                response.containsKey("error"));
+
+        String json = response.getString("json");
+        assertNotNull("Janus provider did not return a JSON snapshot", json);
+        org.json.JSONObject snapshot = new org.json.JSONObject(json);
+        assertNotNull("Janus snapshot has no devices array", snapshot.optJSONArray("devices"));
+    }
+
     @Test public void test03WebsocketRejectsCommandMessagesAndAcceptsOnlyWidgetProtocol() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         Intent launch = new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
