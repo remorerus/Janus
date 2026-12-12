@@ -95,7 +95,8 @@ public final class WinSshAgentClient {
                 // WindowsAgentClient.status() validates the stable deviceId against the
                 // locally stored pairing secret using /v1/pairing/verify (HMAC-SHA256).
                 JSONObject pairedStatus = WindowsAgentClient.status(context, baseUrl);
-                if (!pairedStatus.optBoolean("clientAuthenticated", false)) {
+                if (!agentId.equals(pairedStatus.optString("deviceId", ""))
+                        || !pairedStatus.optBoolean("clientAuthenticated", false)) {
                     throw new IllegalStateException("SSH discovery found the paired PC, but its Windows Agent HMAC pairing proof failed. No fallback route was used.");
                 }
 
