@@ -7,7 +7,7 @@
 </script>
 
 <script setup>
-const WS_URL = 'ws://127.0.0.1:38765/bridge?token=revision-lab-only&client=widget-ping-history';
+const WS_URL = 'ws://127.0.0.1:38765/?token=revision-lab-only&client=widget-ping-history';
 const SPARK = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
 
 function formatDevices(devices) {
@@ -23,7 +23,7 @@ function formatDevices(devices) {
       ? samples.map(value => SPARK[Math.max(0, Math.min(7, Math.round((value / maxValue) * 7))) ]).join('')
       : '';
     const state = String(device && device.state || 'unknown').toLowerCase();
-    const latest = samples.length ? String(samples[samples.length - 1]) + ' ms' : (state === 'offline' ? 'OFFLINE' : 'СБОР');
+    const latest = state === 'offline' ? 'OFFLINE' : (samples.length ? String(samples[samples.length - 1]) + ' ms' : 'СБОР');
     return {
       id: String(device && device.id != null ? device.id : (rawName + '-' + index)),
       name: name,
@@ -205,6 +205,6 @@ export default {
   opacity: 0.7;
 }
 .updated {
-  margin-top: 0;
+  margin-top: auto;
 }
 </style>
