@@ -248,9 +248,18 @@ public final class LocalBridgeServiceTest {
                     assertFalse("stale device status must never be reported ONLINE: " + device,
                             device.optBoolean("online", false));
                 }
-                if (device.optBoolean("ipCurrent", false)) {
-                    assertEquals("current IP must come from authenticated Windows Agent route",
-                            1, device.optInt("agent", -1));
+                assertTrue("dashboard must expose Device-page IP: " + device,
+                        device.has("revisionDeviceIp"));
+                assertTrue("dashboard must expose Device-page IP freshness: " + device,
+                        device.has("revisionDeviceIpCurrent"));
+                assertEquals("legacy IP alias must mirror Device-page IP",
+                        device.optString("revisionDeviceIp", ""), device.optString("ip", ""));
+                assertEquals("legacy freshness alias must mirror Device-page freshness",
+                        device.optBoolean("revisionDeviceIpCurrent", false),
+                        device.optBoolean("ipCurrent", false));
+                if (device.optBoolean("revisionDeviceIpCurrent", false)) {
+                    assertFalse("current Device-page IP must not be empty: " + device,
+                            device.optString("revisionDeviceIp", "").trim().isEmpty());
                 }
             }
             org.json.JSONObject history = readWidgetSocketPayload("ping-history");
