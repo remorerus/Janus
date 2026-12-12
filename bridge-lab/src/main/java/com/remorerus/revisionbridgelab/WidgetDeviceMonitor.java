@@ -352,6 +352,10 @@ final class WidgetDeviceMonitor {
         }
     }
 
+    static boolean isStatusFresh(long sampleAt, long now) {
+        return sampleAt > 0L && now >= sampleAt && now - sampleAt <= STATUS_FRESHNESS_MS;
+    }
+
     private void appendMeasurement(int deviceId, String state, Long latencyMs,
             int sshState, int agentState, String activeAddress) {
         if (deviceId < 0) return;
@@ -412,9 +416,10 @@ final class WidgetDeviceMonitor {
                     int sshState = latest == null ? -1 : latest.optInt("ssh", -1);
                     int agentState = latest == null ? -1 : latest.optInt("agent", -1);
                     long latestAt = latest == null ? 0L : latest.optLong("at", 0L);
-                    long statusAgeMs = latestAt <= 0L ? Long.MAX_VALUE
-                            : Math.max(0L, System.currentTimeMillis() - latestAt);
-                    boolean statusFresh = latest != null && statusAgeMs <= STATUS_FRESHNESS_MS;
+                    long now = System.currentTimeMillis();
+                    long statusAgeMs = latestAt <= 0L || latestAt > now
+                            ? Long.MAX_VALUE : now - latestAt;
+                    boolean statusFresh = latest != null && isStatusFresh(latestAt, now);
 
                     String chosenAddress = latest == null ? "" : latest.optString("activeAddress", "").trim();
                     boolean ipCurrent = latest != null && agentState == 1 && !chosenAddress.isEmpty();
