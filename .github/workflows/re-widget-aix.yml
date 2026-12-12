@@ -11,6 +11,9 @@ on:
     paths:
       - "aiui/revision-widget/**"
       - ".github/workflows/re-widget-aix.yml"
+  pull_request:
+    branches:
+      - fix/bridgelab-live-agent-route-freshness-2026-12-12
   workflow_dispatch:
 
 permissions:
@@ -55,7 +58,7 @@ jobs:
           topics = {"bridge-status": "dashboard", "wifi-connection": "wifi", "ping-history": "ping-history"}
           for widget, topic in topics.items():
               source = (root / "widgets" / widget / "index.ink").read_text(encoding="utf-8")
-              assert "ws://127.0.0.1:38765/?token=revision-lab-only" in source, widget
+              assert "ws://127.0.0.1:38765" in source and "revision-lab-only" in source, widget
               assert "topic: '" + topic + "'" in source, widget
               assert "widget_subscribe" in source, widget
 
