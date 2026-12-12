@@ -82,13 +82,18 @@ public final class DeviceMirrorProvider extends ContentProvider {
                 com.ymid.wakeonlan.persistence.models.Device device =
                         new com.ymid.wakeonlan.persistence.mapper.DeviceEntityMapper().entityToModel(row);
                 String activeAddress = extras == null ? "" : extras.getString("activeAddress", "");
-                int state = com.ymid.wakeonlan.voice.WindowsAgentClient
-                        .probeForDevice(context, device, activeAddress);
+                // Use the same live route resolver as the RE:Vision device card.
+                // It discovers the paired Agent by stable ID, verifies the HMAC secret,
+                // and only then returns its current IP address.
+                JSONObject live = com.ymid.wakeonlan.voice.WindowsAgentClient
+                        .liveStatusForDevice(context, device);
                 Bundle result = new Bundle();
+                int state = live.optInt("status", 0);
                 result.putInt("agent", state);
-                result.putString("address", state == 1
-                        ? com.ymid.wakeonlan.voice.WindowsAgentClient.currentAddressForDevice(context, device)
-                        : "");
+                result.putString("address", state == 1 ? live.optString("address", "") : "");
+                result.putBoolean("addressVerified", state == 1
+                        && !live.optString("address", "").trim().isEmpty());
+                result.putString("agentError", live.optString("error", ""));
                 return result;
             } catch (Exception failure) {
                 return error("agent_probe_failed");
