@@ -83,7 +83,7 @@ jobs:
           cp -R bridge-lab/build/reports/androidTests "$OUT/gradle-reports/" 2>/dev/null || true
           cp -R bridge-lab/build/outputs/androidTest-results "$OUT/test-results/" 2>/dev/null || true
           cp -R bridge-lab/build/test-results "$OUT/test-results/" 2>/dev/null || true
-          find "$OUT" -maxdepth 5 -type f -printf '%p %s bytes\\n' > "$OUT/file-index.txt"
+          find "$OUT" -maxdepth 5 -type f -printf '%p %s bytes\n' > "$OUT/file-index.txt"
           echo "Diagnostics collected; missing adb after emulator teardown is tolerated."
 
       - name: Upload instrumentation diagnostics (always)
