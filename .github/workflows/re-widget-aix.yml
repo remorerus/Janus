@@ -7,6 +7,7 @@ on:
       - feat/bridge-lab-sqlcipher-device-mirror-ping-history-2026-12-08
       - revision-bridgelab-rewidget-preserve-ssh-2026-12-11
       - revision-bridgelab-widget-only-2026-12-11
+      - fix/revision-ssh-runner-bridgelab-widgets-2026-12-12
     paths:
       - "aiui/revision-widget/**"
       - ".github/workflows/re-widget-aix.yml"
