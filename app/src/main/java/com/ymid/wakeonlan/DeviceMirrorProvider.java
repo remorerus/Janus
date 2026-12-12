@@ -39,6 +39,8 @@ public final class DeviceMirrorProvider extends ContentProvider {
     private volatile boolean observerStarted;
     private LiveData<List<DeviceEntity>> deviceLiveData;
     private Observer<List<DeviceEntity>> deviceObserver;
+    private LiveData<Long> statusBoardLiveData;
+    private Observer<Long> statusBoardObserver;
 
     @Override
     public boolean onCreate() {
@@ -130,6 +132,26 @@ public final class DeviceMirrorProvider extends ContentProvider {
                 item.put("id", row.id);
                 item.put("name", safe(row.name));
                 item.put("groupName", safe(row.groupName));
+                // Exact IP displayed above this device name on the RE:Vision Device page.
+                // Read the same in-memory DeviceStatusBoard used by DeviceItemViewHolder;
+                // never substitute a configured profile or saved endpoint for display.
+                com.ymid.wakeonlan.ui.list.status.DeviceStatusBoard statusBoard =
+                        com.ymid.wakeonlan.ui.list.status.DeviceStatusBoard.getInstance();
+                String revisionDeviceIp = safe(statusBoard.getLastActiveAddress(row.id));
+                com.ymid.wakeonlan.persistence.models.DeviceStatus revisionDeviceStatus =
+                        statusBoard.getStatus(row.id);
+                boolean revisionDeviceIpCurrent = !revisionDeviceIp.isEmpty()
+                        && revisionDeviceStatus == com.ymid.wakeonlan.persistence.models.DeviceStatus.ONLINE;
+                item.put("revisionDeviceIp", revisionDeviceIp);
+                item.put("revisionDeviceIpCurrent", revisionDeviceIpCurrent);
+                item.put("revisionDeviceIpMeasuredAt", statusBoard.getLastActiveAddressMeasuredAt(row.id));
+                item.put("revisionDeviceIpSource", revisionDeviceIp.isEmpty()
+                        ? "unavailable" : "revision_device_status_board");
+                // Backward-compatible aliases now mirror the Device-page value exactly.
+                item.put("ip", revisionDeviceIp);
+                item.put("ipCurrent", revisionDeviceIpCurrent);
+                item.put("addressSource", revisionDeviceIp.isEmpty()
+                        ? "unavailable" : "revision_device_status_board");
                 // Mirror all non-secret network targets. The active Wi-Fi profile is
                 // selected by Bridge Lab from Android's current LinkProperties/routes.
                 String address = firstNonBlank(row.statusIp,
@@ -241,6 +263,15 @@ public final class DeviceMirrorProvider extends ContentProvider {
                 }
             };
             deviceLiveData.observeForever(deviceObserver);
+            statusBoardLiveData = com.ymid.wakeonlan.ui.list.status.DeviceStatusBoard
+                    .getInstance().getChanges();
+            statusBoardObserver = new Observer<Long>() {
+                @Override public void onChanged(Long ignored) {
+                    Context context = getContext();
+                    if (context != null) context.getContentResolver().notifyChange(DEVICES_URI, null);
+                }
+            };
+            statusBoardLiveData.observeForever(statusBoardObserver);
         } catch (RuntimeException error) {
             observerStarted = false;
         }
