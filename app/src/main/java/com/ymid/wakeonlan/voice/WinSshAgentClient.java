@@ -45,6 +45,7 @@ public final class WinSshAgentClient {
         LinkedHashSet<String> hosts = new LinkedHashSet<>();
         String targetName = device.name == null ? "" : device.name.trim();
         String routeMode = BuildConfig.SSH_ROUTE_MODE;
+        String selectedPairedAgentId = null;
 
         if ("A".equals(routeMode)) {
             // SSH-A: control case. Use only the address already saved in the device card.
@@ -114,6 +115,7 @@ public final class WinSshAgentClient {
             }
 
             if (matchedId != null) {
+                selectedPairedAgentId = matchedId;
                 addHost(hosts, matchedHost);
                 if (matchedName != null && !matchedName.trim().isEmpty())
                     targetName = matchedName.trim();
@@ -180,7 +182,7 @@ public final class WinSshAgentClient {
                     response.put("output", result);
                     response.put("connectedHost", candidateHost);
                     response.put("sshRouteMode", routeMode);
-                    response.put("sshPairedAgentId", "A".equals(routeMode) ? JSONObject.NULL : (matchedAgentIdForResponse(device, context)));
+                    response.put("sshPairedAgentId", selectedPairedAgentId == null ? JSONObject.NULL : selectedPairedAgentId);
                     return response;
                 }
             } catch (Exception error) {
@@ -209,18 +211,6 @@ public final class WinSshAgentClient {
             }
         } catch (Exception ignored) { }
         return false;
-    }
-
-    private static String matchedAgentIdForResponse(Device device, Context context) {
-        try {
-            String wanted = normalizeName(device == null ? "" : device.name);
-            for (com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity paired :
-                    new com.ymid.wakeonlan.persistence.WindowsAgentDeviceRegistry(context).getAll()) {
-                if (paired != null && paired.enabled && (wanted.equals(normalizeName(paired.displayName))
-                        || hasVoiceAlias(paired.voiceAliasesJson, wanted))) return paired.deviceId;
-            }
-        } catch (Exception ignored) { }
-        return "";
     }
 
     /** Android ships an older BC provider under the same name; SSHJ needs the bundled BC X25519 implementation. */
