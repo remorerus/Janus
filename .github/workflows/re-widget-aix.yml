@@ -54,7 +54,7 @@ jobs:
           for widget, topic in topics.items():
               source = (root / "widgets" / widget / "index.ink").read_text(encoding="utf-8")
               assert "ws://127.0.0.1:38765/?token=revision-lab-only" in source, widget
-              assert '"topic":"' + topic + '"' in source, widget
+              assert "topic: '" + topic + "'" in source, widget
               assert "widget_subscribe" in source, widget
 
           dashboard = (root / "widgets/bridge-status/index.ink").read_text(encoding="utf-8")
