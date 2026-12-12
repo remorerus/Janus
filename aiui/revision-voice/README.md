@@ -9,10 +9,10 @@ The GitHub Actions workflow validates the AIUI project with the Rokid AIX CLI an
 ## Import
 
 - Repository: `remorerus/Janus`
-- Branch: `revision-voice-assistant-2026-11-29`
+- Branch: `fix/revision-ssh-runner-bridgelab-widgets-2026-12-12`
 - Project: `aiui/revision-voice`
 - Agent ID: `1ed8094566e1419186ef12da523676ba`
 
-The `.aix/agent-id` file targets the separately created Voice Assistant agent above. This package does not build or replace Android Voice Bridge or Bridge Lab.
+The `.aix/agent-id` file targets the separately created Voice Assistant agent above. The package declares the three persistent Bridge Lab widgets: device status, Wi-Fi status, and ping history. It does not build or replace the Android Voice Bridge or Bridge Lab service APKs.
 
 After importing the AIX package, synchronize the AIUI resource to the Rokid glasses.
