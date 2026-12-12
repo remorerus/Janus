@@ -28,6 +28,7 @@ on:
       - revision-windows-agent-vnext-loopback-ci-2026-12-04
       - revision-ssh-bridgelab-widget-integration-2026-12-11
       - fix/revision-ssh-runner-bridgelab-widgets-2026-12-12
+      - fix/revision-visual-voice-split-2026-12-12
     paths:
       - "aiui/revision-voice/**"
       - ".github/workflows/build-aiui-agent.yml"
