@@ -31,6 +31,7 @@ on:
       - revision-windows-agent-vnext-loopback-ci-2026-12-04
       - revision-ssh-device-routing-fix-2026-12-11
       - fix/revision-ssh-runner-bridgelab-widgets-2026-12-12
+      - fix/revision-visual-voice-split-2026-12-12
     paths:
       - "app/**"
       - "command-manager/**"
