@@ -12,10 +12,14 @@ import net.schmizz.sshj.SSHClient;
 import net.schmizz.sshj.connection.channel.direct.Session;
 
 import org.json.JSONObject;
+import org.bouncycastle.jce.provider.BouncyCastleProvider;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyPairGenerator;
+import java.security.Provider;
+import java.security.Security;
 import java.util.concurrent.TimeUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -30,6 +34,7 @@ public final class WinSshAgentClient {
     private WinSshAgentClient() {}
 
     public static JSONObject executePhrase(Context context, Device device, String phrase) throws Exception {
+        ensureBouncyCastleProvider();
         if (device == null) throw new IllegalArgumentException("STUDIO device is not configured.");
         if (phrase == null || phrase.trim().isEmpty()) throw new IllegalArgumentException("Voice phrase is empty.");
         String host = device.sshAddress == null || device.sshAddress.trim().isEmpty()
@@ -126,6 +131,17 @@ public final class WinSshAgentClient {
             }
         }
         throw lastError == null ? new IllegalStateException("No SSH route is available.") : lastError;
+    }
+
+    /** Android ships an older BC provider under the same name; SSHJ needs the bundled BC X25519 implementation. */
+    static synchronized void ensureBouncyCastleProvider() throws Exception {
+        Provider current = Security.getProvider(BouncyCastleProvider.PROVIDER_NAME);
+        if (current == null || !current.getClass().equals(BouncyCastleProvider.class)) {
+            Security.removeProvider(BouncyCastleProvider.PROVIDER_NAME);
+            Security.insertProviderAt(new BouncyCastleProvider(), 1);
+        }
+        // Fail here with a precise crypto diagnostic instead of a later opaque SSH exit.
+        KeyPairGenerator.getInstance("X25519", BouncyCastleProvider.PROVIDER_NAME);
     }
 
     static String appendDeviceNameToPhrase(String phrase, String deviceName) {
