@@ -10,6 +10,7 @@ on:
       - revision-ssh-bridgelab-widget-integration-2026-12-11
       - revision-bridgelab-rewidget-preserve-ssh-2026-12-11
       - fix/revision-ssh-runner-bridgelab-widgets-2026-12-12
+      - fix/bridgelab-1930-active-network-device-state-2026-12-12
     paths:
       - "app/**"
       - "bridge-lab/**"
