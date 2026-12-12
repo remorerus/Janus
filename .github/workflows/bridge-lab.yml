@@ -96,16 +96,16 @@ jobs:
               "KEY_PASSWORD=" + values["KEY_PASSWORD"],
           ]
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
-              env_file.write("\\n".join(commands) + "\\n")
+              env_file.write("\n".join(commands) + "\n")
           PY
           test -s "$RUNNER_TEMP/revision-signing.jks"
 
       - name: Build signed paired Release APKs
         run: |
-          ./gradlew --no-daemon :app:assembleRelease :bridge-lab:assembleRelease \\
-            -PUPLOAD_KEYSTORE_PATH="$UPLOAD_KEYSTORE_PATH" \\
-            -PKEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" \\
-            -PKEY_ALIAS="$KEY_ALIAS" \\
+          ./gradlew --no-daemon :app:assembleRelease :bridge-lab:assembleRelease \
+            -PUPLOAD_KEYSTORE_PATH="$UPLOAD_KEYSTORE_PATH" \
+            -PKEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" \
+            -PKEY_ALIAS="$KEY_ALIAS" \
             -PKEY_PASSWORD="$KEY_PASSWORD"
 
       - name: Verify paired Release APKs
