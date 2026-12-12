@@ -2,6 +2,7 @@ package com.remorerus.revisionbridgelab;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.ContentProviderClient;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -49,8 +50,15 @@ public final class LocalBridgeServiceTest {
                 PackageManager.PERMISSION_GRANTED, context.checkSelfPermission(permission));
 
         Uri uri = Uri.parse("content://com.ymid.wakeonlan.devicemirror/devices");
-        Bundle response = context.getContentResolver().call(
-                uri, "read_devices_snapshot", null, null);
+        ContentProviderClient providerClient = context.getContentResolver()
+                .acquireUnstableContentProviderClient(uri);
+        assertNotNull("Bridge Lab could not acquire an unstable Janus provider connection", providerClient);
+        Bundle response;
+        try {
+            response = providerClient.call("read_devices_snapshot", null, null);
+        } finally {
+            providerClient.close();
+        }
         assertNotNull("Janus DeviceMirrorProvider returned null", response);
         assertFalse("Janus provider returned error: " + response.getString("error"),
                 response.containsKey("error"));
