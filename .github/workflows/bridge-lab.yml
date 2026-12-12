@@ -35,7 +35,7 @@ permissions:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -45,12 +45,14 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Compile Bridge Lab Debug
+      - name: Compile paired Debug APKs
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon :bridge-lab:assembleDebug
+          ./gradlew --no-daemon :app:assembleDebug :bridge-lab:assembleDebug
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          test -s bridge-lab/build/outputs/apk/debug/bridge-lab-debug.apk
 
-      - name: Run loopback instrumentation tests
+      - name: Run loopback instrumentation tests with Janus installed
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
         uses: reactivecircus/android-emulator-runner@v2
@@ -60,7 +62,9 @@ jobs:
           profile: pixel_2
           emulator-boot-timeout: 300
           script: |
-            chmod +x ./gradlew
+            set -euxo pipefail
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell pm path com.ymid.wakeonlan
             ./gradlew --no-daemon :bridge-lab:connectedDebugAndroidTest
 
       - name: Prepare signing key for paired Release APKs
@@ -92,16 +96,16 @@ jobs:
               "KEY_PASSWORD=" + values["KEY_PASSWORD"],
           ]
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
-              env_file.write("\n".join(commands) + "\n")
+              env_file.write("\\n".join(commands) + "\\n")
           PY
           test -s "$RUNNER_TEMP/revision-signing.jks"
 
-      - name: Build signed Release APKs
+      - name: Build signed paired Release APKs
         run: |
-          ./gradlew --no-daemon :app:assembleRelease :bridge-lab:assembleRelease \
-            -PUPLOAD_KEYSTORE_PATH="$UPLOAD_KEYSTORE_PATH" \
-            -PKEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" \
-            -PKEY_ALIAS="$KEY_ALIAS" \
+          ./gradlew --no-daemon :app:assembleRelease :bridge-lab:assembleRelease \\
+            -PUPLOAD_KEYSTORE_PATH="$UPLOAD_KEYSTORE_PATH" \\
+            -PKEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" \\
+            -PKEY_ALIAS="$KEY_ALIAS" \\
             -PKEY_PASSWORD="$KEY_PASSWORD"
 
       - name: Verify paired Release APKs
