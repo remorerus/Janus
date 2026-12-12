@@ -31,6 +31,13 @@
       "placement": "persistent",
       "displayName": "Подключённая Wi-Fi сеть",
       "description": "Показывает только SSID текущей подключённой точки доступа."
+    },
+    {
+      "path": "widgets/ping-history/index",
+      "family": "1x1",
+      "placement": "persistent",
+      "displayName": "История пинга RE:Vision",
+      "description": "Последние 24 измерения задержки для сохранённых устройств RE:Vision через Bridge Lab."
     }
   ]
 }
