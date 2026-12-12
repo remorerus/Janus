@@ -3,6 +3,7 @@ package com.ymid.wakeonlan.voice;
 import android.content.Context;
 import android.util.Base64;
 
+import com.ymid.wakeonlan.BuildConfig;
 import com.ymid.wakeonlan.persistence.models.Device;
 import com.ymid.wakeonlan.security.AndroidKeyStoreKeyProvider;
 import com.ymid.wakeonlan.security.TofuHostKeyVerifier;
@@ -12,6 +13,7 @@ import net.schmizz.sshj.SSHClient;
 import net.schmizz.sshj.connection.channel.direct.Session;
 
 import org.json.JSONObject;
+
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 
 import java.io.ByteArrayOutputStream;
@@ -37,36 +39,95 @@ public final class WinSshAgentClient {
         ensureBouncyCastleProvider();
         if (device == null) throw new IllegalArgumentException("STUDIO device is not configured.");
         if (phrase == null || phrase.trim().isEmpty()) throw new IllegalArgumentException("Voice phrase is empty.");
-        String host = device.sshAddress == null || device.sshAddress.trim().isEmpty()
+
+        String savedHost = device.sshAddress == null || device.sshAddress.trim().isEmpty()
                 ? device.statusIp : device.sshAddress;
         LinkedHashSet<String> hosts = new LinkedHashSet<>();
         String targetName = device.name == null ? "" : device.name.trim();
-        // Resolve the same named, already paired Windows Agent and add its current LAN
-        // address as an SSH route. The SSH username and Android Keystore key remain unchanged.
-        try {
+        String routeMode = BuildConfig.SSH_ROUTE_MODE;
+
+        if ("A".equals(routeMode)) {
+            // SSH-A: control case. Use only the address already saved in the device card.
+            addHost(hosts, savedHost);
+        } else {
+            // SSH-B / SSH-C: discover the already-paired PC by stable Windows Agent ID.
+            // UDP discovery itself is unauthenticated, so the advertised identity is never
+            // enough: the paired HMAC proof must succeed before its IP becomes an SSH route.
+            List<JSONObject> discoveredAgents;
+            try {
+                discoveredAgents = WindowsAgentClient.discover(context);
+            } catch (Exception discoveryError) {
+                discoveredAgents = java.util.Collections.emptyList();
+            }
+
             String wanted = normalizeName(device.name);
             com.ymid.wakeonlan.persistence.WindowsAgentDeviceRegistry registry =
                     new com.ymid.wakeonlan.persistence.WindowsAgentDeviceRegistry(context);
-            for (JSONObject discovered : WindowsAgentClient.discover(context)) {
-                String agentId = discovered.optString("deviceId", "");
+            String matchedId = null;
+            String matchedHost = null;
+            String matchedName = null;
+
+            for (JSONObject discovered : discoveredAgents) {
+                String agentId = discovered.optString("deviceId", "").trim();
+                if (agentId.isEmpty()) continue;
+
                 com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity paired =
                         registry.get(agentId);
                 if (paired == null || !paired.enabled) continue;
+
                 String agentName = normalizeName(discovered.optString("name", ""));
+                String pairedName = normalizeName(paired.displayName);
                 boolean sameNamedPc = wanted.equals(agentName)
-                        || (wanted.contains("studio") && agentName.contains("studio"));
-                if (sameNamedPc) {
-                    if (paired.displayName != null && !paired.displayName.trim().isEmpty())
-                        targetName = paired.displayName.trim();
+                        || wanted.equals(pairedName)
+                        || (wanted.contains("studio") && agentName.contains("studio"))
+                        || hasVoiceAlias(paired.voiceAliasesJson, wanted);
+                if (!sameNamedPc) continue;
+
+                String baseUrl = discovered.optString("baseUrl", "").trim();
+                if (baseUrl.isEmpty()) {
                     String address = discovered.optString("address", "").trim();
-                    if (!address.isEmpty()) hosts.add(address);
+                    int agentPort = discovered.optInt("port", 47821);
+                    if (!address.isEmpty()) baseUrl = "http://" + address + ":" + agentPort;
                 }
+                if (baseUrl.isEmpty()) continue;
+
+                // WindowsAgentClient.status() validates the stable deviceId against the
+                // locally stored pairing secret using /v1/pairing/verify (HMAC-SHA256).
+                JSONObject pairedStatus = WindowsAgentClient.status(context, baseUrl);
+                if (!pairedStatus.optBoolean("clientAuthenticated", false)) {
+                    throw new IllegalStateException("SSH discovery found the paired PC, but its Windows Agent HMAC pairing proof failed. No fallback route was used.");
+                }
+
+                String address = discovered.optString("address", "").trim();
+                if (address.isEmpty()) {
+                    try { address = new java.net.URL(baseUrl).getHost(); }
+                    catch (Exception ignored) { }
+                }
+                if (address.isEmpty()) continue;
+
+                if (matchedId != null && !matchedId.equals(agentId)) {
+                    throw new IllegalStateException("More than one paired Windows Agent matches this device name. Refine the device name or voice alias.");
+                }
+                matchedId = agentId;
+                matchedHost = address;
+                matchedName = paired.displayName;
             }
-        } catch (Exception ignored) { }
-        // A freshly discovered paired route is tried before the saved address; the
-        // saved address remains a fallback for networks without UDP discovery.
-        if (host != null && !host.trim().isEmpty()) hosts.add(host.trim());
-        if (hosts.isEmpty()) throw new IllegalStateException("SSH address is missing.");
+
+            if (matchedId != null) {
+                addHost(hosts, matchedHost);
+                if (matchedName != null && !matchedName.trim().isEmpty())
+                    targetName = matchedName.trim();
+            } else if ("C".equals(routeMode)) {
+                // SSH-C: fallback is permitted only when stable-ID discovery found no
+                // matching paired Agent. A detected HMAC mismatch above is a hard stop.
+                addHost(hosts, savedHost);
+            } else {
+                // SSH-B deliberately has no saved-IP fallback.
+                throw new IllegalStateException("SSH-B could not discover the paired Windows Agent by stable ID. Saved IP fallback is disabled.");
+            }
+        }
+
+        if (hosts.isEmpty()) throw new IllegalStateException("SSH address is missing for route mode " + routeMode + ".");
         if (device.sshUsername == null || device.sshUsername.trim().isEmpty())
             throw new IllegalStateException("SSH Windows username is missing.");
         if (device.sshKeyAlias == null || device.sshKeyAlias.trim().isEmpty())
@@ -118,6 +179,8 @@ public final class WinSshAgentClient {
                     response.put("device", device.name);
                     response.put("output", result);
                     response.put("connectedHost", candidateHost);
+                    response.put("sshRouteMode", routeMode);
+                    response.put("sshPairedAgentId", "A".equals(routeMode) ? JSONObject.NULL : (matchedAgentIdForResponse(device, context)));
                     return response;
                 }
             } catch (Exception error) {
@@ -131,6 +194,33 @@ public final class WinSshAgentClient {
             }
         }
         throw lastError == null ? new IllegalStateException("No SSH route is available.") : lastError;
+    }
+
+    private static void addHost(LinkedHashSet<String> hosts, String host) {
+        if (host != null && !host.trim().isEmpty()) hosts.add(host.trim());
+    }
+
+    private static boolean hasVoiceAlias(String aliasesJson, String wanted) {
+        if (wanted == null || wanted.isEmpty()) return false;
+        try {
+            org.json.JSONArray aliases = new org.json.JSONArray(aliasesJson == null ? "[]" : aliasesJson);
+            for (int i = 0; i < aliases.length(); i++) {
+                if (wanted.equals(normalizeName(aliases.optString(i, "")))) return true;
+            }
+        } catch (Exception ignored) { }
+        return false;
+    }
+
+    private static String matchedAgentIdForResponse(Device device, Context context) {
+        try {
+            String wanted = normalizeName(device == null ? "" : device.name);
+            for (com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity paired :
+                    new com.ymid.wakeonlan.persistence.WindowsAgentDeviceRegistry(context).getAll()) {
+                if (paired != null && paired.enabled && (wanted.equals(normalizeName(paired.displayName))
+                        || hasVoiceAlias(paired.voiceAliasesJson, wanted))) return paired.deviceId;
+            }
+        } catch (Exception ignored) { }
+        return "";
     }
 
     /** Android ships an older BC provider under the same name; SSHJ needs the bundled BC X25519 implementation. */
