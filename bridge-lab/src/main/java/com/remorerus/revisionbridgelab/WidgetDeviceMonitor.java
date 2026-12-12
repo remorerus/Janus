@@ -56,6 +56,7 @@ final class WidgetDeviceMonitor {
     private volatile long lastSyncAt;
     private volatile String lastSyncError = "";
     private final AtomicBoolean retryScheduled = new AtomicBoolean(false);
+    private final AtomicBoolean syncInProgress = new AtomicBoolean(false);
     private volatile long retryDelayMs = 5000L;
     private ContentObserver observer;
 
@@ -105,7 +106,7 @@ final class WidgetDeviceMonitor {
     }
 
     private void refreshFromJanus() {
-        if (!started.get()) return;
+        if (!started.get() || !syncInProgress.compareAndSet(false, true)) return;
         try {
             if (android.os.Build.VERSION.SDK_INT >= 23
                     && context.checkSelfPermission("com.ymid.wakeonlan.permission.READ_DEVICE_MIRROR")
@@ -147,6 +148,8 @@ final class WidgetDeviceMonitor {
             BridgeDiag.log("DEVICE_MIRROR_SYNC_ERROR", detail);
             Log.w(TAG, "Janus device mirror unavailable; retaining last snapshot", error);
             scheduleRetry();
+        } finally {
+            syncInProgress.set(false);
         }
     }
 
