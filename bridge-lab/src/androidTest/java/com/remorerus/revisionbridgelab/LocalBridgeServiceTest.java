@@ -31,6 +31,18 @@ import static org.junit.Assert.*;
 @RunWith(AndroidJUnit4.class)
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 public final class LocalBridgeServiceTest {
+    @Test public void test00DashboardPresenceExpiresWhenMeasurementsBecomeStale() {
+        long now = System.currentTimeMillis();
+        assertTrue("fresh measurement must remain current",
+                WidgetDeviceMonitor.isStatusFresh(now - 59000L, now));
+        assertFalse("old positive Agent/ping result must expire",
+                WidgetDeviceMonitor.isStatusFresh(now - 61000L, now));
+        assertFalse("future timestamps must not be treated as fresh",
+                WidgetDeviceMonitor.isStatusFresh(now + 1000L, now));
+        assertFalse("missing measurement must not be fresh",
+                WidgetDeviceMonitor.isStatusFresh(0L, now));
+    }
+
     @Test public void test03WebsocketRejectsCommandMessagesAndAcceptsOnlyWidgetProtocol() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         Intent launch = new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -228,6 +240,19 @@ public final class LocalBridgeServiceTest {
             assertTrue("dashboard payload: " + dashboard, dashboard.optBoolean("ok"));
             assertEquals("Janus", dashboard.optString("source"));
             assertNotNull(dashboard.optJSONArray("devices"));
+            org.json.JSONArray devices = dashboard.optJSONArray("devices");
+            for (int i = 0; i < devices.length(); i++) {
+                org.json.JSONObject device = devices.optJSONObject(i);
+                if (device == null) continue;
+                if (!device.optBoolean("statusFresh", false)) {
+                    assertFalse("stale device status must never be reported ONLINE: " + device,
+                            device.optBoolean("online", false));
+                }
+                if (device.optBoolean("ipCurrent", false)) {
+                    assertEquals("current IP must come from authenticated Windows Agent route",
+                            1, device.optInt("agent", -1));
+                }
+            }
             org.json.JSONObject history = readWidgetSocketPayload("ping-history");
             assertTrue("ping-history payload: " + history, history.optBoolean("ok"));
             assertEquals("BridgeLab", history.optString("source"));
