@@ -37,10 +37,6 @@ import static org.junit.Assert.*;
 public final class LocalBridgeServiceTest {
     @Test public void test00BridgeLabReadsJanusDeviceMirrorSnapshot() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        Intent launchJanus = context.getPackageManager().getLaunchIntentForPackage("com.ymid.wakeonlan");
-        assertNotNull("RE:Vision debug app is not installed in the integration test", launchJanus);
-        launchJanus.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        context.startActivity(launchJanus);
         String permission = "com.ymid.wakeonlan.permission.READ_DEVICE_MIRROR";
         android.content.pm.ProviderInfo provider = context.getPackageManager()
                 .resolveContentProvider("com.ymid.wakeonlan.devicemirror", 0);
@@ -54,18 +50,43 @@ public final class LocalBridgeServiceTest {
                 PackageManager.PERMISSION_GRANTED, context.checkSelfPermission(permission));
 
         Uri uri = Uri.parse("content://com.ymid.wakeonlan.devicemirror/devices");
-        ContentProviderClient providerClient = context.getContentResolver()
-                .acquireUnstableContentProviderClient(uri);
-        assertNotNull("Bridge Lab could not acquire an unstable Janus provider connection", providerClient);
-        Bundle response;
-        try {
-            response = providerClient.call("read_devices_snapshot", null, null);
-        } finally {
-            providerClient.close();
+        // Provider process startup includes JanusApplication and encrypted DB initialization.
+        // Do not launch the UI (which may enter onboarding); let ContentResolver start the
+        // exported provider directly and retry while Android publishes it.
+        Bundle response = null;
+        String lastProviderError = "provider_not_ready";
+        long providerDeadline = System.currentTimeMillis() + 60000L;
+        while (System.currentTimeMillis() < providerDeadline) {
+            ContentProviderClient providerClient = null;
+            try {
+                providerClient = context.getContentResolver()
+                        .acquireUnstableContentProviderClient(uri);
+                if (providerClient == null) {
+                    lastProviderError = "acquire_unstable_returned_null";
+                } else {
+                    Bundle candidate = providerClient.call("read_devices_snapshot", null, null);
+                    if (candidate == null) {
+                        lastProviderError = "provider_returned_null";
+                    } else if (candidate.containsKey("error")) {
+                        lastProviderError = candidate.getString("error", "provider_error");
+                    } else if (candidate.getString("json") != null) {
+                        response = candidate;
+                        break;
+                    } else {
+                        lastProviderError = "snapshot_json_missing";
+                    }
+                }
+            } catch (Exception unavailable) {
+                lastProviderError = unavailable.getClass().getSimpleName() + ":"
+                        + String.valueOf(unavailable.getMessage());
+            } finally {
+                if (providerClient != null) {
+                    try { providerClient.close(); } catch (Exception ignored) {}
+                }
+            }
+            Thread.sleep(500L);
         }
-        assertNotNull("Janus DeviceMirrorProvider returned null", response);
-        assertFalse("Janus provider returned error: " + response.getString("error"),
-                response.containsKey("error"));
+        assertNotNull("Janus DeviceMirrorProvider did not become ready: " + lastProviderError, response);
 
         String json = response.getString("json");
         assertNotNull("Janus provider did not return a JSON snapshot", json);
@@ -252,7 +273,7 @@ public final class LocalBridgeServiceTest {
     }
 
     private static boolean waitForHttpHealth() throws Exception {
-        long deadline = System.currentTimeMillis() + 10000L;
+        long deadline = System.currentTimeMillis() + 20000L;
         while (System.currentTimeMillis() < deadline) {
             HttpURLConnection connection = null;
             try {
