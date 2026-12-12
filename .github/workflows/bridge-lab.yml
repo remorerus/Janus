@@ -25,8 +25,10 @@ concurrency:
 
 permissions:
   contents: read
+
 jobs:
-  build-and-test:
+  build-release:
+    name: Build, verify and publish paired APKs
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -37,32 +39,12 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-
       - name: Compile Janus provider host and Bridge Lab Debug
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon :app:assembleDebug :bridge-lab:assembleDebug
-
       - name: Run Android unit tests
-        run: |
-          ./gradlew --no-daemon :app:testDebugUnitTest
-
-      - name: Run loopback instrumentation tests
-        env:
-          ANDROID_I_WANT_MY_TCG: "yes"
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 32
-          arch: x86_64
-          profile: pixel_2
-          emulator-boot-timeout: 300
-          script: |
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb shell monkey -p com.ymid.wakeonlan 1
-            sleep 5
-            chmod +x ./gradlew
-            ./gradlew --no-daemon :bridge-lab:connectedDebugAndroidTest
-
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :bridge-lab:testDebugUnitTest
       - name: Prepare signing key for paired Release APKs
         env:
           SIGNING_BUNDLE: ${{ secrets.REVISION_SIGNING_BUNDLE }}
@@ -85,17 +67,15 @@ jobs:
           key_path.write_bytes(base64.b64decode(values["KEYSTORE_BASE64"], validate=True))
           for key in required[1:]:
               print("::add-mask::" + values[key])
-          commands = [
-              "UPLOAD_KEYSTORE_PATH=" + str(key_path),
-              "KEYSTORE_PASSWORD=" + values["KEYSTORE_PASSWORD"],
-              "KEY_ALIAS=" + values["KEY_ALIAS"],
-              "KEY_PASSWORD=" + values["KEY_PASSWORD"],
-          ]
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
-              env_file.write("\n".join(commands) + "\n")
+              env_file.write("\n".join([
+                  "UPLOAD_KEYSTORE_PATH=" + str(key_path),
+                  "KEYSTORE_PASSWORD=" + values["KEYSTORE_PASSWORD"],
+                  "KEY_ALIAS=" + values["KEY_ALIAS"],
+                  "KEY_PASSWORD=" + values["KEY_PASSWORD"],
+              ]) + "\n")
           PY
           test -s "$RUNNER_TEMP/revision-signing.jks"
-
       - name: Build signed Release APKs
         run: |
           ./gradlew --no-daemon :app:assembleRelease :bridge-lab:assembleRelease \
@@ -103,13 +83,11 @@ jobs:
             -PKEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" \
             -PKEY_ALIAS="$KEY_ALIAS" \
             -PKEY_PASSWORD="$KEY_PASSWORD"
-
       - name: Verify paired Release APKs
         run: |
           test -s app/build/outputs/apk/release/app-release.apk
           test -s bridge-lab/build/outputs/apk/release/bridge-lab-release.apk
           ls -lh app/build/outputs/apk/release/app-release.apk bridge-lab/build/outputs/apk/release/bridge-lab-release.apk
-
       - name: Verify release APK signing identity
         run: |
           APP_APK="app/build/outputs/apk/release/app-release.apk"
@@ -121,7 +99,7 @@ jobs:
           test -n "$APP_CERT"
           test -n "$LAB_CERT"
           test "$APP_CERT" = "$LAB_CERT"
-
+          echo "Paired APK certificate SHA-256: $APP_CERT"
       - name: Upload paired Release APKs
         uses: actions/upload-artifact@v4
         with:
@@ -131,3 +109,59 @@ jobs:
             bridge-lab/build/outputs/apk/release/bridge-lab-release.apk
           if-no-files-found: error
           retention-days: 14
+
+  instrumentation:
+    name: Bridge Lab loopback instrumentation (independent gate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Compile debug APKs
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon :app:assembleDebug :bridge-lab:assembleDebug
+      - name: Run loopback instrumentation tests
+        id: android-tests
+        continue-on-error: true
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 32
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 300
+          script: |
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell monkey -p com.ymid.wakeonlan 1
+            sleep 5
+            ./gradlew --no-daemon :bridge-lab:connectedDebugAndroidTest
+      - name: Capture instrumentation diagnostics
+        if: always()
+        run: |
+          mkdir -p bridge-lab-ci-diagnostics
+          find bridge-lab/build/reports/androidTests bridge-lab/build/outputs/androidTest-results -type f -maxdepth 6 -print 2>/dev/null | head -n 200 > bridge-lab-ci-diagnostics/test-files.txt || true
+          cp -R bridge-lab/build/reports/androidTests bridge-lab-ci-diagnostics/ 2>/dev/null || true
+          cp -R bridge-lab/build/outputs/androidTest-results bridge-lab-ci-diagnostics/ 2>/dev/null || true
+          find bridge-lab-ci-diagnostics -type f -maxdepth 8 -print
+      - name: Upload instrumentation diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bridge-Lab-Instrumentation-Diagnostics
+          path: bridge-lab-ci-diagnostics/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Enforce instrumentation result
+        if: always()
+        run: |
+          if [ "${{ steps.android-tests.outcome }}" != "success" ]; then
+            echo "::error::Bridge Lab instrumentation failed; paired APK publication is handled independently in build-release."
+            exit 1
+          fi
