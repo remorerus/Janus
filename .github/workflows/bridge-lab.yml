@@ -62,19 +62,7 @@ jobs:
           profile: pixel_2
           emulator-boot-timeout: 300
           script: |
-            set -euxo pipefail
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb shell pm path com.ymid.wakeonlan
-            set +e
-            ./gradlew --no-daemon :bridge-lab:connectedDebugAndroidTest
-            test_status=$?
-            adb logcat -d -v threadtime > bridge-lab-logcat.txt
-            adb shell dumpsys activity processes > bridge-lab-activity-processes.txt 2>&1
-            mkdir -p bridge-lab-test-reports
-            if [ -d bridge-lab/build/reports/androidTests/connected/debug ]; then
-              cp -R bridge-lab/build/reports/androidTests/connected/debug/. bridge-lab-test-reports/
-            fi
-            exit "$test_status"
+            bash -c 'set -u; adb install -r app/build/outputs/apk/debug/app-debug.apk || exit $?; adb shell pm path com.ymid.wakeonlan || exit $?; ./gradlew --no-daemon :bridge-lab:connectedDebugAndroidTest; test_status=$?; adb logcat -b all -d -v threadtime > bridge-lab-logcat.txt 2>&1 || true; adb shell dumpsys activity processes > bridge-lab-activity-processes.txt 2>&1 || true; adb shell dumpsys dropbox --print > bridge-lab-dropbox.txt 2>&1 || true; mkdir -p bridge-lab-test-reports; if [ -d bridge-lab/build/reports/androidTests/connected/debug ]; then cp -R bridge-lab/build/reports/androidTests/connected/debug/. bridge-lab-test-reports/; fi; exit "$test_status"'
 
       - name: Upload instrumentation failure diagnostics
         if: always()
