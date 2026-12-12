@@ -84,11 +84,16 @@ final class WidgetDeviceMonitor {
                 worker.execute(WidgetDeviceMonitor.this::refreshFromJanus);
             }
         };
-        try {
-            resolver.registerContentObserver(DEVICES_URI, false, observer);
-        } catch (RuntimeException error) {
-            Log.w(TAG, "Cannot register Janus device mirror observer", error);
-        }
+        // Do not make ContentResolver registration part of Service.onCreate().
+        // On cold boot the system_server/provider manager may be busy publishing Janus;
+        // keep Bridge Lab's local HTTP/WebSocket listeners independent of that work.
+        worker.execute(() -> {
+            try {
+                resolver.registerContentObserver(DEVICES_URI, false, observer);
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Cannot register Janus device mirror observer", error);
+            }
+        });
         worker.execute(this::refreshFromJanus);
         worker.scheduleWithFixedDelay(this::refreshFromJanus,
                 SYNC_INTERVAL_SECONDS, SYNC_INTERVAL_SECONDS, TimeUnit.SECONDS);
