@@ -55,11 +55,8 @@ public final class LocalBridgeServiceTest {
 
     @Test public void test03WebsocketRejectsCommandMessagesAndAcceptsOnlyWidgetProtocol() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        Intent launch = new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        Activity activity = InstrumentationRegistry.getInstrumentation().startActivitySync(launch);
         Intent service = new Intent(context, LocalBridgeService.class).setAction(LocalBridgeService.ACTION_START);
-        context.startForegroundService(service);
-        assertTrue("Bridge Lab HTTP listener did not start", waitForHttpHealth());
+        startBridgeService(context, service);
 
         CountDownLatch closeLatch = new CountDownLatch(1);
         AtomicReference<Integer> closeCode = new AtomicReference<>();
@@ -87,19 +84,16 @@ public final class LocalBridgeServiceTest {
         } finally {
             client.close();
             stopBridgeServiceAndWait(context, service);
-            InstrumentationRegistry.getInstrumentation().runOnMainSync(activity::finish);
         }
     }
     @Test public void test01ServiceRestartsWebSocketAfterPortConflictIsReleased() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         Intent service = new Intent(context, LocalBridgeService.class)
                 .setAction(LocalBridgeService.ACTION_START);
-        // MainActivity automatically starts Bridge Lab in onCreate(). Launch it
-        // first, wait for startup, then stop that instance before creating the
-        // deliberate port conflict. Stopping before launch would be ineffective:
-        // the Activity would immediately start the service again.
-        Activity activity = launchForegroundHost(context);
-        assertTrue("Bridge Lab HTTP listener did not start", waitForHttpHealth());
+        // Start the service directly from the instrumentation context. Do not
+        // launch MainActivity: AndroidJUnitRunner shares the target app process,
+        // and finishing a UI Activity between tests can tear down that process.
+        startBridgeService(context, service);
         stopBridgeServiceAndWait(context, service);
 
         ServerSocket blocker = null;
@@ -127,7 +121,6 @@ public final class LocalBridgeServiceTest {
         }
 
         stopBridgeServiceAndWait(context, service);
-        InstrumentationRegistry.getInstrumentation().runOnMainSync(activity::finish);
         assertTrue("Bridge Lab did not recover its WebSocket listener after the port became free",
                 recovered);
     }
@@ -163,10 +156,8 @@ public final class LocalBridgeServiceTest {
 
     @Test public void test04WidgetHttpGatewayServesLocalHealthAndWifiSnapshot() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        Intent launch = new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        Activity activity = InstrumentationRegistry.getInstrumentation().startActivitySync(launch);
         Intent service = new Intent(context, LocalBridgeService.class).setAction(LocalBridgeService.ACTION_START);
-        context.startForegroundService(service);
+        startBridgeService(context, service);
         try {
             org.json.JSONObject health = new org.json.JSONObject(readWidgetEndpoint("/health"));
             assertTrue(health.toString(), health.optBoolean("ok"));
@@ -180,17 +171,15 @@ public final class LocalBridgeServiceTest {
             assertTrue(wifi.toString(), wifi.has("gatewayAddress"));
             assertTrue(wifi.toString(), wifi.has("gatewayPingState"));
         } finally {
-            context.stopService(service);
-            InstrumentationRegistry.getInstrumentation().runOnMainSync(activity::finish);
+            stopBridgeServiceAndWait(context, service);
         }
     }
 
     @Test public void test02DashboardAndPingEndpointsNeverProxyToExternalServices() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        Activity activity = launchForegroundHost(context);
         Intent service = new Intent(context, LocalBridgeService.class)
                 .setAction(LocalBridgeService.ACTION_START);
-        context.startForegroundService(service);
+        startBridgeService(context, service);
         try {
             assertTrue("Bridge Lab HTTP listener did not start", waitForHttpHealth());
             for (String path : new String[]{"/dashboard/status", "/ping/history"}) {
@@ -230,14 +219,13 @@ public final class LocalBridgeServiceTest {
                 }
             }
         } finally {
-            context.stopService(service);
-            InstrumentationRegistry.getInstrumentation().runOnMainSync(activity::finish);
+            stopBridgeServiceAndWait(context, service);
         }
     }
 
-    private static Activity launchForegroundHost(Context context) {
-        Intent launch = new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        return InstrumentationRegistry.getInstrumentation().startActivitySync(launch);
+    private static void startBridgeService(Context context, Intent service) throws Exception {
+        context.startForegroundService(service);
+        assertTrue("Bridge Lab HTTP listener did not start", waitForHttpHealth());
     }
 
     private static boolean waitForHttpHealth() throws Exception {
