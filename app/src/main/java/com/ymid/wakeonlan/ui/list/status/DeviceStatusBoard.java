@@ -34,6 +34,7 @@ public final class DeviceStatusBoard {
     private final Map<Integer, Integer> agentStatus = new HashMap<>();
     private final Map<Integer, Long> serviceMeasuredAt = new HashMap<>();
     private final Map<Integer, String> lastActiveAddress = new HashMap<>();
+    private final Map<Integer, Long> lastActiveAddressMeasuredAt = new HashMap<>();
     private final Map<Integer, String> previousActiveAddress = new HashMap<>();
     private final Map<Integer, String> lastActiveMacAddress = new HashMap<>();
     private final Map<Integer, Long> wakeSentAt = new HashMap<>();
@@ -68,6 +69,7 @@ public final class DeviceStatusBoard {
             String address = snapshot.getActiveAddress();
             if (address != null && !address.trim().isEmpty()) {
                 String previousAddress = lastActiveAddress.put(deviceId, address.trim());
+                lastActiveAddressMeasuredAt.put(deviceId, System.currentTimeMillis());
                 addressChanged = previousAddress != null && !previousAddress.equalsIgnoreCase(address.trim());
                 if (addressChanged) {
                     previousActiveAddress.put(deviceId, previousAddress.trim());
@@ -122,6 +124,12 @@ public final class DeviceStatusBoard {
 
     public synchronized String getLastActiveAddress(int deviceId) {
         return lastActiveAddress.get(deviceId);
+    }
+
+    /** Wall-clock time of the last successful active-address measurement. */
+    public synchronized long getLastActiveAddressMeasuredAt(int deviceId) {
+        Long value = lastActiveAddressMeasuredAt.get(deviceId);
+        return value == null ? 0L : value;
     }
 
     /** Previous endpoint in the most recent confirmed network transition, if any. */
