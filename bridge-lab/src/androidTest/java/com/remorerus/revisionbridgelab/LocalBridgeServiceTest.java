@@ -35,8 +35,12 @@ import static org.junit.Assert.*;
 @RunWith(AndroidJUnit4.class)
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 public final class LocalBridgeServiceTest {
-    @Test public void test05BridgeLabReadsJanusDeviceMirrorSnapshot() throws Exception {
+    @Test public void test00BridgeLabReadsJanusDeviceMirrorSnapshot() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        Intent launchJanus = context.getPackageManager().getLaunchIntentForPackage("com.ymid.wakeonlan");
+        assertNotNull("RE:Vision debug app is not installed in the integration test", launchJanus);
+        launchJanus.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(launchJanus);
         String permission = "com.ymid.wakeonlan.permission.READ_DEVICE_MIRROR";
         android.content.pm.ProviderInfo provider = context.getPackageManager()
                 .resolveContentProvider("com.ymid.wakeonlan.devicemirror", 0);
