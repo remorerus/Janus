@@ -156,12 +156,8 @@ public final class DeviceMirrorProvider extends ContentProvider {
                 // selected by Bridge Lab from Android's current LinkProperties/routes.
                 String address = firstNonBlank(row.statusIp,
                         firstNonBlank(row.broadcastAddress, row.sshAddress));
-                item.put("monitorAddress", address); // legacy fallback
-                item.put("ip", address);
-                item.put("ipCurrent", !safe(row.statusIp).isEmpty());
-                item.put("addressSource", !safe(row.statusIp).isEmpty() ? "statusIp"
-                        : (!safe(row.broadcastAddress).isEmpty() ? "broadcastAddress"
-                        : (!safe(row.sshAddress).isEmpty() ? "sshAddress" : "none")));
+                // Saved endpoints remain available only as ping candidates.
+                item.put("monitorAddress", address);
                 item.put("statusIp", safe(row.statusIp));
                 item.put("broadcastAddress", safe(row.broadcastAddress));
                 item.put("networkProfilesJson", safe(row.networkProfilesJson));
