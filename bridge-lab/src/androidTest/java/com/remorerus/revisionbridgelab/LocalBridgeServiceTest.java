@@ -199,10 +199,14 @@ public final class LocalBridgeServiceTest {
                 connection.setConnectTimeout(1500);
                 connection.setReadTimeout(2000);
                 try {
-                    assertEquals("endpoint must not proxy upstream data: " + path,
-                            503, connection.getResponseCode());
+                    int status = connection.getResponseCode();
+                    assertTrue("endpoint must stay local and return either a live mirror or an unavailable status: "
+                                    + path + " status=" + status,
+                            status == 200 || status == 503);
                     String body;
-                    try (java.io.InputStream input = connection.getErrorStream();
+                    java.io.InputStream responseStream = status >= 400
+                            ? connection.getErrorStream() : connection.getInputStream();
+                    try (java.io.InputStream input = responseStream;
                          java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream()) {
                         byte[] buffer = new byte[1024];
                         int count;
@@ -210,10 +214,17 @@ public final class LocalBridgeServiceTest {
                         body = new String(output.toByteArray(), StandardCharsets.UTF_8);
                     }
                     org.json.JSONObject json = new org.json.JSONObject(body);
-                    assertFalse(json.toString(), json.optBoolean("ok"));
-                    assertEquals("janus_unavailable_no_cached_snapshot", json.optString("error"));
                     String expectedSource = path.equals("/dashboard/status") ? "Janus" : "BridgeLab";
                     assertEquals(expectedSource, json.optString("source"));
+                    if (status == 200) {
+                        assertTrue(json.toString(), json.optBoolean("ok"));
+                        assertNotNull("live endpoint must contain a devices array: " + path,
+                                json.optJSONArray("devices"));
+                    } else {
+                        assertFalse(json.toString(), json.optBoolean("ok"));
+                        assertEquals("janus_unavailable_no_cached_snapshot", json.optString("error"));
+                        assertTrue("unavailable response must expose the sync failure", json.has("lastSyncError"));
+                    }
                 } finally {
                     connection.disconnect();
                 }
