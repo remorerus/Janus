@@ -218,6 +218,23 @@ public final class LocalBridgeServiceTest {
         } catch (Exception missingHostApp) {
             org.junit.Assume.assumeNoException("Janus provider host app is not installed", missingHostApp);
         }
+        // Fail at the provider boundary with an actionable reason instead of
+        // allowing the WebSocket assertion to hide permission/provider failures.
+        final String mirrorPermission =
+                "com.ymid.wakeonlan.permission.READ_DEVICE_MIRROR";
+        assertEquals("Bridge Lab was not granted the signature-protected Janus mirror permission",
+                PackageManager.PERMISSION_GRANTED, context.checkSelfPermission(mirrorPermission));
+        Bundle directSnapshot = context.getContentResolver().call(
+                Uri.parse("content://com.ymid.wakeonlan.devicemirror/devices"),
+                "read_devices_snapshot", null, null);
+        assertNotNull("Janus provider returned no Bundle", directSnapshot);
+        assertNull("Janus provider rejected the snapshot request: " + directSnapshot,
+                directSnapshot.getString("error"));
+        assertNotNull("Janus provider returned no JSON snapshot", directSnapshot.getString("json"));
+        org.json.JSONObject parsedSnapshot = new org.json.JSONObject(directSnapshot.getString("json"));
+        assertNotNull("Janus provider snapshot omitted devices",
+                parsedSnapshot.optJSONArray("devices"));
+
         Activity activity = launchForegroundHost(context);
         Intent service = new Intent(context, LocalBridgeService.class)
                 .setAction(LocalBridgeService.ACTION_START);
