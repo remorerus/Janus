@@ -14,6 +14,7 @@ on:
       - fix/revision-ssh-runner-bridgelab-widgets-2026-12-12
       - fix/revision-visual-voice-split-2026-12-12
       - fix/bridgelab-live-agent-route-freshness-2026-12-12
+      - fix/revision-widget-use-device-screen-active-ip-2026-12-13
     paths:
       - "app/**"
       - "bridge-lab/**"
