@@ -15,6 +15,16 @@ on:
       - "settings.gradle"
       - "proguard-rules.pro"
       - ".github/workflows/bridge-lab.yml"
+  pull_request:
+    branches:
+      - fix/bridge-lab-uploaded-apk-2026-12-12
+    paths:
+      - "app/**"
+      - "bridge-lab/**"
+      - "shared-build.gradle"
+      - "settings.gradle"
+      - "proguard-rules.pro"
+      - ".github/workflows/bridge-lab.yml"
   workflow_dispatch:
 concurrency:
   group: revision-bridge-lab-${{ github.ref }}
