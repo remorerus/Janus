@@ -421,27 +421,19 @@ final class WidgetDeviceMonitor {
                             ? Long.MAX_VALUE : now - latestAt;
                     boolean statusFresh = latest != null && isStatusFresh(latestAt, now);
 
-                    String chosenAddress = latest == null ? "" : latest.optString("activeAddress", "").trim();
-                    boolean ipCurrent = latest != null && agentState == 1 && !chosenAddress.isEmpty();
-                    if (chosenAddress.isEmpty() && samples != null) {
-                        for (int n = samples.length() - 1; n >= 0; n--) {
-                            JSONObject sample = samples.optJSONObject(n);
-                            if (sample == null) continue;
-                            String lastKnown = sample.optString("activeAddress", "").trim();
-                            if (!lastKnown.isEmpty()) {
-                                chosenAddress = lastKnown;
-                                break;
-                            }
-                        }
-                    }
-                    if (chosenAddress.isEmpty()) {
-                        chosenAddress = item.optString("monitorAddress", "").trim();
-                        if (chosenAddress.isEmpty()) chosenAddress = item.optString("ip", "").trim();
-                    }
-
+                    // Display only the IP mirrored from RE:Vision's Device page.
+                    // Ping candidates and Windows Agent identity checks remain separate.
+                    String chosenAddress = item.optString("revisionDeviceIp", "").trim();
+                    boolean ipCurrent = item.optBoolean("revisionDeviceIpCurrent", false)
+                            && !chosenAddress.isEmpty();
+                    String ipSource = item.optString("revisionDeviceIpSource",
+                            chosenAddress.isEmpty() ? "unavailable" : "revision_device_status_board");
+                    item.put("revisionDeviceIp", chosenAddress);
+                    item.put("revisionDeviceIpCurrent", ipCurrent);
+                    item.put("revisionDeviceIpSource", ipSource);
                     item.put("ip", chosenAddress);
                     item.put("ipCurrent", ipCurrent);
-                    item.put("addressSource", ipCurrent ? "active_network_verified" : "last_known_or_configured");
+                    item.put("addressSource", ipSource);
                     item.put("pingState", pingState);
                     item.put("online", statusFresh && ("ok".equals(pingState)
                             || sshState == 1 || sshState == 2
