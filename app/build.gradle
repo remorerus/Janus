@@ -14,6 +14,28 @@ android {
     defaultConfig {
         versionCode 140 // Must exceed installed 1.9.29 versionCode 139 on Rokid glasses
         buildConfigField 'boolean', 'FIREBASE_CONFIGURED', firebaseConfigured.toString()
+        buildConfigField 'String', 'SSH_ROUTE_MODE', '"C"'
+    }
+    flavorDimensions += "sshRoute"
+    productFlavors {
+        sshA {
+            dimension "sshRoute"
+            versionNameSuffix "-ssh-a"
+            resValue "string", "app_name", "RE:Vision SSH-A TEST"
+            buildConfigField 'String', 'SSH_ROUTE_MODE', '"A"'
+        }
+        sshB {
+            dimension "sshRoute"
+            versionNameSuffix "-ssh-b"
+            resValue "string", "app_name", "RE:Vision SSH-B TEST"
+            buildConfigField 'String', 'SSH_ROUTE_MODE', '"B"'
+        }
+        sshC {
+            dimension "sshRoute"
+            versionNameSuffix "-ssh-c"
+            resValue "string", "app_name", "RE:Vision SSH-C TEST"
+            buildConfigField 'String', 'SSH_ROUTE_MODE', '"C"'
+        }
     }
     buildFeatures {
         dataBinding true
