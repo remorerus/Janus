@@ -43,6 +43,8 @@ final class WidgetDeviceMonitor {
     private static final int HISTORY_LIMIT = 24;
     private static final long SYNC_INTERVAL_SECONDS = 60L;
     private static final long PING_INTERVAL_SECONDS = 15L;
+    // A previous successful ping/Agent response must not keep a device ONLINE forever.
+    private static final long STATUS_FRESHNESS_MS = 60_000L;
 
     private final Context context;
     private final ContentResolver resolver;
@@ -181,7 +183,8 @@ final class WidgetDeviceMonitor {
             candidates = prioritizeForActiveRoutes(candidates, activeLinks);
             if (id < 0 || candidates.isEmpty()) {
                 AgentProbe agent = probeAgent(device, candidates);
-                appendMeasurement(id, "no_target", null, -1, agent.status, "");
+                appendMeasurement(id, "no_target", null, -1, agent.status,
+                        agent.status == 1 ? agent.address : "");
                 continue;
             }
             probe(device, candidates, activeNetwork, activeLinks);
@@ -262,11 +265,16 @@ final class WidgetDeviceMonitor {
         int deviceId = device.optInt("id", -1);
         AtomicReference<String> state = new AtomicReference<>("error");
         AtomicReference<Long> latency = new AtomicReference<>(null);
-        int sshState = probeSsh(device, candidates);
         AgentProbe agent = probeAgent(device, candidates);
-        // A Windows Agent address is current only after its saved HMAC pairing verifies.
+        // A verified live Agent IP takes priority over old saved profiles. The provider
+        // returns it only after stable device-ID and HMAC verification by RE:Vision.
+        java.util.LinkedHashSet<String> ordered = new java.util.LinkedHashSet<>();
+        if (agent.status == 1) addAddress(ordered, agent.address);
+        if (candidates != null) ordered.addAll(candidates);
+        java.util.List<String> probeCandidates = new java.util.ArrayList<>(ordered);
+        int sshState = probeSsh(device, probeCandidates);
         String activeAddress = agent.status == 1 ? agent.address : "";
-        for (String address : candidates) {
+        for (String address : probeCandidates) {
             if (!started.get()) return;
             AtomicReference<String> candidateState = new AtomicReference<>("error");
             AtomicReference<Long> candidateLatency = new AtomicReference<>(null);
@@ -294,7 +302,8 @@ final class WidgetDeviceMonitor {
             if ("ok".equals(candidateState.get())) {
                 state.set("ok");
                 latency.set(candidateLatency.get());
-                if (activeAddress.isEmpty()) activeAddress = address;
+                // A ping proves reachability, not Windows Agent identity. Keep the
+                // IP marked current only when the paired Agent HMAC was verified.
                 break;
             }
             if ("timeout".equals(candidateState.get())) state.set("timeout");
@@ -333,7 +342,10 @@ final class WidgetDeviceMonitor {
             Bundle response = resolver.call(DEVICES_URI, "probe_windows_agent",
                     String.valueOf(deviceId), extras);
             if (response == null) return new AgentProbe(0, "");
-            return new AgentProbe(response.getInt("agent", 0), response.getString("address", ""));
+            int state = response.getInt("agent", 0);
+            String address = response.getBoolean("addressVerified", false)
+                    ? response.getString("address", "") : "";
+            return new AgentProbe(state, address);
         } catch (Exception error) {
             Log.w(TAG, "Windows Agent status probe failed", error);
             return new AgentProbe(0, "");
@@ -399,9 +411,13 @@ final class WidgetDeviceMonitor {
                     String pingState = latest == null ? "not_checked" : latest.optString("state", "unknown");
                     int sshState = latest == null ? -1 : latest.optInt("ssh", -1);
                     int agentState = latest == null ? -1 : latest.optInt("agent", -1);
+                    long latestAt = latest == null ? 0L : latest.optLong("at", 0L);
+                    long statusAgeMs = latestAt <= 0L ? Long.MAX_VALUE
+                            : Math.max(0L, System.currentTimeMillis() - latestAt);
+                    boolean statusFresh = latest != null && statusAgeMs <= STATUS_FRESHNESS_MS;
 
                     String chosenAddress = latest == null ? "" : latest.optString("activeAddress", "").trim();
-                    boolean ipCurrent = !chosenAddress.isEmpty();
+                    boolean ipCurrent = latest != null && agentState == 1 && !chosenAddress.isEmpty();
                     if (chosenAddress.isEmpty() && samples != null) {
                         for (int n = samples.length() - 1; n >= 0; n--) {
                             JSONObject sample = samples.optJSONObject(n);
@@ -422,9 +438,11 @@ final class WidgetDeviceMonitor {
                     item.put("ipCurrent", ipCurrent);
                     item.put("addressSource", ipCurrent ? "active_network_verified" : "last_known_or_configured");
                     item.put("pingState", pingState);
-                    item.put("online", "ok".equals(pingState)
+                    item.put("online", statusFresh && ("ok".equals(pingState)
                             || sshState == 1 || sshState == 2
-                            || agentState == 1 || agentState == 2 || agentState == 3);
+                            || agentState == 1 || agentState == 2 || agentState == 3));
+                    item.put("statusFresh", statusFresh);
+                    item.put("statusAgeMs", latest == null ? JSONObject.NULL : statusAgeMs);
                     item.put("pingMs", latest == null ? JSONObject.NULL : latest.opt("latencyMs"));
                     item.put("lastPingAt", latest == null ? JSONObject.NULL : latest.opt("at"));
                     item.put("ssh", sshState);
