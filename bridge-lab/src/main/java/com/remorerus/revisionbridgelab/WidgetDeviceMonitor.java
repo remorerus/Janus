@@ -4,6 +4,8 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.database.ContentObserver;
 import android.net.ConnectivityManager;
+import android.net.IpPrefix;
+import android.net.LinkAddress;
 import android.net.LinkProperties;
 import android.net.Network;
 import android.net.RouteInfo;
@@ -43,6 +45,8 @@ final class WidgetDeviceMonitor {
     private static final int HISTORY_LIMIT = 24;
     private static final long SYNC_INTERVAL_SECONDS = 60L;
     private static final long PING_INTERVAL_SECONDS = 15L;
+    // A measurement older than four ping intervals must not leave a device marked online.
+    private static final long STATUS_FRESHNESS_MS = 60_000L;
 
     private final Context context;
     private final ContentResolver resolver;
@@ -171,17 +175,25 @@ final class WidgetDeviceMonitor {
             activeLinks = activeNetwork == null || connectivity == null
                     ? null : connectivity.getLinkProperties(activeNetwork);
         } catch (SecurityException error) {
-            Log.w(TAG, "Cannot inspect active network routes; using configured profile order", error);
+            Log.w(TAG, "Cannot inspect active network; saved profile IPs will not be pinged", error);
         }
         for (int i = 0; i < devices.length() && started.get(); i++) {
             JSONObject device = devices.optJSONObject(i);
             if (device == null) continue;
             int id = device.optInt("id", -1);
-            java.util.List<String> candidates = profileAddresses(device);
+            if (id < 0) continue;
+
+            // Never probe every saved profile through the currently active network.
+            // Keep only endpoints on a subnet directly assigned to that network.
+            java.util.List<String> configured = profileAddresses(device);
+            java.util.List<String> candidates = filterToActiveNetwork(configured, activeLinks);
             candidates = prioritizeForActiveRoutes(candidates, activeLinks);
-            if (id < 0 || candidates.isEmpty()) {
+            if (candidates.isEmpty()) {
+                // A paired Windows Agent may still identify the real device by HMAC
+                // and return its current address, even when no saved profile matches.
                 AgentProbe agent = probeAgent(device, candidates);
-                appendMeasurement(id, "no_target", null, -1, agent.status, "");
+                appendMeasurement(id, "no_active_network_target", null, -1, agent.status,
+                        agent.status == 1 ? agent.address : "");
                 continue;
             }
             probe(device, candidates, activeNetwork, activeLinks);
@@ -216,6 +228,46 @@ final class WidgetDeviceMonitor {
         if (address == null) return;
         String value = address.trim();
         if (!value.isEmpty()) values.add(value);
+    }
+
+    /**
+     * Restrict unverified saved IPs to a subnet actually assigned to the active Android
+     * network. Route sorting alone is insufficient: a default route can match an old IP
+     * from another Wi-Fi profile and make an unrelated host appear to be this device.
+     */
+    private java.util.List<String> filterToActiveNetwork(
+            java.util.List<String> candidates, LinkProperties properties) {
+        java.util.List<String> filtered = new java.util.ArrayList<>();
+        if (candidates == null || candidates.isEmpty() || properties == null) return filtered;
+
+        java.util.List<IpPrefix> localPrefixes = new java.util.ArrayList<>();
+        for (LinkAddress link : properties.getLinkAddresses()) {
+            if (link == null || link.getAddress() == null) continue;
+            InetAddress local = link.getAddress();
+            if (local.isAnyLocalAddress() || local.isLoopbackAddress() || local.isLinkLocalAddress()) continue;
+            try {
+                localPrefixes.add(new IpPrefix(local, link.getPrefixLength()));
+            } catch (IllegalArgumentException ignored) { }
+        }
+        if (localPrefixes.isEmpty()) return filtered;
+
+        java.util.LinkedHashSet<String> unique = new java.util.LinkedHashSet<>();
+        for (String candidate : candidates) {
+            if (candidate == null || candidate.trim().isEmpty()) continue;
+            try {
+                InetAddress target = InetAddress.getByName(candidate.trim());
+                if (target.isAnyLocalAddress() || target.isLoopbackAddress()
+                        || target.isLinkLocalAddress() || target.isMulticastAddress()) continue;
+                for (IpPrefix prefix : localPrefixes) {
+                    if (prefix.contains(target)) {
+                        unique.add(candidate.trim());
+                        break;
+                    }
+                }
+            } catch (Exception ignored) { }
+        }
+        filtered.addAll(unique);
+        return filtered;
     }
 
     /** Prefer addresses matching the most-specific route of the currently active network. */
@@ -262,11 +314,18 @@ final class WidgetDeviceMonitor {
         int deviceId = device.optInt("id", -1);
         AtomicReference<String> state = new AtomicReference<>("error");
         AtomicReference<Long> latency = new AtomicReference<>(null);
-        int sshState = probeSsh(device, candidates);
+
+        // Janus returns an Agent address only after its saved HMAC pairing succeeds.
+        // That verified endpoint may supersede stale IPs saved in older network profiles.
         AgentProbe agent = probeAgent(device, candidates);
-        // A Windows Agent address is current only after its saved HMAC pairing verifies.
         String activeAddress = agent.status == 1 ? agent.address : "";
-        for (String address : candidates) {
+        java.util.LinkedHashSet<String> ordered = new java.util.LinkedHashSet<>();
+        if (!activeAddress.isEmpty()) ordered.add(activeAddress);
+        if (candidates != null) ordered.addAll(candidates);
+        java.util.List<String> probeCandidates = new java.util.ArrayList<>(ordered);
+        int sshState = probeSsh(device, probeCandidates);
+
+        for (String address : probeCandidates) {
             if (!started.get()) return;
             AtomicReference<String> candidateState = new AtomicReference<>("error");
             AtomicReference<Long> candidateLatency = new AtomicReference<>(null);
@@ -294,7 +353,8 @@ final class WidgetDeviceMonitor {
             if ("ok".equals(candidateState.get())) {
                 state.set("ok");
                 latency.set(candidateLatency.get());
-                if (activeAddress.isEmpty()) activeAddress = address;
+                // ICMP confirms reachability only. It must not overwrite the
+                // HMAC-verified current address with an unverified saved profile.
                 break;
             }
             if ("timeout".equals(candidateState.get())) state.set("timeout");
@@ -374,6 +434,10 @@ final class WidgetDeviceMonitor {
         }
     }
 
+    static boolean isStatusFresh(long sampleAt, long now) {
+        return sampleAt > 0L && now >= sampleAt && now - sampleAt <= STATUS_FRESHNESS_MS;
+    }
+
     JSONObject dashboardStatus() {
         JSONObject result = new JSONObject();
         JSONObject current = snapshot;
@@ -399,9 +463,14 @@ final class WidgetDeviceMonitor {
                     String pingState = latest == null ? "not_checked" : latest.optString("state", "unknown");
                     int sshState = latest == null ? -1 : latest.optInt("ssh", -1);
                     int agentState = latest == null ? -1 : latest.optInt("agent", -1);
+                    long latestAt = latest == null ? 0L : latest.optLong("at", 0L);
+                    long now = System.currentTimeMillis();
+                    long statusAgeMs = latestAt <= 0L || latestAt > now
+                            ? Long.MAX_VALUE : now - latestAt;
+                    boolean statusFresh = isStatusFresh(latestAt, now);
 
                     String chosenAddress = latest == null ? "" : latest.optString("activeAddress", "").trim();
-                    boolean ipCurrent = !chosenAddress.isEmpty();
+                    boolean ipCurrent = statusFresh && agentState == 1 && !chosenAddress.isEmpty();
                     if (chosenAddress.isEmpty() && samples != null) {
                         for (int n = samples.length() - 1; n >= 0; n--) {
                             JSONObject sample = samples.optJSONObject(n);
@@ -421,10 +490,18 @@ final class WidgetDeviceMonitor {
                     item.put("ip", chosenAddress);
                     item.put("ipCurrent", ipCurrent);
                     item.put("addressSource", ipCurrent ? "active_network_verified" : "last_known_or_configured");
-                    item.put("pingState", pingState);
-                    item.put("online", "ok".equals(pingState)
+                    item.put("pingState", statusFresh ? pingState : "stale");
+                    boolean reachable = "ok".equals(pingState)
                             || sshState == 1 || sshState == 2
-                            || agentState == 1 || agentState == 2 || agentState == 3);
+                            || agentState == 1 || agentState == 2 || agentState == 3;
+                    // "Online" requires a fresh ping or authenticated SSH/Agent identity.
+                    // TCP-only or failed Agent authentication is exposed as reachable, not online.
+                    boolean online = statusFresh && ("ok".equals(pingState)
+                            || sshState == 1 || agentState == 1);
+                    item.put("online", online);
+                    item.put("reachable", statusFresh && reachable);
+                    item.put("statusFresh", statusFresh);
+                    item.put("statusAgeMs", latest == null ? JSONObject.NULL : statusAgeMs);
                     item.put("pingMs", latest == null ? JSONObject.NULL : latest.opt("latencyMs"));
                     item.put("lastPingAt", latest == null ? JSONObject.NULL : latest.opt("at"));
                     item.put("ssh", sshState);
@@ -469,15 +546,20 @@ final class WidgetDeviceMonitor {
                     entry.put("measurements", new JSONArray(samples.toString()));
                     JSONArray samplesMs = new JSONArray();
                     String latestState = "unknown";
+                    long latestAt = 0L;
                     for (int sampleIndex = 0; sampleIndex < samples.length(); sampleIndex++) {
                         JSONObject sample = samples.optJSONObject(sampleIndex);
                         if (sample == null) continue;
                         latestState = sample.optString("state", "unknown");
+                        latestAt = sample.optLong("at", 0L);
                         if (!sample.isNull("latencyMs")) samplesMs.put(sample.optLong("latencyMs"));
                     }
+                    boolean statusFresh = isStatusFresh(latestAt, System.currentTimeMillis());
                     entry.put("samplesMs", samplesMs);
-                    entry.put("state", "ok".equals(latestState) ? "online"
-                            : ("unknown".equals(latestState) ? "unknown" : "offline"));
+                    entry.put("statusFresh", statusFresh);
+                    entry.put("state", !statusFresh ? "unknown"
+                            : ("ok".equals(latestState) ? "online"
+                            : ("unknown".equals(latestState) ? "unknown" : "offline")));
                     deviceHistory.put(entry);
                     for (int n = 0; n < samples.length(); n++) {
                         JSONObject sample = samples.optJSONObject(n);
