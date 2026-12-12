@@ -10,6 +10,7 @@ on:
       - revision-ssh-bridgelab-widget-integration-2026-12-11
       - revision-bridgelab-rewidget-preserve-ssh-2026-12-11
       - recovery/bridgelab-known-good-162-2026-12-12
+      - diagnostic/bridgelab-instrumentation-logs-2026-12-12
     paths:
       - "app/**"
       - "bridge-lab/**"
@@ -55,12 +56,44 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-boot-timeout: 300
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
+            mkdir -p "$RUNNER_TEMP/bridge-lab-diagnostics"
+            adb logcat -c
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell monkey -p com.ymid.wakeonlan 1
             sleep 5
             chmod +x ./gradlew
             ./gradlew --no-daemon :bridge-lab:connectedDebugAndroidTest
+
+
+      - name: Collect instrumentation diagnostics (always)
+        if: always()
+        run: |
+          set +e
+          OUT="$RUNNER_TEMP/bridge-lab-diagnostics"
+          mkdir -p "$OUT"
+          adb devices -l > "$OUT/adb-devices.txt" 2>&1
+          adb logcat -b all -d -v threadtime > "$OUT/logcat-all.txt" 2>&1
+          adb shell dumpsys activity processes > "$OUT/activity-processes.txt" 2>&1
+          adb shell dumpsys activity services > "$OUT/activity-services.txt" 2>&1
+          adb shell dumpsys package com.ymid.wakeonlan > "$OUT/janus-package.txt" 2>&1
+          adb shell dumpsys package com.remorerus.revisionbridgelab.test > "$OUT/bridge-lab-test-package.txt" 2>&1
+          mkdir -p "$OUT/gradle-reports" "$OUT/test-results"
+          cp -R bridge-lab/build/reports/androidTests "$OUT/gradle-reports/" 2>/dev/null || true
+          cp -R bridge-lab/build/outputs/androidTest-results "$OUT/test-results/" 2>/dev/null || true
+          cp -R bridge-lab/build/test-results "$OUT/test-results/" 2>/dev/null || true
+          find "$OUT" -maxdepth 5 -type f -printf '%p %s bytes\\n' > "$OUT/file-index.txt"
+          echo "Diagnostics collected; missing adb after emulator teardown is tolerated."
+
+      - name: Upload instrumentation diagnostics (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bridge-Lab-Instrumentation-Diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/bridge-lab-diagnostics/
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Prepare signing key for paired Release APKs
         env:
