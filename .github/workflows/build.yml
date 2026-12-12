@@ -1,3 +1,4 @@
+# Visual/voice split verification refresh
 run-name: RE:Vision signed APK build (${{ github.ref_name }}) # Windows Agent controls, persistent device ordering, and 1.9.25 diagnostics rebuild
 name: Build RE:Vision APK
 
