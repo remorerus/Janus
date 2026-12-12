@@ -13,6 +13,7 @@ on:
       - revision-bridgelab-rewidget-preserve-ssh-2026-12-11
       - fix/revision-ssh-runner-bridgelab-widgets-2026-12-12
       - fix/revision-visual-voice-split-2026-12-12
+      - fix/bridgelab-live-agent-route-freshness-2026-12-12
     paths:
       - "app/**"
       - "bridge-lab/**"
