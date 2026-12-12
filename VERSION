@@ -4,4 +4,4 @@ Bridge Lab: 0.9.1 (versionCode 7)
 Voice command bridge: 127.0.0.1:38761
 Widget-only Bridge Lab HTTP: 127.0.0.1:38764
 Bridge Lab WebSocket: 127.0.0.1:38765
-Windows Agent SSH runner: C:\Program Files\REVision Windows Agent\run-ssh-command.ps1
+SSH Agent runner: C:\Program Files\REVision SSH Agent\run-ssh-command.ps1
