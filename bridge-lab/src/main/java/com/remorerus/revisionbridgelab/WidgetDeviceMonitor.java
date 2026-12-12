@@ -1,6 +1,7 @@
 package com.remorerus.revisionbridgelab;
 
 import android.content.ContentResolver;
+import android.content.ContentProviderClient;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.database.ContentObserver;
@@ -113,7 +114,7 @@ final class WidgetDeviceMonitor {
                     != PackageManager.PERMISSION_GRANTED) {
                 throw new SecurityException("missing_READ_DEVICE_MIRROR_permission");
             }
-            Bundle response = resolver.call(DEVICES_URI, "read_devices_snapshot", null, null);
+            Bundle response = callJanusProvider("read_devices_snapshot", null, null);
             if (response != null && response.containsKey("error")) {
                 throw new IllegalStateException("janus_provider_" + response.getString("error"));
             }
@@ -166,6 +167,22 @@ final class WidgetDeviceMonitor {
         } catch (RuntimeException rejected) {
             retryScheduled.set(false);
             if (started.get()) Log.w(TAG, "Unable to schedule Janus mirror retry", rejected);
+        }
+    }
+
+    /**
+     * Use an unstable provider connection: if Janus is starting, restarting or dies
+     * while publishing its SQLCipher-backed provider, Android must not kill Bridge Lab
+     * as a dependent process. Every call reacquires the provider and handles failure
+     * locally so the monitor can retain its cached snapshot and retry.
+     */
+    private Bundle callJanusProvider(String method, String argument, Bundle extras) throws Exception {
+        ContentProviderClient client = resolver.acquireUnstableContentProviderClient(DEVICES_URI);
+        if (client == null) throw new IllegalStateException("janus_provider_unavailable");
+        try {
+            return client.call(method, argument, extras);
+        } finally {
+            client.close();
         }
     }
 
@@ -344,7 +361,7 @@ final class WidgetDeviceMonitor {
             Bundle extras = new Bundle();
             extras.putString("activeAddress",
                     candidates == null || candidates.isEmpty() ? "" : candidates.get(0));
-            Bundle response = resolver.call(DEVICES_URI, "probe_ssh",
+            Bundle response = callJanusProvider("probe_ssh",
                     String.valueOf(deviceId), extras);
             if (response == null) return 0;
             return response.getInt("ssh", 0);
@@ -360,7 +377,7 @@ final class WidgetDeviceMonitor {
         String agentId = device.optString("agentDeviceId", "").trim();
         if (agentId.isEmpty()) return -1;
         try {
-            Bundle response = resolver.call(DEVICES_URI, "probe_windows_agent", agentId, null);
+            Bundle response = callJanusProvider("probe_windows_agent", agentId, null);
             return response == null ? 0 : response.getInt("agent", 0);
         } catch (Exception error) {
             Log.w(TAG, "Windows Agent status probe failed", error);
