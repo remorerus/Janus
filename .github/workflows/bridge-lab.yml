@@ -9,6 +9,7 @@ on:
       - feat/bridge-lab-sqlcipher-device-mirror-ping-history-2026-12-08
       - fix/bridge-lab-uploaded-apk-2026-12-12
       - fix/bridge-lab-unstable-device-mirror-2026-12-12
+      - fix/re-widget-live-device-ip-2026-12-13
     paths:
       - "app/**"
       - "bridge-lab/**"
@@ -19,6 +20,7 @@ on:
   pull_request:
     branches:
       - fix/bridge-lab-uploaded-apk-2026-12-12
+      - fix/re-widget-bridge-lab-207-2026-12-13
     paths:
       - "app/**"
       - "bridge-lab/**"
@@ -45,6 +47,19 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+
+      - name: Verify live Device IP mirror contract
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          provider = Path("app/src/main/java/com/ymid/wakeonlan/DeviceMirrorProvider.java").read_text(encoding="utf-8")
+          assert 'item.put("ip", safe(activeAddress))' in provider
+          assert 'statusBoard.getStatus(row.id) == DeviceStatus.ONLINE' in provider
+          assert 'item.put("monitorAddress", monitorAddress)' in provider
+          assert 'DeviceStatusBoard.getInstance().getChanges().observeForever(statusObserver)' in provider
+          assert 'item.put("ip", address)' not in provider
+          print("RE:Widget IP comes from the same last confirmed active endpoint as the Device screen.")
+          PY
 
       - name: Compile paired Debug APKs
         run: |

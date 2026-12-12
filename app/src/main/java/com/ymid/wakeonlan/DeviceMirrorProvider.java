@@ -16,6 +16,8 @@ import androidx.lifecycle.Observer;
 
 import com.ymid.wakeonlan.persistence.DatabaseInstanceManager;
 import com.ymid.wakeonlan.persistence.entities.DeviceEntity;
+import com.ymid.wakeonlan.persistence.models.DeviceStatus;
+import com.ymid.wakeonlan.ui.list.status.DeviceStatusBoard;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -39,6 +41,8 @@ public final class DeviceMirrorProvider extends ContentProvider {
     private volatile boolean observerStarted;
     private LiveData<List<DeviceEntity>> deviceLiveData;
     private Observer<List<DeviceEntity>> deviceObserver;
+    private boolean statusObserverStarted;
+    private Observer<Long> statusObserver;
 
     @Override
     public boolean onCreate() {
@@ -109,16 +113,19 @@ public final class DeviceMirrorProvider extends ContentProvider {
                 item.put("id", row.id);
                 item.put("name", safe(row.name));
                 item.put("groupName", safe(row.groupName));
-                // Mirror all non-secret network targets. The active Wi-Fi profile is
-                // selected by Bridge Lab from Android's current LinkProperties/routes.
-                String address = firstNonBlank(row.statusIp,
+                // Configured targets are retained only for Bridge Lab reachability probes.
+                // The visible IP must match DeviceListFragment's DeviceStatusBoard value:
+                // the endpoint that actually answered the latest successful status probe.
+                String monitorAddress = firstNonBlank(row.statusIp,
                         firstNonBlank(row.broadcastAddress, row.sshAddress));
-                item.put("monitorAddress", address); // legacy fallback
-                item.put("ip", address);
-                item.put("ipCurrent", !safe(row.statusIp).isEmpty());
-                item.put("addressSource", !safe(row.statusIp).isEmpty() ? "statusIp"
-                        : (!safe(row.broadcastAddress).isEmpty() ? "broadcastAddress"
-                        : (!safe(row.sshAddress).isEmpty() ? "sshAddress" : "none")));
+                item.put("monitorAddress", monitorAddress); // legacy ping-target fallback
+                DeviceStatusBoard statusBoard = DeviceStatusBoard.getInstance();
+                String activeAddress = statusBoard.getLastActiveAddress(row.id);
+                boolean activeAddressCurrent = !safe(activeAddress).isEmpty()
+                        && statusBoard.getStatus(row.id) == DeviceStatus.ONLINE;
+                item.put("ip", safe(activeAddress));
+                item.put("ipCurrent", activeAddressCurrent);
+                item.put("addressSource", safe(activeAddress).isEmpty() ? "none" : "activeStatusProbe");
                 item.put("statusIp", safe(row.statusIp));
                 item.put("broadcastAddress", safe(row.broadcastAddress));
                 item.put("networkProfilesJson", safe(row.networkProfilesJson));
@@ -208,20 +215,37 @@ public final class DeviceMirrorProvider extends ContentProvider {
             mainHandler.post(this::ensureObserverOnMain);
             return;
         }
-        if (observerStarted || getContext() == null) return;
-        observerStarted = true;
-        try {
-            deviceLiveData = DatabaseInstanceManager.getInstance(getContext())
-                    .deviceDao().getAllAsObservable();
-            deviceObserver = new Observer<List<DeviceEntity>>() {
-                @Override public void onChanged(List<DeviceEntity> ignored) {
+        if (getContext() == null) return;
+        if (!observerStarted) {
+            observerStarted = true;
+            try {
+                deviceLiveData = DatabaseInstanceManager.getInstance(getContext())
+                        .deviceDao().getAllAsObservable();
+                deviceObserver = new Observer<List<DeviceEntity>>() {
+                    @Override public void onChanged(List<DeviceEntity> ignored) {
+                        Context context = getContext();
+                        if (context != null) context.getContentResolver().notifyChange(DEVICES_URI, null);
+                    }
+                };
+                deviceLiveData.observeForever(deviceObserver);
+            } catch (RuntimeException error) {
+                observerStarted = false;
+            }
+        }
+        // The IP displayed above each device name is held in this in-memory board,
+        // not in Room. Publish board changes so Bridge Lab refreshes the exact same value.
+        if (!statusObserverStarted) {
+            try {
+                statusObserver = ignored -> {
                     Context context = getContext();
                     if (context != null) context.getContentResolver().notifyChange(DEVICES_URI, null);
-                }
-            };
-            deviceLiveData.observeForever(deviceObserver);
-        } catch (RuntimeException error) {
-            observerStarted = false;
+                };
+                DeviceStatusBoard.getInstance().getChanges().observeForever(statusObserver);
+                statusObserverStarted = true;
+            } catch (RuntimeException error) {
+                statusObserver = null;
+                statusObserverStarted = false;
+            }
         }
     }
 
