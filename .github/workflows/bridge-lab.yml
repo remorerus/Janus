@@ -22,6 +22,9 @@ on:
       - "settings.gradle"
       - "proguard-rules.pro"
       - ".github/workflows/bridge-lab.yml"
+  pull_request:
+    branches:
+      - fix/bridgelab-live-agent-route-freshness-2026-12-12
   workflow_dispatch:
 concurrency:
   group: revision-bridge-lab-${{ github.ref }}
