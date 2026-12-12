@@ -13,6 +13,7 @@ public class WinSshAgentClientTest {
     public void installsBundledBouncyCastleWithX25519Support() throws Exception {
         WinSshAgentClient.ensureBouncyCastleProvider();
         assertEquals(BouncyCastleProvider.class, Security.getProvider("BC").getClass());
+        assertEquals(false, "BC".equals(Security.getProviders()[0].getName()));
         KeyPairGenerator.getInstance("X25519", "BC");
     }
 
