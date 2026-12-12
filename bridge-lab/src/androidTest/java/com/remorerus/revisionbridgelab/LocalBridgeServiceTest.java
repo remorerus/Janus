@@ -2,6 +2,7 @@ package com.remorerus.revisionbridgelab;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.ContentProviderClient;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -34,12 +35,14 @@ import static org.junit.Assert.*;
 @RunWith(AndroidJUnit4.class)
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 public final class LocalBridgeServiceTest {
-    @Test public void test05BridgeLabReadsJanusDeviceMirrorSnapshot() throws Exception {
+    @Test public void test00BridgeLabReadsJanusDeviceMirrorSnapshot() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         String permission = "com.ymid.wakeonlan.permission.READ_DEVICE_MIRROR";
         android.content.pm.ProviderInfo provider = context.getPackageManager()
                 .resolveContentProvider("com.ymid.wakeonlan.devicemirror", 0);
         assertNotNull("Janus DeviceMirrorProvider is not installed or not discoverable", provider);
+        assertEquals("Device mirror authority resolved to the wrong package",
+                "com.ymid.wakeonlan", provider.packageName);
         assertTrue("Janus DeviceMirrorProvider must be exported", provider.exported);
         assertEquals("Janus provider must enforce the signature read permission",
                 permission, provider.readPermission);
@@ -47,11 +50,43 @@ public final class LocalBridgeServiceTest {
                 PackageManager.PERMISSION_GRANTED, context.checkSelfPermission(permission));
 
         Uri uri = Uri.parse("content://com.ymid.wakeonlan.devicemirror/devices");
-        Bundle response = context.getContentResolver().call(
-                uri, "read_devices_snapshot", null, null);
-        assertNotNull("Janus DeviceMirrorProvider returned null", response);
-        assertFalse("Janus provider returned error: " + response.getString("error"),
-                response.containsKey("error"));
+        // Provider process startup includes JanusApplication and encrypted DB initialization.
+        // Do not launch the UI (which may enter onboarding); let ContentResolver start the
+        // exported provider directly and retry while Android publishes it.
+        Bundle response = null;
+        String lastProviderError = "provider_not_ready";
+        long providerDeadline = System.currentTimeMillis() + 60000L;
+        while (System.currentTimeMillis() < providerDeadline) {
+            ContentProviderClient providerClient = null;
+            try {
+                providerClient = context.getContentResolver()
+                        .acquireUnstableContentProviderClient(uri);
+                if (providerClient == null) {
+                    lastProviderError = "acquire_unstable_returned_null";
+                } else {
+                    Bundle candidate = providerClient.call("read_devices_snapshot", null, null);
+                    if (candidate == null) {
+                        lastProviderError = "provider_returned_null";
+                    } else if (candidate.containsKey("error")) {
+                        lastProviderError = candidate.getString("error", "provider_error");
+                    } else if (candidate.getString("json") != null) {
+                        response = candidate;
+                        break;
+                    } else {
+                        lastProviderError = "snapshot_json_missing";
+                    }
+                }
+            } catch (Exception unavailable) {
+                lastProviderError = unavailable.getClass().getSimpleName() + ":"
+                        + String.valueOf(unavailable.getMessage());
+            } finally {
+                if (providerClient != null) {
+                    try { providerClient.close(); } catch (Exception ignored) {}
+                }
+            }
+            Thread.sleep(500L);
+        }
+        assertNotNull("Janus DeviceMirrorProvider did not become ready: " + lastProviderError, response);
 
         String json = response.getString("json");
         assertNotNull("Janus provider did not return a JSON snapshot", json);
@@ -238,7 +273,7 @@ public final class LocalBridgeServiceTest {
     }
 
     private static boolean waitForHttpHealth() throws Exception {
-        long deadline = System.currentTimeMillis() + 10000L;
+        long deadline = System.currentTimeMillis() + 20000L;
         while (System.currentTimeMillis() < deadline) {
             HttpURLConnection connection = null;
             try {

@@ -8,6 +8,7 @@ on:
       - fix/bridge-lab-widget-only-no-voice-commands-2026-12-08
       - feat/bridge-lab-sqlcipher-device-mirror-ping-history-2026-12-08
       - fix/bridge-lab-uploaded-apk-2026-12-12
+      - fix/bridge-lab-unstable-device-mirror-2026-12-12
     paths:
       - "app/**"
       - "bridge-lab/**"
