@@ -30,6 +30,42 @@ jobs:
       - name: Install Rokid AIX CLI
         run: npm install --global @yodaos-pkg/aix-cli
 
+      - name: Verify Bridge Lab widget contract
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          root = Path("aiui/revision-widget")
+          manifest = json.loads((root / "app.json").read_text(encoding="utf-8"))
+          service = Path("bridge-lab/src/main/java/com/remorerus/revisionbridgelab/LocalBridgeService.java").read_text(encoding="utf-8")
+          provider = Path("app/src/main/java/com/ymid/wakeonlan/DeviceMirrorProvider.java").read_text(encoding="utf-8")
+          monitor = Path("bridge-lab/src/main/java/com/remorerus/revisionbridgelab/WidgetDeviceMonitor.java").read_text(encoding="utf-8")
+
+          assert "WS_PORT = 38765" in service
+          assert "HTTP_PORT = 38764" in service
+          assert 'LAB_TOKEN = "revision-lab-only"' in service
+          assert 'item.put("ip", address)' in provider and 'item.put("ipCurrent"' in provider
+          assert 'result.put("source", "Janus")' in monitor and 'result.put("devices", output)' in monitor
+          assert len(manifest.get("widgets", [])) == 3
+          assert all(w.get("placement") == "persistent" for w in manifest["widgets"])
+
+          topics = {"bridge-status": "dashboard", "wifi-connection": "wifi", "ping-history": "ping-history"}
+          for widget, topic in topics.items():
+              source = (root / "widgets" / widget / "index.ink").read_text(encoding="utf-8")
+              assert "ws://127.0.0.1:38765/?token=revision-lab-only" in source, widget
+              assert '"topic":"' + topic + '"' in source, widget
+              assert "widget_subscribe" in source, widget
+
+          dashboard = (root / "widgets/bridge-status/index.ink").read_text(encoding="utf-8")
+          assert "device.ip" in dashboard and "device.ipCurrent" in dashboard
+          assert ".device-details, .empty, .more" in dashboard
+          assert "font-size: 18px;" in dashboard and "line-height: 1.0;" in dashboard
+          history = (root / "widgets/ping-history/index.ink").read_text(encoding="utf-8")
+          assert "device.samplesMs" in history and "state === 'offline' ? 'OFFLINE'" in history
+          print("RE:Widget protocol, persistent layout and Janus snapshot fields match Bridge Lab.")
+          PY
+
       - name: Validate RE:Widget agent
         run: aix check ./aiui/revision-widget
 
