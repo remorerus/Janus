@@ -7,7 +7,7 @@
 </script>
 
 <script setup>
-const WS_URL = 'ws://127.0.0.1:38765/bridge?token=revision-lab-only&client=widget-bridge-status';
+const WS_URL = 'ws://127.0.0.1:38765/?token=revision-lab-only&client=widget-bridge-status';
 
 function formatWifi(wifi) {
   if (!wifi || wifi.enabled !== true) return 'Wi-Fi: ВЫКЛ';
@@ -45,14 +45,13 @@ function formatDevices(devices) {
   }
   const visible = devices.slice(0, 3).map((device, index) => {
     const name = String(device && device.name || 'Устройство').trim();
-    const fresh = device && device.statusFresh === true;
-    const online = fresh && device.online === true;
+    const online = device && device.online === true;
     const ip = String(device && device.ip || '').trim();
     const ipLabel = ip ? 'IP ' + ip + (device.ipCurrent === true ? '' : ' · последний') : 'IP —';
     return {
       id: String(device && device.id != null ? device.id : (name + '-' + index)),
       name: name,
-      state: !fresh ? 'СТАТУС УСТАРЕЛ' : (online ? 'В СЕТИ' : 'НЕ В СЕТИ'),
+      state: online ? 'В СЕТИ' : 'НЕ В СЕТИ',
       ip: ipLabel,
       ssh: formatSsh(device && device.ssh),
       agent: formatAgent(device && device.agent)
@@ -83,11 +82,11 @@ export default {
       const errorCode = body && body.error ? String(body.error) : '';
       const detail = body && body.detail ? String(body.detail) : '';
       const message = unauthorized
-        ? 'Bridge Lab: ключ не принят'
-        : errorCode === 'janus_unavailable_no_cached_snapshot'
-          ? 'Janus не передал список устройств'
-          : errorCode ? 'Bridge Lab: ' + errorCode + (detail ? ' · ' + detail : '')
-          : 'Bridge Lab не получил снимок устройств';
+        ? 'Проверь ключ Voice Bridge в настройках агента'
+        : errorCode === 'voice_bridge_unavailable'
+          ? 'Voice Bridge не ответил' + (detail ? ' · ' + detail : '')
+          : errorCode ? 'Ошибка моста: ' + errorCode + (detail ? ' · ' + detail : '')
+          : 'Не удалось прочитать статусы устройств';
       this.setData({
         wifi: 'RE:Vision · нет ответа',
         devices: [],
@@ -100,15 +99,14 @@ export default {
       return;
     }
     const deviceView = formatDevices(body.devices);
-    const anyFresh = body.devices.some(item => item && item.statusFresh === true);
-    const anyOnline = body.devices.some(item => item && item.statusFresh === true && item.online === true);
+    const anyOnline = body.devices.some(item => item && item.online === true);
     this.setData({
       wifi: formatWifi(body.wifi),
       devices: deviceView.rows,
       emptyText: deviceView.emptyText,
       moreText: deviceView.moreText,
       updated: 'Обновлено ' + new Date().toLocaleTimeString(),
-      state: !anyFresh ? 'loading' : (anyOnline ? 'online' : 'offline'),
+      state: anyOnline ? 'online' : 'offline',
       error: ''
     });
   },
@@ -184,7 +182,6 @@ export default {
       <text class="title">{{title}}</text>
       <view class="indicator {{state}}"></view>
     </view>
-    
     <view class="devices">
       <view class="device-row" ink:for="{{devices}}" ink:key="id">
         <view class="device-heading">
@@ -196,7 +193,6 @@ export default {
       <text class="empty" ink:if="{{emptyText}}">{{emptyText}}</text>
       <text class="more" ink:if="{{moreText}}">{{moreText}}</text>
     </view>
-    <text class="updated">{{updated}}</text>
   </view>
 </widget>
 
@@ -257,19 +253,19 @@ export default {
   font-weight: 700;
 }
 .device-state {
-  font-size: 15px;
+  font-size: 17px;
   opacity: 0.8;
 }
 .device-details, .empty, .more {
-  font-size: 18px;
-  line-height: 1.0;
+  font-size: 17px;
+  line-height: 0.9;
 }
 .more, .empty {
   opacity: 0.75;
 }
 .updated {
-  font-size: 18px;
+  font-size: 11px;
   opacity: 0.65;
-  margin-top: 0;
+  margin-top: 2px;
 }
 </style>
