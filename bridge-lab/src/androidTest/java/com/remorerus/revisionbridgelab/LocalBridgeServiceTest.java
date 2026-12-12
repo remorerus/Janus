@@ -37,6 +37,12 @@ public final class LocalBridgeServiceTest {
     @Test public void test05BridgeLabReadsJanusDeviceMirrorSnapshot() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         String permission = "com.ymid.wakeonlan.permission.READ_DEVICE_MIRROR";
+        android.content.pm.ProviderInfo provider = context.getPackageManager()
+                .resolveContentProvider("com.ymid.wakeonlan.devicemirror", 0);
+        assertNotNull("Janus DeviceMirrorProvider is not installed or not discoverable", provider);
+        assertTrue("Janus DeviceMirrorProvider must be exported", provider.exported);
+        assertEquals("Janus provider must enforce the signature read permission",
+                permission, provider.readPermission);
         assertEquals("Bridge Lab must hold Janus' signature permission",
                 PackageManager.PERMISSION_GRANTED, context.checkSelfPermission(permission));
 
@@ -50,6 +56,9 @@ public final class LocalBridgeServiceTest {
         String json = response.getString("json");
         assertNotNull("Janus provider did not return a JSON snapshot", json);
         org.json.JSONObject snapshot = new org.json.JSONObject(json);
+        assertEquals("Janus", snapshot.optString("source"));
+        assertEquals(1, snapshot.optInt("schemaVersion"));
+        assertTrue("Janus snapshot timestamp is missing", snapshot.optLong("generatedAt") > 0L);
         assertNotNull("Janus snapshot has no devices array", snapshot.optJSONArray("devices"));
     }
 
