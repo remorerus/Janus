@@ -138,7 +138,8 @@ public final class WinSshAgentClient {
         Provider current = Security.getProvider(BouncyCastleProvider.PROVIDER_NAME);
         if (current == null || !current.getClass().equals(BouncyCastleProvider.class)) {
             Security.removeProvider(BouncyCastleProvider.PROVIDER_NAME);
-            Security.insertProviderAt(new BouncyCastleProvider(), 1);
+            // Keep Android's default keystore/signature providers ahead of BC; SSHJ addresses BC explicitly by name.
+            Security.addProvider(new BouncyCastleProvider());
         }
         // Fail here with a precise crypto diagnostic instead of a later opaque SSH exit.
         KeyPairGenerator.getInstance("X25519", BouncyCastleProvider.PROVIDER_NAME);
