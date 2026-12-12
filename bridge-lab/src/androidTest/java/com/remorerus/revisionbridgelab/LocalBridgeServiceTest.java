@@ -40,6 +40,8 @@ public final class LocalBridgeServiceTest {
         android.content.pm.ProviderInfo provider = context.getPackageManager()
                 .resolveContentProvider("com.ymid.wakeonlan.devicemirror", 0);
         assertNotNull("Janus DeviceMirrorProvider is not installed or not discoverable", provider);
+        assertEquals("Device mirror authority resolved to the wrong package",
+                "com.ymid.wakeonlan", provider.packageName);
         assertTrue("Janus DeviceMirrorProvider must be exported", provider.exported);
         assertEquals("Janus provider must enforce the signature read permission",
                 permission, provider.readPermission);
