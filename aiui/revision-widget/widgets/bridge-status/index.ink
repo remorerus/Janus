@@ -177,7 +177,7 @@ export default {
 </script>
 
 <widget>
-  <view class="panel" bindtap="refreshStatus">
+  <view class="panel">
     <view class="top">
       <text class="title">{{title}}</text>
       <view class="indicator {{state}}"></view>
@@ -257,8 +257,8 @@ export default {
   opacity: 0.8;
 }
 .device-details, .empty, .more {
-  font-size: 16px;
-  line-height: 1.2;
+  font-size: 18px;
+  line-height: 1.0;
 }
 .more, .empty {
   opacity: 0.75;
