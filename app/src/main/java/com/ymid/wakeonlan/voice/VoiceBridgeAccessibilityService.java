@@ -317,8 +317,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         super.onServiceConnected();
         instance = this;
         resolveHomeLauncherPackage();
-        startWifiOverlay();
-        scheduleWifiOverlayVisibility(null);
+        // HUD lifecycle moved to the independent Bridge Lab accessibility service.
+        
 
         if (isBridgeEnabled(this)) {
             startServer();
@@ -416,7 +416,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event != null && (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 || event.getEventType() == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)) {
-            scheduleWifiOverlayVisibility(event.getPackageName());
+            
         }
 
         long now = System.currentTimeMillis();
@@ -501,7 +501,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     @Override
     public boolean onUnbind(android.content.Intent intent) {
         bridgeWatchdogHandler.removeCallbacks(bridgeWatchdog);
-        stopWifiOverlay();
+        
 
         stopServer();
         if (instance == this) instance = null;
@@ -511,7 +511,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     @Override
     public void onDestroy() {
         bridgeWatchdogHandler.removeCallbacks(bridgeWatchdog);
-        stopWifiOverlay();
+        
 
         stopServer();
         if (instance == this) instance = null;
@@ -1119,9 +1119,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 + (homeLauncherPackage == null ? "<unresolved>" : homeLauncherPackage));
     }
 
-    private void scheduleWifiOverlayVisibility(CharSequence eventPackage) {
-        if (eventPackage != null && eventPackage.length() > 0) {
-            lastForegroundPackage = eventPackage.toString();
+    private void 
         }
         wifiOverlayVisibilityHandler.removeCallbacks(wifiOverlayVisibilityRefresh);
         wifiOverlayVisibilityHandler.postDelayed(wifiOverlayVisibilityRefresh, 180L);
