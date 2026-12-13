@@ -58,6 +58,7 @@ jobs:
 
           assert voice_manifest.get("widgets", []) == [], "Voice Assistant must not declare widgets"
           assert not (voice / "widgets").exists(), "Voice Assistant source must not contain widget files"
+assert not (voice / "scripts" / "apply-persistent-widget-layout.ps1").exists(), "Voice Assistant source must not contain widget layout scripts"
           assert "/dashboard/status" not in voice_service and "dashboardStatus()" not in voice_service
           assert "TYPE_ACCESSIBILITY_OVERLAY" not in voice_service, "Voice Bridge must not own a system HUD overlay"
           assert ".WifiHudAccessibilityService" in bridge_manifest, "Wi-Fi HUD must remain in Bridge Lab"
