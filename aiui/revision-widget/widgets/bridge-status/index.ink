@@ -82,11 +82,11 @@ export default {
       const errorCode = body && body.error ? String(body.error) : '';
       const detail = body && body.detail ? String(body.detail) : '';
       const message = unauthorized
-        ? 'Проверь ключ Voice Bridge в настройках агента'
-        : errorCode === 'voice_bridge_unavailable'
-          ? 'Voice Bridge не ответил' + (detail ? ' · ' + detail : '')
-          : errorCode ? 'Ошибка моста: ' + errorCode + (detail ? ' · ' + detail : '')
-          : 'Не удалось прочитать статусы устройств';
+        ? 'Bridge Lab: токен не принят'
+        : errorCode === 'janus_unavailable_no_cached_snapshot'
+          ? 'RE:Vision пока не передал список устройств'
+          : errorCode ? 'Bridge Lab: ' + errorCode + (detail ? ' · ' + detail : '')
+          : 'Bridge Lab не получил состояние устройств';
       this.setData({
         wifi: 'RE:Vision · нет ответа',
         devices: [],
@@ -257,8 +257,8 @@ export default {
   opacity: 0.8;
 }
 .device-details, .empty, .more {
-  font-size: 17px;
-  line-height: 0.9;
+  font-size: 18px;
+  line-height: 1.0;
 }
 .more, .empty {
   opacity: 0.75;

@@ -236,6 +236,11 @@ final class WidgetDeviceMonitor {
 
     private java.util.List<String> profileAddresses(JSONObject device) {
         java.util.LinkedHashSet<String> addresses = new java.util.LinkedHashSet<>();
+        // The IP currently shown above this device name in RE:Vision is the first
+        // live probe target. Use it only when RE:Vision marks that address current.
+        if (device.optBoolean("revisionDeviceIpCurrent", false)) {
+            addAddress(addresses, device.optString("revisionDeviceIp", ""));
+        }
         addAddress(addresses, device.optString("statusIp", ""));
         if (addresses.isEmpty()) addAddress(addresses, device.optString("broadcastAddress", ""));
         JSONArray profiles = device.optJSONArray("networkProfiles");
