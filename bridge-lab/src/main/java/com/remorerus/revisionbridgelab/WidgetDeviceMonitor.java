@@ -180,8 +180,9 @@ final class WidgetDeviceMonitor {
             BridgeDiag.log("DEVICE_MIRROR_SYNC", "ok=true count=" + devices.length());
         } catch (Exception error) {
             syncState = snapshot == null ? "unavailable" : "stale";
-            BridgeDiag.log("DEVICE_MIRROR_SYNC_ERROR", error.getClass().getSimpleName());
-            Log.w(TAG, "Janus device mirror unavailable; retaining last snapshot", error);
+            BridgeDiag.log("DEVICE_MIRROR_SYNC_ERROR", error.getClass().getSimpleName()
+                    + " message=" + String.valueOf(error.getMessage()));
+            Log.e(TAG, "Janus device mirror unavailable; retaining last snapshot", error);
         }
     }
 
