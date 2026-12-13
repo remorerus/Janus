@@ -10,11 +10,6 @@ on:
       - fix/revision-widget-use-device-screen-active-ip-2026-12-13
     paths:
       - "aiui/revision-widget/**"
-  pull_request:
-    branches:
-      - fix/bridgelab-live-agent-route-freshness-2026-12-12
-    paths:
-      - "aiui/revision-widget/**"
   workflow_dispatch:
 
 permissions:
