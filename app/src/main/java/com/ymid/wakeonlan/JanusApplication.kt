@@ -16,15 +16,15 @@ import java.util.concurrent.Executors
 class JanusApplication : Application() {
     override fun onCreate() {
         super.onCreate()
-        // Prepare local report locations and install the crash handler before
-        // starting services or touching the encrypted database.
-        CrashLogDirectory.ensure(this)
-        CrashReporter.initialize(this)
-        // Keep Application.onCreate short. Android publishes ContentProviders only
-        // after Application startup; blocking here can make the first Bridge Lab
-        // request time out before DeviceMirrorProvider is available.
+
+        // ContentProviders are published immediately after Application.onCreate().
+        // Keep this method free of filesystem, Firebase/Crashlytics, service and
+        // database initialization so a cold DeviceMirrorProvider request can bind
+        // before any optional startup work begins.
         Executors.newSingleThreadExecutor().execute {
             try {
+                CrashLogDirectory.ensure(this)
+                CrashReporter.initialize(this)
                 CrashReporter.setOperation("application.initialize_services")
                 LauncherIconManager.register(this)
                 RemoteConfigManager.initialize()
