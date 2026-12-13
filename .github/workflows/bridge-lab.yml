@@ -105,6 +105,33 @@ jobs:
             echo "- Four AppActionsFulfillmentTest cases may fail when MavenArtifactFetcher cannot download its external test dependency; this is separate from Bridge Lab compilation."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Prepare emulator instrumentation runner
+        run: |
+          mkdir -p .github/scripts
+          cat > .github/scripts/run-bridge-lab-instrumentation.sh <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          mkdir -p bridge-lab-diagnostics
+          capture_diagnostics() {
+            local result=$?
+            adb logcat -d -v threadtime > bridge-lab-diagnostics/logcat.txt 2>&1 || true
+            if [ -d bridge-lab/build/reports/androidTests/connected/debug ]; then
+              cp -R bridge-lab/build/reports/androidTests/connected/debug bridge-lab-diagnostics/android-test-report || true
+            fi
+            if [ -d bridge-lab/build/outputs/androidTest-results/connected/debug ]; then
+              cp -R bridge-lab/build/outputs/androidTest-results/connected/debug bridge-lab-diagnostics/android-test-results || true
+            fi
+            exit "$result"
+          }
+          trap capture_diagnostics EXIT
+          adb logcat -c
+          adb install -r app/build/outputs/apk/debug/app-debug.apk
+          adb shell monkey -p com.ymid.wakeonlan 1
+          sleep 5
+          chmod +x ./gradlew
+          ./gradlew --no-daemon :bridge-lab:connectedDebugAndroidTest
+          SH
+
       - name: Run loopback instrumentation tests
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
@@ -115,24 +142,7 @@ jobs:
           profile: pixel_2
           emulator-boot-timeout: 300
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: |
-            mkdir -p bridge-lab-diagnostics
-            adb logcat -c
-            capture_diagnostics() {
-              adb logcat -d -v threadtime > bridge-lab-diagnostics/logcat.txt 2>&1 || true
-              if [ -d bridge-lab/build/reports/androidTests/connected/debug ]; then
-                cp -R bridge-lab/build/reports/androidTests/connected/debug bridge-lab-diagnostics/android-test-report || true
-              fi
-              if [ -d bridge-lab/build/outputs/androidTest-results/connected/debug ]; then
-                cp -R bridge-lab/build/outputs/androidTest-results/connected/debug bridge-lab-diagnostics/android-test-results || true
-              fi
-            }
-            trap capture_diagnostics EXIT
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb shell monkey -p com.ymid.wakeonlan 1
-            sleep 5
-            chmod +x ./gradlew
-            ./gradlew --no-daemon :bridge-lab:connectedDebugAndroidTest
+          script: bash .github/scripts/run-bridge-lab-instrumentation.sh
 
       - name: Upload Bridge Lab instrumentation diagnostics
         if: always()
