@@ -286,9 +286,18 @@ public final class LocalBridgeServiceTest {
                     org.json.JSONObject envelope = new org.json.JSONObject(message);
                     if ("widget_data".equals(envelope.optString("type"))
                             && topic.equals(envelope.optString("topic"))) {
-                        payload.set(envelope.optJSONObject("payload"));
-                        payloadLatch.countDown();
-                        close();
+                        org.json.JSONObject candidate = envelope.optJSONObject("payload");
+                        if (candidate != null && candidate.optBoolean("ok", false)) {
+                            payload.set(candidate);
+                            payloadLatch.countDown();
+                            close();
+                        } else {
+                            // The HTTP/WS listener can be ready before the asynchronous
+                            // Janus Provider read completes. Keep the subscription open
+                            // for its next update instead of treating the initial
+                            // "unavailable" snapshot as the final test result.
+                            failure.set("Janus snapshot not ready yet: " + candidate);
+                        }
                     } else if ("widget_error".equals(envelope.optString("type"))) {
                         failure.set(envelope.optString("error"));
                         payloadLatch.countDown();
