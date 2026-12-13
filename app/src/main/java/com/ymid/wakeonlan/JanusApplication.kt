@@ -4,7 +4,6 @@ import android.app.Application
 import com.ymid.wakeonlan.config.RemoteConfigManager
 import com.ymid.wakeonlan.crash.CrashLogDirectory
 import com.ymid.wakeonlan.crash.CrashReporter
-import com.ymid.wakeonlan.monitoring.DeviceMirrorBackgroundMonitor
 import com.ymid.wakeonlan.monitoring.LauncherIconWorker
 import com.ymid.wakeonlan.monitoring.MonitoringScheduler
 import com.ymid.wakeonlan.persistence.DatabaseInstanceManager
@@ -16,6 +15,11 @@ import java.util.concurrent.Executors
 class JanusApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+
+        // The mirror Provider runs in its own lightweight process. Do not start
+        // unrelated application services (especially Voice Bridge recovery) there.
+        // This keeps cold widget reads independent from the interactive app process.
+        if (Application.getProcessName() == "$packageName:device_mirror") return
 
         // ContentProviders are published immediately after Application.onCreate().
         // Keep this method free of filesystem, Firebase/Crashlytics, service and
@@ -44,10 +48,6 @@ class JanusApplication : Application() {
                 CrashReporter.clearOperation()
             } catch (failure: Throwable) {
                 CrashReporter.recordException("database.background_init", failure)
-            } finally {
-                // Retry attachment internally if SQLCipher is temporarily unavailable.
-                // This monitor belongs to Janus, not Voice Bridge.
-                DeviceMirrorBackgroundMonitor.start(this)
             }
         }
     }
