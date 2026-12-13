@@ -281,7 +281,7 @@ public final class LocalBridgeServiceTest {
         AtomicReference<org.json.JSONObject> payload = new AtomicReference<>();
         AtomicReference<String> failure = new AtomicReference<>();
         WebSocketClient client = new WebSocketClient(new URI(
-                "ws://127.0.0.1:38765/bridge?token=" + LocalBridgeService.LAB_TOKEN)) {
+                "ws://127.0.0.1:38765/?token=" + LocalBridgeService.LAB_TOKEN)) {
             @Override public void onOpen(ServerHandshake handshake) {
                 send("{\"type\":\"widget_subscribe\",\"topic\":\"" + topic + "\"}");
             }
@@ -392,7 +392,7 @@ public final class LocalBridgeServiceTest {
         CountDownLatch responseLatch = new CountDownLatch(1);
         AtomicReference<String> response = new AtomicReference<>();
         WebSocketClient client = new WebSocketClient(new URI(
-                "ws://127.0.0.1:38765/bridge?token=" + LocalBridgeService.LAB_TOKEN)) {
+                "ws://127.0.0.1:38765/?token=" + LocalBridgeService.LAB_TOKEN)) {
             @Override public void onOpen(ServerHandshake handshake) {
                 send("{\"type\":\"widget_subscribe\",\"topic\":\"wifi\"}");
             }
