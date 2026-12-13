@@ -126,12 +126,9 @@ jobs:
           trap capture_diagnostics EXIT
           adb logcat -c
           adb install -r app/build/outputs/apk/debug/app-debug.apk
-          # This workflow validates Bridge Lab's read-only provider integration,
-          # not Voice Bridge recovery. Disable only the recovery service in the
-          # disposable emulator: JanusApplication otherwise starts it during
-          # provider-host startup, where emulator load can trigger an FGS timeout
-          # and Android then kills the provider process and its dependent client.
-          adb shell pm disable-user --user 0 com.ymid.wakeonlan/.voice.VoiceBridgeRecoveryService
+          # The app's debug manifest removes only VoiceBridgeRecoveryService
+          # for this disposable instrumentation host. The release manifest and
+          # on-device Voice Bridge behavior are not changed.
           adb shell monkey -p com.ymid.wakeonlan 1
           sleep 10
           chmod +x ./gradlew
