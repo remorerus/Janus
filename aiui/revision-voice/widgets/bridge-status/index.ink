@@ -8,7 +8,7 @@
 
 <script setup>
 const BRIDGE_URL = 'http://127.0.0.1:38764/dashboard/status';
-const REFRESH_MS = 30000;
+const REFRESH_MS = 5000;
 
 function formatWifi(wifi) {
   if (!wifi || wifi.enabled !== true) return 'Wi-Fi: ВЫКЛ';
