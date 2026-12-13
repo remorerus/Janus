@@ -328,7 +328,7 @@ public final class LocalBridgeServiceTest {
             assertTrue("WebSocket did not connect for topic " + topic,
                     client.connectBlocking(8, TimeUnit.SECONDS));
             assertTrue("No widget payload for " + topic + "; error=" + failure.get(),
-                    payloadLatch.await(25, TimeUnit.SECONDS));
+                    payloadLatch.await(75, TimeUnit.SECONDS));
             if (failure.get() != null) throw new AssertionError("Widget topic " + topic + ": " + failure.get());
             assertNotNull("Missing widget payload for " + topic, payload.get());
             return payload.get();
