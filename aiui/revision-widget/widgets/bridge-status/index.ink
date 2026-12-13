@@ -209,9 +209,10 @@ export default {
   background-color: transparent;
 }
 .top {
+  position: relative;
   display: flex;
   flex-direction: row;
-  justify-content: space-between;
+  justify-content: center;
   align-items: center;
   margin-bottom: 2px;
 }
@@ -226,6 +227,8 @@ export default {
   margin-bottom: 2px;
 }
 .indicator {
+  position: absolute;
+  right: 0;
   width: 7px;
   height: 7px;
   border-radius: 50%;
