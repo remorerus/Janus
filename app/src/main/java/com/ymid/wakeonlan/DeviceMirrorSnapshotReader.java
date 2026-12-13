@@ -260,8 +260,8 @@ final class DeviceMirrorSnapshotReader {
                     .deviceDao().getAllAsObservable();
             deviceObserver = new Observer<List<DeviceEntity>>() {
                 @Override public void onChanged(List<DeviceEntity> ignored) {
-                    Context context = context;
-                    if (context != null) context.getContentResolver().notifyChange(DEVICES_URI, null);
+                    Context appContext = DeviceMirrorSnapshotReader.this.context;
+                    if (appContext != null) appContext.getContentResolver().notifyChange(DEVICES_URI, null);
                 }
             };
             deviceLiveData.observeForever(deviceObserver);
@@ -269,8 +269,8 @@ final class DeviceMirrorSnapshotReader {
                     .getInstance().getChanges();
             statusBoardObserver = new Observer<Long>() {
                 @Override public void onChanged(Long ignored) {
-                    Context context = context;
-                    if (context != null) context.getContentResolver().notifyChange(DEVICES_URI, null);
+                    Context appContext = DeviceMirrorSnapshotReader.this.context;
+                    if (appContext != null) appContext.getContentResolver().notifyChange(DEVICES_URI, null);
                 }
             };
             statusBoardLiveData.observeForever(statusBoardObserver);
