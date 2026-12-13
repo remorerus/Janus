@@ -151,7 +151,10 @@ final class WidgetDeviceMonitor {
         });
     }
 
-    private void refreshFromJanus() {
+    // Network callbacks, ContentObserver notifications and the periodic refresh can
+    // arrive together. Serialize Provider reads so a slower failed read cannot race
+    // a successful snapshot and overwrite its state.
+    private synchronized void refreshFromJanus() {
         if (!started.get()) return;
         try {
             Bundle response = resolver.call(DEVICES_URI, "read_devices_snapshot", null, null);
