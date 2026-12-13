@@ -55,6 +55,7 @@ jobs:
               Path("aiui/revision-widget/widgets/wifi-connection/index.ink"),
               Path("aiui/revision-widget/widgets/ping-history/index.ink"),
           ]
+          widget_test = Path("bridge-lab/src/androidTest/java/com/remorerus/revisionbridgelab/LocalBridgeServiceTest.java").read_text(encoding="utf-8")
 
           assert voice_manifest.get("widgets", []) == [], "Voice Assistant must not declare widgets"
           assert not (voice / "widgets").exists(), "Voice Assistant source must not contain widget files"
@@ -73,7 +74,9 @@ jobs:
               content = source.read_text(encoding="utf-8")
               assert "ws://127.0.0.1:38765/" in content, f"{source} must use the Bridge Lab root WebSocket"
               assert "ws://127.0.0.1:38765/bridge" not in content, f"{source} still uses the legacy WebSocket path"
-          print("PASS: voice-only Voice Bridge; HUD in Bridge Lab; three visual widgets use Bridge Lab.")
+          assert "ws://127.0.0.1:38765/?token=" in widget_test, "Widget integration test must use the Bridge Lab root WebSocket"
+          assert "ws://127.0.0.1:38765/bridge?token=" not in widget_test, "Widget integration test still uses the legacy WebSocket path"
+          print("PASS: voice-only Voice Bridge; HUD in Bridge Lab; all visual widgets and tests use Bridge Lab.")
           PY
 
       - name: Set up JDK 17
