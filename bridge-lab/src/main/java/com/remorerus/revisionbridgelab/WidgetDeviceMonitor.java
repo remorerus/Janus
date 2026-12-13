@@ -56,6 +56,8 @@ final class WidgetDeviceMonitor {
     private volatile String syncState = "unavailable";
     private volatile long lastSyncAt;
     private ContentObserver observer;
+    private ConnectivityManager connectivityManager;
+    private ConnectivityManager.NetworkCallback networkCallback;
 
     private static final class AgentProbe {
         final int status;
@@ -94,6 +96,7 @@ final class WidgetDeviceMonitor {
         } catch (RuntimeException error) {
             Log.w(TAG, "Cannot register Janus device mirror observer", error);
         }
+        registerActiveNetworkObserver();
         worker.execute(this::refreshFromJanus);
         worker.scheduleWithFixedDelay(this::refreshFromJanus,
                 SYNC_INTERVAL_SECONDS, SYNC_INTERVAL_SECONDS, TimeUnit.SECONDS);
@@ -108,7 +111,44 @@ final class WidgetDeviceMonitor {
             catch (RuntimeException ignored) {}
             observer = null;
         }
+        if (connectivityManager != null && networkCallback != null) {
+            try { connectivityManager.unregisterNetworkCallback(networkCallback); }
+            catch (RuntimeException ignored) {}
+            networkCallback = null;
+        }
         worker.shutdownNow();
+    }
+
+    /** Re-read the already-confirmed RE:Vision device IP as soon as Android changes networks. */
+    private void registerActiveNetworkObserver() {
+        try {
+            connectivityManager = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (connectivityManager == null) return;
+            networkCallback = new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network network) {
+                    refreshAfterNetworkChange("available");
+                }
+                @Override public void onLost(Network network) {
+                    refreshAfterNetworkChange("lost");
+                }
+                @Override public void onLinkPropertiesChanged(Network network, LinkProperties properties) {
+                    refreshAfterNetworkChange("link_properties_changed");
+                }
+            };
+            connectivityManager.registerDefaultNetworkCallback(networkCallback);
+        } catch (RuntimeException error) {
+            networkCallback = null;
+            Log.w(TAG, "Cannot register active network observer", error);
+        }
+    }
+
+    private void refreshAfterNetworkChange(String reason) {
+        if (!started.get()) return;
+        worker.execute(() -> {
+            if (!started.get()) return;
+            BridgeDiag.log("DEVICE_MIRROR_NETWORK_CHANGE", "event=" + reason);
+            refreshFromJanus();
+        });
     }
 
     private void refreshFromJanus() {
