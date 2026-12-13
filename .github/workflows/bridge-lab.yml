@@ -122,7 +122,7 @@ jobs:
             -PKEY_ALIAS="$KEY_ALIAS" \
             -PKEY_PASSWORD="$KEY_PASSWORD"
 
-      - name: Verify paired Release APKs
+      - name: Verify paired Diagnostic APKs
         run: |
           test -s app/build/outputs/apk/diagnostic/app-diagnostic.apk
           test -s bridge-lab/build/outputs/apk/diagnostic/bridge-lab-diagnostic.apk
