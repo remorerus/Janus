@@ -114,12 +114,34 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-boot-timeout: 300
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
+            mkdir -p bridge-lab-diagnostics
+            adb logcat -c
+            capture_diagnostics() {
+              adb logcat -d -v threadtime > bridge-lab-diagnostics/logcat.txt 2>&1 || true
+              if [ -d bridge-lab/build/reports/androidTests/connected/debug ]; then
+                cp -R bridge-lab/build/reports/androidTests/connected/debug bridge-lab-diagnostics/android-test-report || true
+              fi
+              if [ -d bridge-lab/build/outputs/androidTest-results/connected/debug ]; then
+                cp -R bridge-lab/build/outputs/androidTest-results/connected/debug bridge-lab-diagnostics/android-test-results || true
+              fi
+            }
+            trap capture_diagnostics EXIT
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell monkey -p com.ymid.wakeonlan 1
             sleep 5
             chmod +x ./gradlew
             ./gradlew --no-daemon :bridge-lab:connectedDebugAndroidTest
+
+      - name: Upload Bridge Lab instrumentation diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bridge-Lab-Instrumentation-Diagnostics
+          path: bridge-lab-diagnostics/
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Prepare signing key for paired Diagnostic APKs
         env:
