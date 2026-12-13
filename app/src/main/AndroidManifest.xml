@@ -245,7 +245,6 @@
     <provider
             android:name=".DeviceMirrorProvider"
             android:authorities="com.ymid.wakeonlan.devicemirror"
-            android:process=":device_mirror"
             android:exported="true"
             android:readPermission="com.ymid.wakeonlan.permission.READ_DEVICE_MIRROR" />
 
