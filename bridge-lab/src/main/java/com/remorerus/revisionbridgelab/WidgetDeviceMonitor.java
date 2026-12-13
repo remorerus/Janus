@@ -104,6 +104,11 @@ final class WidgetDeviceMonitor {
                 5L, PING_INTERVAL_SECONDS, TimeUnit.SECONDS);
     }
 
+    /** Trigger an immediate provider read when Bridge Lab is restarted after boot/unlock. */
+    void refreshNow() {
+        if (started.get()) worker.execute(this::refreshFromJanus);
+    }
+
     void stop() {
         if (!started.compareAndSet(true, false)) return;
         if (observer != null) {
