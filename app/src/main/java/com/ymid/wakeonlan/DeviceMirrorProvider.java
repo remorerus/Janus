@@ -14,6 +14,7 @@ import androidx.annotation.Nullable;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.Observer;
 
+import com.ymid.wakeonlan.monitoring.DeviceMirrorBackgroundMonitor;
 import com.ymid.wakeonlan.persistence.DatabaseInstanceManager;
 import com.ymid.wakeonlan.persistence.entities.DeviceEntity;
 import com.ymid.wakeonlan.persistence.models.DeviceStatus;
@@ -114,6 +115,10 @@ public final class DeviceMirrorProvider extends ContentProvider {
         try {
             List<DeviceEntity> rows = DatabaseInstanceManager.getInstance(context)
                     .deviceDao().getAll();
+            // A successful mirror read proves SQLCipher/Room is ready. Attach the
+            // process-owned monitor here as well as during Application startup;
+            // Bridge Lab must not depend on opening the RE:Vision Activity or Voice Bridge.
+            DeviceMirrorBackgroundMonitor.start(context);
             // The visible device order is stored by DeviceListFragment in SharedPreferences,
             // not in the Room table. Apply that exact order to every external mirror snapshot.
             String savedOrder = context.getSharedPreferences("revision_device_order", Context.MODE_PRIVATE)
