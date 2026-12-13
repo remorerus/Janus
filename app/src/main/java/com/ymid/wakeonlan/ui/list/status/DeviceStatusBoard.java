@@ -35,6 +35,10 @@ public final class DeviceStatusBoard {
     private final Map<Integer, Long> serviceMeasuredAt = new HashMap<>();
     private final Map<Integer, String> lastActiveAddress = new HashMap<>();
     private final Map<Integer, Long> lastActiveAddressMeasuredAt = new HashMap<>();
+    // LIST and MIRROR listeners can receive the same snapshot from one shared ping run.
+    // Retain the last object reference so the sample is recorded only once.
+    private final Map<Integer, DeviceStatusSnapshot> lastRecordedSnapshot = new HashMap<>();
+    private final Map<Integer, Long> lastRecordedSnapshotAt = new HashMap<>();
     private final Map<Integer, String> previousActiveAddress = new HashMap<>();
     private final Map<Integer, String> lastActiveMacAddress = new HashMap<>();
     private final Map<Integer, Long> wakeSentAt = new HashMap<>();
@@ -54,6 +58,14 @@ public final class DeviceStatusBoard {
 
     @MainThread
     public synchronized boolean record(int deviceId, DeviceStatusSnapshot snapshot) {
+        long nowElapsed = SystemClock.elapsedRealtime();
+        if (lastRecordedSnapshot.get(deviceId) == snapshot) {
+            Long recordedAt = lastRecordedSnapshotAt.get(deviceId);
+            if (recordedAt != null && nowElapsed - recordedAt < 1_000L) return false;
+        }
+        lastRecordedSnapshot.put(deviceId, snapshot);
+        lastRecordedSnapshotAt.put(deviceId, nowElapsed);
+
         DeviceStatus status = snapshot.getStatus();
         boolean addressChanged = false;
         if (status == DeviceStatus.ONLINE) {
