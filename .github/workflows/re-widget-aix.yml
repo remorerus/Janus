@@ -59,8 +59,10 @@ jobs:
 
           dashboard = (root / "widgets/bridge-status/index.ink").read_text(encoding="utf-8")
           assert "device.ip" in dashboard and "device.ipCurrent" in dashboard
-          assert ".device-details, .empty, .more" in dashboard
-          assert "font-size: 18px;" in dashboard and "line-height: 1.0;" in dashboard
+          assert ".device-name" in dashboard and "font-size: 18px;" in dashboard
+          assert ".device-state" in dashboard and "font-size: 15px;" in dashboard
+          assert ".device-details" in dashboard and "font-size: 16px;" in dashboard and "line-height: 0.8;" in dashboard
+          assert ".empty, .more" in dashboard
           history = (root / "widgets/ping-history/index.ink").read_text(encoding="utf-8")
           assert "device.samplesMs" in history and "state === 'offline' ? 'OFFLINE'" in history
           print("RE:Widget protocol, persistent layout and Janus snapshot fields match Bridge Lab.")
