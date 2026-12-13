@@ -15,6 +15,7 @@ on:
       - fix/revision-visual-voice-split-2026-12-12
       - fix/bridgelab-live-agent-route-freshness-2026-12-12
       - fix/revision-widget-use-device-screen-active-ip-2026-12-13
+      - fix/device-mirror-cold-start-diagnostic-2026-12-14
     paths:
       - "app/**"
       - "bridge-lab/**"
@@ -202,7 +203,7 @@ jobs:
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -n 1)"
           APP_ID="$("$AAPT" dump badging app/build/outputs/apk/diagnostic/app-diagnostic.apk | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p")"
           LAB_ID="$("$AAPT" dump badging bridge-lab/build/outputs/apk/diagnostic/bridge-lab-diagnostic.apk | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p")"
-          test "$APP_ID" = "com.ymid.wakeonlan.diagnostic"
+          test "$APP_ID" = "com.ymid.wakeonlan"
           test "$LAB_ID" = "com.remorerus.revisionbridgelab.experimental"
 
       - name: Verify diagnostic APK signing identity
