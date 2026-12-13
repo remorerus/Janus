@@ -136,6 +136,11 @@ public final class LocalBridgeService extends Service {
         BridgeDiag.log("SERVICE_START_INTENT", "action=" + (intent == null ? "null-intent(restart)" : intent.getAction())
                 + " flags=" + flags + " startId=" + startId + " listening=" + listening
                 + " serverObject=" + (server != null) + " starting=" + serverStarting);
+        // LOCKED_BOOT may have started the service before credential-protected Room data
+        // was available. BOOT_COMPLETED / USER_UNLOCKED starts it again; refresh the Janus
+        // mirror immediately instead of waiting for the 60-second periodic poll.
+        if (widgetDeviceMonitor != null) widgetDeviceMonitor.refreshNow();
+
         // Re-enter the guarded startup path; stale object/start states are handled below.
         startServer();
         startHttpServer();
