@@ -262,6 +262,10 @@ public final class LocalBridgeServiceTest {
                             device.optString("revisionDeviceIp", "").trim().isEmpty());
                 }
             }
+            org.json.JSONObject wifi = readWidgetSocketPayload("wifi");
+            assertTrue("wifi payload: " + wifi, wifi.optBoolean("ok"));
+            assertEquals("RevisionBridgeLab", wifi.optString("service"));
+
             org.json.JSONObject history = readWidgetSocketPayload("ping-history");
             assertTrue("ping-history payload: " + history, history.optBoolean("ok"));
             assertEquals("BridgeLab", history.optString("source"));
