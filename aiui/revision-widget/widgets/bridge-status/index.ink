@@ -45,16 +45,17 @@ function formatDevices(devices) {
   }
   const visible = devices.slice(0, 3).map((device, index) => {
     const name = String(device && device.name || 'Устройство').trim();
-    const online = device && device.online === true;
+    const fresh = device && device.statusFresh === true;
+    const online = fresh && device.online === true;
     const ip = String(device && device.revisionDeviceIp || '').trim();
     const ipLabel = ip ? 'IP ' + ip + (device.revisionDeviceIpCurrent === true ? '' : ' · последний') : 'IP —';
     return {
       id: String(device && device.id != null ? device.id : (name + '-' + index)),
       name: name,
-      state: online ? 'В СЕТИ' : 'НЕ В СЕТИ',
+      state: !fresh ? 'СТАТУС УСТАРЕЛ' : (online ? 'В СЕТИ' : 'НЕ В СЕТИ'),
       ip: ipLabel,
-      ssh: formatSsh(device && device.ssh),
-      agent: formatAgent(device && device.agent)
+      ssh: fresh ? formatSsh(device && device.ssh) : 'SSH …',
+      agent: fresh ? formatAgent(device && device.agent) : 'Agent …'
     };
   });
   return {
@@ -99,14 +100,15 @@ export default {
       return;
     }
     const deviceView = formatDevices(body.devices);
-    const anyOnline = body.devices.some(item => item && item.online === true);
+    const anyFresh = body.devices.some(item => item && item.statusFresh === true);
+    const anyOnline = body.devices.some(item => item && item.statusFresh === true && item.online === true);
     this.setData({
       wifi: formatWifi(body.wifi),
       devices: deviceView.rows,
       emptyText: deviceView.emptyText,
       moreText: deviceView.moreText,
       updated: 'Обновлено ' + new Date().toLocaleTimeString(),
-      state: anyOnline ? 'online' : 'offline',
+      state: !anyFresh ? 'loading' : (anyOnline ? 'online' : 'offline'),
       error: ''
     });
   },
