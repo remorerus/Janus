@@ -223,14 +223,13 @@ public final class LocalBridgeServiceTest {
     }
 
 
-    @Test public void test05WidgetsReceiveDashboardAndPingHistoryFromJanusProvider() throws Exception {
+    @Test public void test00AColdProviderStartReceivesDashboardAndPingHistoryWithoutOpeningJanus() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         try {
             context.getPackageManager().getPackageInfo("com.ymid.wakeonlan", 0);
         } catch (Exception missingHostApp) {
             org.junit.Assume.assumeNoException("Janus provider host app is not installed", missingHostApp);
         }
-        Activity activity = launchForegroundHost(context);
         Intent service = new Intent(context, LocalBridgeService.class)
                 .setAction(LocalBridgeService.ACTION_START);
         context.startForegroundService(service);
@@ -272,7 +271,6 @@ public final class LocalBridgeServiceTest {
             assertNotNull(history.optJSONArray("devices"));
         } finally {
             context.stopService(service);
-            InstrumentationRegistry.getInstrumentation().runOnMainSync(activity::finish);
         }
     }
 

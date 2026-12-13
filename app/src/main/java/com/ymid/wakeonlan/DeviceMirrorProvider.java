@@ -16,14 +16,8 @@ import androidx.lifecycle.Observer;
 
 import com.ymid.wakeonlan.persistence.DatabaseInstanceManager;
 import com.ymid.wakeonlan.persistence.entities.DeviceEntity;
-import com.ymid.wakeonlan.persistence.models.Device;
 import com.ymid.wakeonlan.persistence.models.DeviceStatus;
 import com.ymid.wakeonlan.ui.list.status.DeviceStatusBoard;
-import com.ymid.wakeonlan.ui.list.status.DeviceStatusListener;
-import com.ymid.wakeonlan.ui.list.status.DeviceStatusSnapshot;
-import com.ymid.wakeonlan.ui.list.status.pool.PingStatusTesterPool;
-import com.ymid.wakeonlan.ui.list.status.pool.StatusTestType;
-import com.ymid.wakeonlan.ui.list.status.pool.StatusTesterPool;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -52,9 +46,6 @@ public final class DeviceMirrorProvider extends ContentProvider {
     private LiveData<Long> statusBoardLiveData;
     private Observer<Long> statusBoardObserver;
     private static final long ACTIVE_ADDRESS_FRESHNESS_MS = 15_000L;
-    private final Object mirrorProbeLock = new Object();
-    private final Map<Integer, String> mirrorProbeFingerprints = new HashMap<>();
-    private final Map<Integer, Device> mirrorProbeDevices = new HashMap<>();
 
     @Override
     public boolean onCreate() {
@@ -140,13 +131,8 @@ public final class DeviceMirrorProvider extends ContentProvider {
             List<com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity> pairedAgents =
                     new com.ymid.wakeonlan.persistence.WindowsAgentDeviceRegistry(context).getAll();
             JSONArray devices = new JSONArray();
-            Set<Integer> activeDeviceIds = new HashSet<>();
             for (DeviceEntity row : rows) {
                 if (row == null) continue;
-                activeDeviceIds.add(row.id);
-                Device deviceModel = new com.ymid.wakeonlan.persistence.mapper.DeviceEntityMapper()
-                        .entityToModel(row);
-                ensureMirrorStatusProbe(context, deviceModel);
                 JSONObject item = new JSONObject();
                 item.put("id", row.id);
                 item.put("name", safe(row.name));
@@ -198,7 +184,6 @@ public final class DeviceMirrorProvider extends ContentProvider {
                 item.put("agentDeviceId", pairedAgent == null ? "" : safe(pairedAgent.deviceId));
                 devices.put(item);
             }
-            pruneMirrorStatusProbes(context, activeDeviceIds);
             JSONObject snapshot = new JSONObject();
             snapshot.put("schemaVersion", 1);
             snapshot.put("source", "Janus");
@@ -269,68 +254,6 @@ public final class DeviceMirrorProvider extends ContentProvider {
             String host = new URL(value).getHost();
             if (!host.isEmpty()) hosts.add(host.toLowerCase(Locale.ROOT));
         } catch (Exception ignored) { }
-    }
-
-    /**
-     * Keep the exact same route-aware RE:Vision ping probe running while the app's
-     * device screen is not visible. Its result is written to DeviceStatusBoard,
-     * which remains the single source of the IP shown on the Device page.
-     */
-    private void ensureMirrorStatusProbe(Context context, Device device) {
-        if (context == null || device == null) return;
-        final int deviceId = device.id;
-        String fingerprint = safe(device.name) + "|" + safe(device.statusIp) + "|"
-                + safe(device.broadcastAddress) + "|" + safe(device.sshAddress) + "|"
-                + safe(device.networkProfilesJson) + "|" + safe(device.macAddress);
-        synchronized (mirrorProbeLock) {
-            if (fingerprint.equals(mirrorProbeFingerprints.get(deviceId))) return;
-            mirrorProbeFingerprints.put(deviceId, fingerprint);
-            mirrorProbeDevices.put(deviceId, device);
-        }
-
-        try {
-            StatusTesterPool pool = PingStatusTesterPool.getInstance(context.getApplicationContext());
-            pool.schedule(device, new DeviceStatusListener() {
-                private void record(DeviceStatusSnapshot snapshot) {
-                    if (snapshot == null) return;
-                    mainHandler.post(() ->
-                            DeviceStatusBoard.getInstance().record(deviceId, snapshot));
-                }
-
-                @Override public void onStatusAvailable(DeviceStatus status) {
-                    record(new DeviceStatusSnapshot(status, null));
-                }
-
-                @Override public void onStatusSnapshotAvailable(DeviceStatusSnapshot snapshot) {
-                    record(snapshot);
-                }
-            }, StatusTestType.MIRROR);
-        } catch (RuntimeException error) {
-            synchronized (mirrorProbeLock) {
-                if (fingerprint.equals(mirrorProbeFingerprints.get(deviceId))) {
-                    mirrorProbeFingerprints.remove(deviceId);
-                    mirrorProbeDevices.remove(deviceId);
-                }
-            }
-        }
-    }
-
-    private void pruneMirrorStatusProbes(Context context, Set<Integer> activeDeviceIds) {
-        Map<Integer, Device> removed = new HashMap<>();
-        synchronized (mirrorProbeLock) {
-            for (Map.Entry<Integer, Device> entry : new HashMap<>(mirrorProbeDevices).entrySet()) {
-                if (!activeDeviceIds.contains(entry.getKey())) {
-                    removed.put(entry.getKey(), entry.getValue());
-                    mirrorProbeDevices.remove(entry.getKey());
-                    mirrorProbeFingerprints.remove(entry.getKey());
-                }
-            }
-        }
-        if (removed.isEmpty()) return;
-        StatusTesterPool pool = PingStatusTesterPool.getInstance(context.getApplicationContext());
-        for (Device device : removed.values()) {
-            pool.stopSingle(device, StatusTestType.MIRROR);
-        }
     }
 
     private void ensureObserverOnMain() {

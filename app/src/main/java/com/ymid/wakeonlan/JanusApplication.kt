@@ -4,6 +4,7 @@ import android.app.Application
 import com.ymid.wakeonlan.config.RemoteConfigManager
 import com.ymid.wakeonlan.crash.CrashLogDirectory
 import com.ymid.wakeonlan.crash.CrashReporter
+import com.ymid.wakeonlan.monitoring.DeviceMirrorBackgroundMonitor
 import com.ymid.wakeonlan.monitoring.LauncherIconWorker
 import com.ymid.wakeonlan.monitoring.MonitoringScheduler
 import com.ymid.wakeonlan.persistence.DatabaseInstanceManager
@@ -34,6 +35,7 @@ class JanusApplication : Application() {
             CrashReporter.setOperation("database.background_init")
             try {
                 DatabaseInstanceManager.getInstance(this)
+                DeviceMirrorBackgroundMonitor.start(this)
                 CrashReporter.clearOperation()
             } catch (failure: Throwable) {
                 // The old startup path swallowed this exception. Preserve the app's
