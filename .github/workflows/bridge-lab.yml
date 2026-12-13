@@ -9,6 +9,7 @@ on:
       - feat/bridge-lab-sqlcipher-device-mirror-ping-history-2026-12-08
       - fix/bridge-lab-uploaded-apk-2026-12-12
       - fix/bridge-lab-unstable-device-mirror-2026-12-12
+      - fix/re-widget-bridge-lab-207-2026-12-13
     paths:
       - "app/**"
       - "bridge-lab/**"
