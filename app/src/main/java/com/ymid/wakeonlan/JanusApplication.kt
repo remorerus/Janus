@@ -20,27 +20,34 @@ class JanusApplication : Application() {
         // starting services or touching the encrypted database.
         CrashLogDirectory.ensure(this)
         CrashReporter.initialize(this)
-        CrashReporter.setOperation("application.initialize_services")
-        LauncherIconManager.register(this)
-        RemoteConfigManager.initialize()
-        NotificationHelper.createChannels(this)
-        MonitoringScheduler.scheduleIfEnabled(this)
-        // Keep a local recovery endpoint available so the AIUI agent can reopen
-        // Android Accessibility settings if the main bridge service is disabled.
-        VoiceBridgeRecoveryService.start(this)
-        LauncherIconWorker.schedule(this)
-        CrashReporter.clearOperation()
-
+        // Keep Application.onCreate short. Android publishes ContentProviders only
+        // after Application startup; blocking here can make the first Bridge Lab
+        // request time out before DeviceMirrorProvider is available.
         Executors.newSingleThreadExecutor().execute {
-            CrashReporter.setOperation("database.background_init")
             try {
-                DatabaseInstanceManager.getInstance(this)
-                DeviceMirrorBackgroundMonitor.start(this)
+                CrashReporter.setOperation("application.initialize_services")
+                LauncherIconManager.register(this)
+                RemoteConfigManager.initialize()
+                NotificationHelper.createChannels(this)
+                MonitoringScheduler.scheduleIfEnabled(this)
+                // Recovery endpoint is independent of the visual widget monitor.
+                VoiceBridgeRecoveryService.start(this)
+                LauncherIconWorker.schedule(this)
                 CrashReporter.clearOperation()
             } catch (failure: Throwable) {
-                // The old startup path swallowed this exception. Preserve the app's
-                // current behavior but persist the exact database startup failure.
+                CrashReporter.recordException("application.initialize_services", failure)
+            }
+
+            try {
+                CrashReporter.setOperation("database.background_init")
+                DatabaseInstanceManager.getInstance(this)
+                CrashReporter.clearOperation()
+            } catch (failure: Throwable) {
                 CrashReporter.recordException("database.background_init", failure)
+            } finally {
+                // Retry attachment internally if SQLCipher is temporarily unavailable.
+                // This monitor belongs to Janus, not Voice Bridge.
+                DeviceMirrorBackgroundMonitor.start(this)
             }
         }
     }
