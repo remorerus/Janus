@@ -46,8 +46,10 @@ function formatDevices(devices) {
   const visible = devices.slice(0, 3).map((device, index) => {
     const name = String(device && device.name || 'Устройство').trim();
     const online = device && device.online === true;
-    const ip = String(device && device.ip || '').trim();
-    const ipLabel = ip ? 'IP ' + ip + (device.ipCurrent === true ? '' : ' · последний') : 'IP —';
+    const ip = online && device && device.ipCurrent === true
+      ? String(device.ip || '').trim()
+      : '';
+    const ipLabel = ip ? 'IP ' + ip : 'IP —';
     return {
       id: String(device && device.id != null ? device.id : (name + '-' + index)),
       name: name,
@@ -261,7 +263,7 @@ export default {
 }
 .device-details {
   font-size: 16px;
-  line-height: 0.8;
+  line-height: 0.9;
 }
 .empty, .more {
   font-size: 17px;
