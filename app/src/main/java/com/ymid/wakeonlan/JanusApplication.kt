@@ -3,6 +3,8 @@ package com.ymid.wakeonlan
 import android.app.Application
 import android.os.Build
 import android.os.Process
+import android.util.Log
+import android.content.Context
 import com.ymid.wakeonlan.config.RemoteConfigManager
 import com.ymid.wakeonlan.crash.CrashLogDirectory
 import com.ymid.wakeonlan.crash.CrashReporter
@@ -15,7 +17,14 @@ import com.ymid.wakeonlan.voice.VoiceBridgeRecoveryService
 import java.util.concurrent.Executors
 
 class JanusApplication : Application() {
+    override fun attachBaseContext(base: Context) {
+        Log.i("RevisionDeviceMirror", "APPLICATION_ATTACH_BEGIN pid=${Process.myPid()}")
+        super.attachBaseContext(base)
+        Log.i("RevisionDeviceMirror", "APPLICATION_ATTACH_END pid=${Process.myPid()}")
+    }
+
     override fun onCreate() {
+        Log.i("RevisionDeviceMirror", "APPLICATION_ONCREATE_BEGIN pid=${Process.myPid()}")
         super.onCreate()
 
         // The mirror Provider runs in its own lightweight process. Do not start
@@ -29,12 +38,17 @@ class JanusApplication : Application() {
                     .substringBefore('\u0000')
             }.getOrNull()
         }
-        if (processName == "$packageName:device_mirror") return
+        Log.i("RevisionDeviceMirror", "APPLICATION_PROCESS name=$processName pid=${Process.myPid()}")
+        if (processName == "$packageName:device_mirror") {
+            Log.i("RevisionDeviceMirror", "APPLICATION_MIRROR_EARLY_RETURN pid=${Process.myPid()}")
+            return
+        }
 
         // ContentProviders are published immediately after Application.onCreate().
         // Keep this method free of filesystem, Firebase/Crashlytics, service and
         // database initialization so a cold DeviceMirrorProvider request can bind
         // before any optional startup work begins.
+        Log.i("RevisionDeviceMirror", "APPLICATION_ONCREATE_READY pid=${Process.myPid()}")
         Executors.newSingleThreadExecutor().execute {
             try {
                 CrashLogDirectory.ensure(this)
