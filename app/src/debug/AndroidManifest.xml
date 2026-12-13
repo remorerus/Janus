@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Bridge Lab instrumentation must not start the unrelated Voice Bridge
+         recovery foreground service in the disposable debug test host.
+         Release/diagnostic manifests remain unchanged. -->
+    <application>
+        <service
+            android:name=".voice.VoiceBridgeRecoveryService"
+            tools:node="remove" />
+    </application>
+
+</manifest>
