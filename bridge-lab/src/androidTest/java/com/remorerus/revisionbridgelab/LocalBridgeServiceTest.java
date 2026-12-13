@@ -288,6 +288,7 @@ public final class LocalBridgeServiceTest {
                             && topic.equals(envelope.optString("topic"))) {
                         org.json.JSONObject candidate = envelope.optJSONObject("payload");
                         if (candidate != null && candidate.optBoolean("ok", false)) {
+                            failure.set(null);
                             payload.set(candidate);
                             payloadLatch.countDown();
                             close();
