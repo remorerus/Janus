@@ -4,18 +4,6 @@ import android.accessibilityservice.AccessibilityService;
 import android.content.Context;
 import android.content.BroadcastReceiver;
 import android.content.IntentFilter;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.PixelFormat;
-import android.graphics.RectF;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
-import android.view.Gravity;
-import android.view.View;
-import android.view.WindowManager;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.ComponentName;
@@ -58,7 +46,6 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.List;
 import java.util.LinkedHashSet;
-import com.ymid.wakeonlan.ui.list.status.DeviceStatusBoard;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -616,7 +603,6 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 ("GET".equals(method) && ("/devices".equals(path) || "/status".equals(path) || "/commands/registry".equals(path))) ||
                 ("PUT".equals(method) && "/commands/registry".equals(path)) ||
                 ("POST".equals(method) && ("/command".equals(path) || "/wifi".equals(path) || "/wifi/toggle".equals(path))) ||
-                ("GET".equals(method) && "/dashboard/status".equals(path)) ||
                 ("GET".equals(method) && ("/wifi/status".equals(path) || "/wifi/networks".equals(path) || "/wifi/trusted".equals(path) || "/wifi/command-names".equals(path) || "/windows/status".equals(path))) ||
                 ("PUT".equals(method) && "/wifi/command-names".equals(path)) ||
                 ("POST".equals(method) && ("/app/open".equals(path) || "/wifi".equals(path) || "/wifi/connect".equals(path) || "/wifi/toggle".equals(path))) ||
@@ -645,8 +631,6 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             writeResponse(socket.getOutputStream(), 200, readCommandRegistry());
         } else if ("PUT".equals(method) && "/commands/registry".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, writeCommandRegistry(new String(body, StandardCharsets.UTF_8)));
-        } else if ("GET".equals(method) && "/dashboard/status".equals(path)) {
-            writeResponse(socket.getOutputStream(), 200, dashboardStatus());
         } else if ("GET".equals(method) && "/devices".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, listDevices());
         } else if ("GET".equals(method) && "/status".equals(path)) {
@@ -776,99 +760,6 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         String message = error == null ? "unknown_error" : error.getMessage();
         if (message == null) message = error.getClass().getSimpleName();
         return message.length() > 180 ? message.substring(0, 180) : message;
-    }
-
-    /**
-     * Compact, authenticated snapshot for the persistent Rokid glasses home widget.
-     * It reuses current device-card probe results when fresh and runs the same
-     * key-authentication checks when the full RE:Vision app is not open.
-     */
-    private JsonObject dashboardStatus() {
-        JsonObject response = new JsonObject();
-        response.addProperty("ok", true);
-        response.add("wifi", wifiStatus());
-        response.addProperty("checkedAt", System.currentTimeMillis());
-        JsonArray rows = new JsonArray();
-        DeviceStatusBoard board = DeviceStatusBoard.getInstance();
-
-        for (Device device : DeviceRepository.getInstance(this).getAll()) {
-            JsonObject row = new JsonObject();
-            row.addProperty("id", device.id);
-            row.addProperty("name", device.name == null ? "" : device.name);
-
-            String boardAddress = board.getLastActiveAddress(device.id);
-            int sshState = board.getSshStatus(device.id);
-            int agentState = board.getAgentStatus(device.id);
-            long measuredAt = board.getServiceMeasuredAt(device.id);
-            // Reuse card results only while they are genuinely recent. A home widget
-            // must continue refreshing after the full Android app has been closed.
-            boolean cacheFresh = measuredAt > 0L
-                    && System.currentTimeMillis() - measuredAt < 6_000L;
-            String verifiedAgentAddress = "";
-
-            if (!cacheFresh) {
-                JsonObject liveAgent = JsonParser.parseString(
-                        WindowsAgentClient.liveStatusForDevice(this, device).toString()).getAsJsonObject();
-                agentState = liveAgent.has("status") ? liveAgent.get("status").getAsInt() : 0;
-                verifiedAgentAddress = liveAgent.has("address")
-                        ? liveAgent.get("address").getAsString().trim() : "";
-                String sshProbeAddress = !verifiedAgentAddress.isEmpty()
-                        ? verifiedAgentAddress : boardAddress;
-                sshState = DeviceConnectionStatusProbe.probeSsh(this, device, sshProbeAddress);
-                board.recordConnectionServices(device.id, sshState, agentState);
-            } else if (agentState == 1) {
-                // The card's recent HMAC check has already authenticated the saved route.
-                // Read its current registered endpoint only when we have that verified state.
-                verifiedAgentAddress = WindowsAgentClient.currentAddressForDevice(this, device);
-            }
-
-            List<String> configuredAddresses =
-                    com.ymid.wakeonlan.network.DeviceNetworkProfiles.statusAddresses(device);
-            String chosenIp = "";
-            boolean ipCurrent = false;
-
-            // A Windows Agent IP is marked current only after the stored pairing
-            // secret has successfully authenticated that exact discovered Agent.
-            if (agentState == 1 && verifiedAgentAddress != null
-                    && !verifiedAgentAddress.isEmpty()) {
-                chosenIp = verifiedAgentAddress;
-                ipCurrent = true;
-            } else {
-                LinkedHashSet<String> candidates = new LinkedHashSet<>();
-                if (boardAddress != null && !boardAddress.trim().isEmpty())
-                    candidates.add(boardAddress.trim());
-                candidates.addAll(configuredAddresses);
-                if (device.sshAddress != null && !device.sshAddress.trim().isEmpty())
-                    candidates.add(device.sshAddress.trim());
-
-                int attempted = 0;
-                for (String candidate : candidates) {
-                    if (candidate == null || candidate.trim().isEmpty() || attempted++ >= 2) continue;
-                    if (HostReachability.INSTANCE.isReachable(candidate.trim())) {
-                        chosenIp = candidate.trim();
-                        ipCurrent = true;
-                        break;
-                    }
-                }
-            }
-
-            if (chosenIp.isEmpty()) {
-                if (boardAddress != null && !boardAddress.trim().isEmpty()) chosenIp = boardAddress.trim();
-                else if (!configuredAddresses.isEmpty()) chosenIp = configuredAddresses.get(0);
-                else if (device.sshAddress != null) chosenIp = device.sshAddress.trim();
-            }
-
-            boolean reachable = ipCurrent || sshState == 1 || sshState == 2
-                    || agentState == 1 || agentState == 2 || agentState == 3;
-            row.addProperty("online", reachable);
-            row.addProperty("ip", chosenIp);
-            row.addProperty("ipCurrent", ipCurrent);
-            row.addProperty("ssh", sshState);
-            row.addProperty("agent", agentState);
-            rows.add(row);
-        }
-        response.add("devices", rows);
-        return response;
     }
 
     private JsonObject listDevices() {

@@ -49,3 +49,9 @@
 }
 -keep,allowobfuscation,allowshrinking class com.google.gson.reflect.TypeToken
 -keep,allowobfuscation,allowshrinking class * extends com.google.gson.reflect.TypeToken
+
+# DeviceMirrorProvider loads its database implementation only after publication.
+-keep class com.ymid.wakeonlan.DeviceMirrorSnapshotReader {
+    <init>(android.content.Context);
+    android.os.Bundle call(android.content.Context, java.lang.String, java.lang.String, android.os.Bundle);
+}

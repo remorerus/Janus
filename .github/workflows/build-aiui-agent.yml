@@ -31,6 +31,7 @@ on:
       - revision-ssh-bridgelab-widget-integration-2026-12-11
       - fix/revision-ssh-runner-bridgelab-widgets-2026-12-12
       - fix/revision-visual-voice-split-2026-12-12
+      - fix/revision-widget-use-device-screen-active-ip-2026-12-13
     paths:
       - "aiui/revision-voice/**"
       - ".github/workflows/build-aiui-agent.yml"
@@ -55,6 +56,25 @@ jobs:
 
       - name: Install AIX CLI
         run: npm install --global @yodaos-pkg/aix-cli
+
+      - name: Verify voice and visual separation
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          voice = Path("aiui/revision-voice")
+          manifest = json.loads((voice / "app.json").read_text(encoding="utf-8"))
+          voice_bridge = Path("app/src/main/java/com/ymid/wakeonlan/voice/VoiceBridgeAccessibilityService.java").read_text(encoding="utf-8")
+          bridge_manifest = Path("bridge-lab/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+          assert manifest.get("widgets", []) == [], "Voice Assistant must remain voice-only"
+          assert not (voice / "widgets").exists(), "Voice Assistant source must not contain widget files"
+          assert not (voice / "scripts" / "apply-persistent-widget-layout.ps1").exists(), "Voice Assistant source must not contain widget layout scripts"
+          assert '"/dashboard/status"' not in voice_bridge and "dashboardStatus()" not in voice_bridge
+          assert "TYPE_ACCESSIBILITY_OVERLAY" not in voice_bridge
+          assert ".WifiHudAccessibilityService" in bridge_manifest, "Visual Wi-Fi HUD must stay in Bridge Lab"
+          print("PASS: Voice Bridge is voice-only; widgets and HUD remain in RE:Widget / Bridge Lab.")
+          PY
 
       - name: Validate AIUI project
         run: aix check ./aiui/revision-voice

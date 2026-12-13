@@ -55,7 +55,7 @@ public final class LocalBridgeServiceTest {
         AtomicReference<Integer> closeCode = new AtomicReference<>();
         AtomicReference<String> error = new AtomicReference<>();
         WebSocketClient client = new WebSocketClient(new URI(
-                "ws://127.0.0.1:38765/bridge?token=" + LocalBridgeService.LAB_TOKEN)) {
+                "ws://127.0.0.1:38765/?token=" + LocalBridgeService.LAB_TOKEN)) {
             @Override public void onOpen(ServerHandshake handshake) {
                 send("{\"type\":\"command\",\"command\":\"status\"}");
             }
@@ -223,14 +223,13 @@ public final class LocalBridgeServiceTest {
     }
 
 
-    @Test public void test05WidgetsReceiveDashboardAndPingHistoryFromJanusProvider() throws Exception {
+    @Test public void test00AColdProviderStartReceivesDashboardAndPingHistoryWithoutOpeningJanus() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         try {
             context.getPackageManager().getPackageInfo("com.ymid.wakeonlan", 0);
         } catch (Exception missingHostApp) {
             org.junit.Assume.assumeNoException("Janus provider host app is not installed", missingHostApp);
         }
-        Activity activity = launchForegroundHost(context);
         Intent service = new Intent(context, LocalBridgeService.class)
                 .setAction(LocalBridgeService.ACTION_START);
         context.startForegroundService(service);
@@ -248,18 +247,30 @@ public final class LocalBridgeServiceTest {
                     assertFalse("stale device status must never be reported ONLINE: " + device,
                             device.optBoolean("online", false));
                 }
-                if (device.optBoolean("ipCurrent", false)) {
-                    assertEquals("current IP must come from authenticated Windows Agent route",
-                            1, device.optInt("agent", -1));
+                assertTrue("dashboard must expose Device-page IP: " + device,
+                        device.has("revisionDeviceIp"));
+                assertTrue("dashboard must expose Device-page IP freshness: " + device,
+                        device.has("revisionDeviceIpCurrent"));
+                assertEquals("legacy IP alias must mirror Device-page IP",
+                        device.optString("revisionDeviceIp", ""), device.optString("ip", ""));
+                assertEquals("legacy freshness alias must mirror Device-page freshness",
+                        device.optBoolean("revisionDeviceIpCurrent", false),
+                        device.optBoolean("ipCurrent", false));
+                if (device.optBoolean("revisionDeviceIpCurrent", false)) {
+                    assertFalse("current Device-page IP must not be empty: " + device,
+                            device.optString("revisionDeviceIp", "").trim().isEmpty());
                 }
             }
+            org.json.JSONObject wifi = readWidgetSocketPayload("wifi");
+            assertTrue("wifi payload: " + wifi, wifi.optBoolean("ok"));
+            assertEquals("RevisionBridgeLab", wifi.optString("service"));
+
             org.json.JSONObject history = readWidgetSocketPayload("ping-history");
             assertTrue("ping-history payload: " + history, history.optBoolean("ok"));
             assertEquals("BridgeLab", history.optString("source"));
             assertNotNull(history.optJSONArray("devices"));
         } finally {
             context.stopService(service);
-            InstrumentationRegistry.getInstrumentation().runOnMainSync(activity::finish);
         }
     }
 
@@ -268,7 +279,7 @@ public final class LocalBridgeServiceTest {
         AtomicReference<org.json.JSONObject> payload = new AtomicReference<>();
         AtomicReference<String> failure = new AtomicReference<>();
         WebSocketClient client = new WebSocketClient(new URI(
-                "ws://127.0.0.1:38765/bridge?token=" + LocalBridgeService.LAB_TOKEN)) {
+                "ws://127.0.0.1:38765/?token=" + LocalBridgeService.LAB_TOKEN)) {
             @Override public void onOpen(ServerHandshake handshake) {
                 send("{\"type\":\"widget_subscribe\",\"topic\":\"" + topic + "\"}");
             }
@@ -277,9 +288,19 @@ public final class LocalBridgeServiceTest {
                     org.json.JSONObject envelope = new org.json.JSONObject(message);
                     if ("widget_data".equals(envelope.optString("type"))
                             && topic.equals(envelope.optString("topic"))) {
-                        payload.set(envelope.optJSONObject("payload"));
-                        payloadLatch.countDown();
-                        close();
+                        org.json.JSONObject candidate = envelope.optJSONObject("payload");
+                        if (candidate != null && candidate.optBoolean("ok", false)) {
+                            failure.set(null);
+                            payload.set(candidate);
+                            payloadLatch.countDown();
+                            close();
+                        } else {
+                            // The HTTP/WS listener can be ready before the asynchronous
+                            // Janus Provider read completes. Keep the subscription open
+                            // for its next update instead of treating the initial
+                            // "unavailable" snapshot as the final test result.
+                            failure.set("Janus snapshot not ready yet: " + candidate);
+                        }
                     } else if ("widget_error".equals(envelope.optString("type"))) {
                         failure.set(envelope.optString("error"));
                         payloadLatch.countDown();
@@ -289,7 +310,13 @@ public final class LocalBridgeServiceTest {
                     payloadLatch.countDown();
                 }
             }
-            @Override public void onClose(int code, String reason, boolean remote) {}
+            @Override public void onClose(int code, String reason, boolean remote) {
+                if (payloadLatch.getCount() > 0) {
+                    failure.set("WebSocket closed before " + topic + " payload: code=" + code
+                            + " reason=" + reason);
+                    payloadLatch.countDown();
+                }
+            }
             @Override public void onError(Exception error) {
                 failure.set(error.toString());
                 payloadLatch.countDown();
@@ -299,7 +326,7 @@ public final class LocalBridgeServiceTest {
             assertTrue("WebSocket did not connect for topic " + topic,
                     client.connectBlocking(8, TimeUnit.SECONDS));
             assertTrue("No widget payload for " + topic + "; error=" + failure.get(),
-                    payloadLatch.await(25, TimeUnit.SECONDS));
+                    payloadLatch.await(75, TimeUnit.SECONDS));
             if (failure.get() != null) throw new AssertionError("Widget topic " + topic + ": " + failure.get());
             assertNotNull("Missing widget payload for " + topic, payload.get());
             return payload.get();
@@ -363,7 +390,7 @@ public final class LocalBridgeServiceTest {
         CountDownLatch responseLatch = new CountDownLatch(1);
         AtomicReference<String> response = new AtomicReference<>();
         WebSocketClient client = new WebSocketClient(new URI(
-                "ws://127.0.0.1:38765/bridge?token=" + LocalBridgeService.LAB_TOKEN)) {
+                "ws://127.0.0.1:38765/?token=" + LocalBridgeService.LAB_TOKEN)) {
             @Override public void onOpen(ServerHandshake handshake) {
                 send("{\"type\":\"widget_subscribe\",\"topic\":\"wifi\"}");
             }

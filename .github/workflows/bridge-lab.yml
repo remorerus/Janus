@@ -14,6 +14,7 @@ on:
       - fix/revision-ssh-runner-bridgelab-widgets-2026-12-12
       - fix/revision-visual-voice-split-2026-12-12
       - fix/bridgelab-live-agent-route-freshness-2026-12-12
+      - fix/revision-widget-use-device-screen-active-ip-2026-12-13
     paths:
       - "app/**"
       - "bridge-lab/**"
@@ -21,6 +22,9 @@ on:
       - "settings.gradle"
       - "proguard-rules.pro"
       - ".github/workflows/bridge-lab.yml"
+  pull_request:
+    branches:
+      - fix/bridgelab-live-agent-route-freshness-2026-12-12
   workflow_dispatch:
 concurrency:
   group: revision-bridge-lab-${{ github.ref }}
@@ -35,6 +39,46 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Verify Voice Bridge / Bridge Lab / RE:Widget separation
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          voice = Path("aiui/revision-voice")
+          voice_manifest = json.loads((voice / "app.json").read_text(encoding="utf-8"))
+          voice_service = Path("app/src/main/java/com/ymid/wakeonlan/voice/VoiceBridgeAccessibilityService.java").read_text(encoding="utf-8")
+          bridge_manifest = Path("bridge-lab/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+          widget_manifest = json.loads(Path("aiui/revision-widget/app.json").read_text(encoding="utf-8"))
+          widget_sources = [
+              Path("aiui/revision-widget/widgets/bridge-status/index.ink"),
+              Path("aiui/revision-widget/widgets/wifi-connection/index.ink"),
+              Path("aiui/revision-widget/widgets/ping-history/index.ink"),
+          ]
+          widget_test = Path("bridge-lab/src/androidTest/java/com/remorerus/revisionbridgelab/LocalBridgeServiceTest.java").read_text(encoding="utf-8")
+
+          assert voice_manifest.get("widgets", []) == [], "Voice Assistant must not declare widgets"
+          assert not (voice / "widgets").exists(), "Voice Assistant source must not contain widget files"
+          assert not (voice / "scripts" / "apply-persistent-widget-layout.ps1").exists(), "Voice Assistant source must not contain widget layout scripts"
+          assert "/dashboard/status" not in voice_service and "dashboardStatus()" not in voice_service
+          assert "TYPE_ACCESSIBILITY_OVERLAY" not in voice_service, "Voice Bridge must not own a system HUD overlay"
+          assert ".WifiHudAccessibilityService" in bridge_manifest, "Wi-Fi HUD must remain in Bridge Lab"
+          expected = {
+              "widgets/bridge-status/index",
+              "widgets/wifi-connection/index",
+              "widgets/ping-history/index",
+          }
+          actual = {item.get("path") for item in widget_manifest.get("widgets", [])}
+          assert actual == expected, f"Unexpected RE:Widget manifest: {actual}"
+          for source in widget_sources:
+              content = source.read_text(encoding="utf-8")
+              assert "ws://127.0.0.1:38765/" in content, f"{source} must use the Bridge Lab root WebSocket"
+              assert "ws://127.0.0.1:38765/bridge" not in content, f"{source} still uses the legacy WebSocket path"
+          assert "ws://127.0.0.1:38765/?token=" in widget_test, "Widget integration test must use the Bridge Lab root WebSocket"
+          assert "ws://127.0.0.1:38765/bridge?token=" not in widget_test, "Widget integration test still uses the legacy WebSocket path"
+          print("PASS: voice-only Voice Bridge; HUD in Bridge Lab; all visual widgets and tests use Bridge Lab.")
+          PY
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -61,6 +105,33 @@ jobs:
             echo "- Four AppActionsFulfillmentTest cases may fail when MavenArtifactFetcher cannot download its external test dependency; this is separate from Bridge Lab compilation."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Prepare emulator instrumentation runner
+        run: |
+          mkdir -p .github/scripts
+          cat > .github/scripts/run-bridge-lab-instrumentation.sh <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          mkdir -p bridge-lab-diagnostics
+          capture_diagnostics() {
+            local result=$?
+            adb logcat -d -v threadtime > bridge-lab-diagnostics/logcat.txt 2>&1 || true
+            if [ -d bridge-lab/build/reports/androidTests/connected/debug ]; then
+              cp -R bridge-lab/build/reports/androidTests/connected/debug bridge-lab-diagnostics/android-test-report || true
+            fi
+            if [ -d bridge-lab/build/outputs/androidTest-results/connected/debug ]; then
+              cp -R bridge-lab/build/outputs/androidTest-results/connected/debug bridge-lab-diagnostics/android-test-results || true
+            fi
+            exit "$result"
+          }
+          trap capture_diagnostics EXIT
+          adb logcat -c
+          adb install -r app/build/outputs/apk/debug/app-debug.apk
+          # Do not launch the RE:Vision Activity here. The first Provider access in
+          # instrumentation must cold-start Janus and its application-level monitor.
+          chmod +x ./gradlew
+          ./gradlew --no-daemon :bridge-lab:connectedDebugAndroidTest
+          SH
+
       - name: Run loopback instrumentation tests
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
@@ -70,14 +141,19 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-boot-timeout: 300
-          script: |
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb shell monkey -p com.ymid.wakeonlan 1
-            sleep 5
-            chmod +x ./gradlew
-            ./gradlew --no-daemon :bridge-lab:connectedDebugAndroidTest
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 3072 -cores 4
+          script: bash .github/scripts/run-bridge-lab-instrumentation.sh
 
-      - name: Prepare signing key for paired Release APKs
+      - name: Upload Bridge Lab instrumentation diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bridge-Lab-Instrumentation-Diagnostics
+          path: bridge-lab-diagnostics/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Prepare signing key for paired Diagnostic APKs
         env:
           SIGNING_BUNDLE: ${{ secrets.REVISION_SIGNING_BUNDLE }}
         run: |
@@ -110,24 +186,29 @@ jobs:
           PY
           test -s "$RUNNER_TEMP/revision-signing.jks"
 
-      - name: Build signed Release APKs
+      - name: Build signed Diagnostic APKs
         run: |
-          ./gradlew --no-daemon :app:assembleRelease :bridge-lab:assembleRelease \
+          ./gradlew --no-daemon :app:assembleDiagnostic :bridge-lab:assembleDiagnostic \
             -PUPLOAD_KEYSTORE_PATH="$UPLOAD_KEYSTORE_PATH" \
             -PKEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" \
             -PKEY_ALIAS="$KEY_ALIAS" \
             -PKEY_PASSWORD="$KEY_PASSWORD"
 
-      - name: Verify paired Release APKs
+      - name: Verify paired Diagnostic APKs
         run: |
-          test -s app/build/outputs/apk/release/app-release.apk
-          test -s bridge-lab/build/outputs/apk/release/bridge-lab-release.apk
-          ls -lh app/build/outputs/apk/release/app-release.apk bridge-lab/build/outputs/apk/release/bridge-lab-release.apk
+          test -s app/build/outputs/apk/diagnostic/app-diagnostic.apk
+          test -s bridge-lab/build/outputs/apk/diagnostic/bridge-lab-diagnostic.apk
+          ls -lh app/build/outputs/apk/diagnostic/app-diagnostic.apk bridge-lab/build/outputs/apk/diagnostic/bridge-lab-diagnostic.apk
+          AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -n 1)"
+          APP_ID="$("$AAPT" dump badging app/build/outputs/apk/diagnostic/app-diagnostic.apk | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p")"
+          LAB_ID="$("$AAPT" dump badging bridge-lab/build/outputs/apk/diagnostic/bridge-lab-diagnostic.apk | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p")"
+          test "$APP_ID" = "com.ymid.wakeonlan.diagnostic"
+          test "$LAB_ID" = "com.remorerus.revisionbridgelab.experimental"
 
-      - name: Verify release APK signing identity
+      - name: Verify diagnostic APK signing identity
         run: |
-          APP_APK="app/build/outputs/apk/release/app-release.apk"
-          LAB_APK="bridge-lab/build/outputs/apk/release/bridge-lab-release.apk"
+          APP_APK="app/build/outputs/apk/diagnostic/app-diagnostic.apk"
+          LAB_APK="bridge-lab/build/outputs/apk/diagnostic/bridge-lab-diagnostic.apk"
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
           test -x "$APKSIGNER"
           APP_CERT="$("$APKSIGNER" verify --print-certs "$APP_APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1)"
@@ -136,12 +217,12 @@ jobs:
           test -n "$LAB_CERT"
           test "$APP_CERT" = "$LAB_CERT"
 
-      - name: Upload paired Release APKs
+      - name: Upload paired Diagnostic APKs
         uses: actions/upload-artifact@v4
         with:
-          name: RE-Vision-Bridge-Lab-Device-Mirror-Release
+          name: RE-Vision-Bridge-Lab-Device-Mirror-Diagnostic
           path: |
-            app/build/outputs/apk/release/app-release.apk
-            bridge-lab/build/outputs/apk/release/bridge-lab-release.apk
+            app/build/outputs/apk/diagnostic/app-diagnostic.apk
+            bridge-lab/build/outputs/apk/diagnostic/bridge-lab-diagnostic.apk
           if-no-files-found: error
           retention-days: 14

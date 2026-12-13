@@ -1,18 +1,23 @@
 # RE:Vision Voice Assistant
 
-This directory builds the Rokid AIUI voice assistant package. It is separate from the Android RE:Vision app and from the Android Voice Bridge / Bridge Lab services.
+This directory contains only the Rokid AIUI voice assistant project for RE:Vision.
+
+## Separation of responsibilities
+
+- **RE:Vision Voice Assistant / Voice Bridge:** voice recognition, voice-command routing, and command execution.
+- **RE:Widget:** the separate AIUI project that declares the persistent visual widgets.
+- **Bridge Lab:** the local data gateway and runtime for visual widgets and the Wi-Fi HUD. It reads the RE:Vision device mirror and performs live network/service checks.
+
+The voice project does not declare, package, or host widgets. It does not provide the widget dashboard endpoint or the visual HUD.
 
 ## Build
 
-The GitHub Actions workflow validates the AIUI project with the Rokid AIX CLI and packages it as `RE-Vision-Voice-Assistant.aix`.
+GitHub Actions validates this project with the Rokid AIX CLI and packages it as `RE-Vision-Voice-Assistant.aix`.
 
 ## Import
 
 - Repository: `remorerus/Janus`
-- Branch: `fix/revision-ssh-runner-bridgelab-widgets-2026-12-12`
 - Project: `aiui/revision-voice`
 - Agent ID: `1ed8094566e1419186ef12da523676ba`
 
-The `.aix/agent-id` file targets the separately created Voice Assistant agent above. The package declares the three persistent Bridge Lab widgets: device status, Wi-Fi status, and ping history. It does not build or replace the Android Voice Bridge or Bridge Lab service APKs.
-
-After importing the AIX package, synchronize the AIUI resource to the Rokid glasses.
+The `.aix/agent-id` file targets the existing RE:Vision Voice Assistant agent. Import the AIX package and synchronize the AIUI resource to the Rokid glasses.

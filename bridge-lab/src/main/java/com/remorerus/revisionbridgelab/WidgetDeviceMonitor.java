@@ -56,6 +56,8 @@ final class WidgetDeviceMonitor {
     private volatile String syncState = "unavailable";
     private volatile long lastSyncAt;
     private ContentObserver observer;
+    private ConnectivityManager connectivityManager;
+    private ConnectivityManager.NetworkCallback networkCallback;
 
     private static final class AgentProbe {
         final int status;
@@ -94,6 +96,7 @@ final class WidgetDeviceMonitor {
         } catch (RuntimeException error) {
             Log.w(TAG, "Cannot register Janus device mirror observer", error);
         }
+        registerActiveNetworkObserver();
         worker.execute(this::refreshFromJanus);
         worker.scheduleWithFixedDelay(this::refreshFromJanus,
                 SYNC_INTERVAL_SECONDS, SYNC_INTERVAL_SECONDS, TimeUnit.SECONDS);
@@ -108,10 +111,50 @@ final class WidgetDeviceMonitor {
             catch (RuntimeException ignored) {}
             observer = null;
         }
+        if (connectivityManager != null && networkCallback != null) {
+            try { connectivityManager.unregisterNetworkCallback(networkCallback); }
+            catch (RuntimeException ignored) {}
+            networkCallback = null;
+        }
         worker.shutdownNow();
     }
 
-    private void refreshFromJanus() {
+    /** Re-read the already-confirmed RE:Vision device IP as soon as Android changes networks. */
+    private void registerActiveNetworkObserver() {
+        try {
+            connectivityManager = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (connectivityManager == null) return;
+            networkCallback = new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network network) {
+                    refreshAfterNetworkChange("available");
+                }
+                @Override public void onLost(Network network) {
+                    refreshAfterNetworkChange("lost");
+                }
+                @Override public void onLinkPropertiesChanged(Network network, LinkProperties properties) {
+                    refreshAfterNetworkChange("link_properties_changed");
+                }
+            };
+            connectivityManager.registerDefaultNetworkCallback(networkCallback);
+        } catch (RuntimeException error) {
+            networkCallback = null;
+            Log.w(TAG, "Cannot register active network observer", error);
+        }
+    }
+
+    private void refreshAfterNetworkChange(String reason) {
+        if (!started.get()) return;
+        worker.execute(() -> {
+            if (!started.get()) return;
+            BridgeDiag.log("DEVICE_MIRROR_NETWORK_CHANGE", "event=" + reason);
+            refreshFromJanus();
+        });
+    }
+
+    // Network callbacks, ContentObserver notifications and the periodic refresh can
+    // arrive together. Serialize Provider reads so a slower failed read cannot race
+    // a successful snapshot and overwrite its state.
+    private synchronized void refreshFromJanus() {
         if (!started.get()) return;
         try {
             Bundle response = resolver.call(DEVICES_URI, "read_devices_snapshot", null, null);
@@ -193,6 +236,11 @@ final class WidgetDeviceMonitor {
 
     private java.util.List<String> profileAddresses(JSONObject device) {
         java.util.LinkedHashSet<String> addresses = new java.util.LinkedHashSet<>();
+        // The IP currently shown above this device name in RE:Vision is the first
+        // live probe target. Use it only when RE:Vision marks that address current.
+        if (device.optBoolean("revisionDeviceIpCurrent", false)) {
+            addAddress(addresses, device.optString("revisionDeviceIp", ""));
+        }
         addAddress(addresses, device.optString("statusIp", ""));
         if (addresses.isEmpty()) addAddress(addresses, device.optString("broadcastAddress", ""));
         JSONArray profiles = device.optJSONArray("networkProfiles");
@@ -421,27 +469,19 @@ final class WidgetDeviceMonitor {
                             ? Long.MAX_VALUE : now - latestAt;
                     boolean statusFresh = latest != null && isStatusFresh(latestAt, now);
 
-                    String chosenAddress = latest == null ? "" : latest.optString("activeAddress", "").trim();
-                    boolean ipCurrent = latest != null && agentState == 1 && !chosenAddress.isEmpty();
-                    if (chosenAddress.isEmpty() && samples != null) {
-                        for (int n = samples.length() - 1; n >= 0; n--) {
-                            JSONObject sample = samples.optJSONObject(n);
-                            if (sample == null) continue;
-                            String lastKnown = sample.optString("activeAddress", "").trim();
-                            if (!lastKnown.isEmpty()) {
-                                chosenAddress = lastKnown;
-                                break;
-                            }
-                        }
-                    }
-                    if (chosenAddress.isEmpty()) {
-                        chosenAddress = item.optString("monitorAddress", "").trim();
-                        if (chosenAddress.isEmpty()) chosenAddress = item.optString("ip", "").trim();
-                    }
-
+                    // Display only the IP mirrored from RE:Vision's Device page.
+                    // Ping candidates and Windows Agent identity checks remain separate.
+                    String chosenAddress = item.optString("revisionDeviceIp", "").trim();
+                    boolean ipCurrent = item.optBoolean("revisionDeviceIpCurrent", false)
+                            && !chosenAddress.isEmpty();
+                    String ipSource = item.optString("revisionDeviceIpSource",
+                            chosenAddress.isEmpty() ? "unavailable" : "revision_device_status_board");
+                    item.put("revisionDeviceIp", chosenAddress);
+                    item.put("revisionDeviceIpCurrent", ipCurrent);
+                    item.put("revisionDeviceIpSource", ipSource);
                     item.put("ip", chosenAddress);
                     item.put("ipCurrent", ipCurrent);
-                    item.put("addressSource", ipCurrent ? "active_network_verified" : "last_known_or_configured");
+                    item.put("addressSource", ipSource);
                     item.put("pingState", pingState);
                     item.put("online", statusFresh && ("ok".equals(pingState)
                             || sshState == 1 || sshState == 2

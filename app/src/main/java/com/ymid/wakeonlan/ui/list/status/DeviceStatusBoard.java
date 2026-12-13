@@ -34,6 +34,11 @@ public final class DeviceStatusBoard {
     private final Map<Integer, Integer> agentStatus = new HashMap<>();
     private final Map<Integer, Long> serviceMeasuredAt = new HashMap<>();
     private final Map<Integer, String> lastActiveAddress = new HashMap<>();
+    private final Map<Integer, Long> lastActiveAddressMeasuredAt = new HashMap<>();
+    // LIST and MIRROR listeners can receive the same snapshot from one shared ping run.
+    // Retain the last object reference so the sample is recorded only once.
+    private final Map<Integer, DeviceStatusSnapshot> lastRecordedSnapshot = new HashMap<>();
+    private final Map<Integer, Long> lastRecordedSnapshotAt = new HashMap<>();
     private final Map<Integer, String> previousActiveAddress = new HashMap<>();
     private final Map<Integer, String> lastActiveMacAddress = new HashMap<>();
     private final Map<Integer, Long> wakeSentAt = new HashMap<>();
@@ -53,6 +58,14 @@ public final class DeviceStatusBoard {
 
     @MainThread
     public synchronized boolean record(int deviceId, DeviceStatusSnapshot snapshot) {
+        long nowElapsed = SystemClock.elapsedRealtime();
+        if (lastRecordedSnapshot.get(deviceId) == snapshot) {
+            Long recordedAt = lastRecordedSnapshotAt.get(deviceId);
+            if (recordedAt != null && nowElapsed - recordedAt < 1_000L) return false;
+        }
+        lastRecordedSnapshot.put(deviceId, snapshot);
+        lastRecordedSnapshotAt.put(deviceId, nowElapsed);
+
         DeviceStatus status = snapshot.getStatus();
         boolean addressChanged = false;
         if (status == DeviceStatus.ONLINE) {
@@ -68,6 +81,7 @@ public final class DeviceStatusBoard {
             String address = snapshot.getActiveAddress();
             if (address != null && !address.trim().isEmpty()) {
                 String previousAddress = lastActiveAddress.put(deviceId, address.trim());
+                lastActiveAddressMeasuredAt.put(deviceId, System.currentTimeMillis());
                 addressChanged = previousAddress != null && !previousAddress.equalsIgnoreCase(address.trim());
                 if (addressChanged) {
                     previousActiveAddress.put(deviceId, previousAddress.trim());
@@ -122,6 +136,12 @@ public final class DeviceStatusBoard {
 
     public synchronized String getLastActiveAddress(int deviceId) {
         return lastActiveAddress.get(deviceId);
+    }
+
+    /** Wall-clock time of the last successful active-address measurement. */
+    public synchronized long getLastActiveAddressMeasuredAt(int deviceId) {
+        Long value = lastActiveAddressMeasuredAt.get(deviceId);
+        return value == null ? 0L : value;
     }
 
     /** Previous endpoint in the most recent confirmed network transition, if any. */
