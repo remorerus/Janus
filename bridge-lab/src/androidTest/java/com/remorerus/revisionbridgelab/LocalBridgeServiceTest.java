@@ -55,7 +55,7 @@ public final class LocalBridgeServiceTest {
         AtomicReference<Integer> closeCode = new AtomicReference<>();
         AtomicReference<String> error = new AtomicReference<>();
         WebSocketClient client = new WebSocketClient(new URI(
-                "ws://127.0.0.1:38765/bridge?token=" + LocalBridgeService.LAB_TOKEN)) {
+                "ws://127.0.0.1:38765/?token=" + LocalBridgeService.LAB_TOKEN)) {
             @Override public void onOpen(ServerHandshake handshake) {
                 send("{\"type\":\"command\",\"command\":\"status\"}");
             }
@@ -308,7 +308,13 @@ public final class LocalBridgeServiceTest {
                     payloadLatch.countDown();
                 }
             }
-            @Override public void onClose(int code, String reason, boolean remote) {}
+            @Override public void onClose(int code, String reason, boolean remote) {
+                if (payloadLatch.getCount() > 0) {
+                    failure.set("WebSocket closed before " + topic + " payload: code=" + code
+                            + " reason=" + reason);
+                    payloadLatch.countDown();
+                }
+            }
             @Override public void onError(Exception error) {
                 failure.set(error.toString());
                 payloadLatch.countDown();
