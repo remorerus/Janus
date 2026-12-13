@@ -1,6 +1,8 @@
 package com.ymid.wakeonlan
 
 import android.app.Application
+import android.os.Build
+import android.os.Process
 import com.ymid.wakeonlan.config.RemoteConfigManager
 import com.ymid.wakeonlan.crash.CrashLogDirectory
 import com.ymid.wakeonlan.crash.CrashReporter
@@ -19,7 +21,15 @@ class JanusApplication : Application() {
         // The mirror Provider runs in its own lightweight process. Do not start
         // unrelated application services (especially Voice Bridge recovery) there.
         // This keeps cold widget reads independent from the interactive app process.
-        if (Application.getProcessName() == "$packageName:device_mirror") return
+        val processName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            Application.getProcessName()
+        } else {
+            runCatching {
+                java.io.File("/proc/" + Process.myPid() + "/cmdline").readText()
+                    .substringBefore('\u0000')
+            }.getOrNull()
+        }
+        if (processName == "$packageName:device_mirror") return
 
         // ContentProviders are published immediately after Application.onCreate().
         // Keep this method free of filesystem, Firebase/Crashlytics, service and
