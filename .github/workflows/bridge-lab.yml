@@ -134,6 +134,8 @@ jobs:
           SH
 
       - name: Run loopback instrumentation tests
+        id: instrumentation
+        continue-on-error: true
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
         uses: reactivecircus/android-emulator-runner@v2
@@ -227,3 +229,11 @@ jobs:
             bridge-lab/build/outputs/apk/diagnostic/bridge-lab-diagnostic.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Enforce emulator instrumentation result
+        if: always()
+        run: |
+          if [ "${{ steps.instrumentation.outcome }}" != "success" ]; then
+            echo "::error::Emulator instrumentation failed. Diagnostic APKs were uploaded for controlled device testing; the workflow remains failed."
+            exit 1
+          fi
