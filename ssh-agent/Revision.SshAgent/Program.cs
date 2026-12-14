@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text;
+using System.Diagnostics;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -8,10 +9,22 @@ namespace Revision.SshAgent;
 internal static class Program
 {
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
-        ApplicationConfiguration.Initialize();
-        Application.Run(new ManagerForm());
+        if (args.Any(x => string.Equals(x, "--legacy-manager", StringComparison.OrdinalIgnoreCase)))
+        {
+            ApplicationConfiguration.Initialize();
+            Application.Run(new ManagerForm());
+            return;
+        }
+
+        // The service's SSH manager supports the complete Windows Agent command schema.
+        // Keep the old WinForms editor available explicitly, but do not make it the default
+        // because its legacy model cannot safely round-trip newer media/window/hotkey fields.
+        Process.Start(new ProcessStartInfo("http://127.0.0.1:47831/ssh-manager")
+        {
+            UseShellExecute = true
+        });
     }
 }
 
