@@ -201,13 +201,32 @@ app.MapPost("/v1/ssh-manager/execute", async (HttpContext context) =>
 
 app.MapPost("/v1/ssh-manager/system-action", async (HttpContext context) =>
 {
-    // This endpoint is intentionally loopback-only. The authenticated SSH session
-    // is the transport; the Windows Agent service retains the privileged action
-    // implementation, including locking the active interactive console session.
+    // SSH carries the request, but the same paired-device HMAC authentication and
+    // replay protection used by /v1/command/{action} remain mandatory.
     if (!IsLocal(context)) return Results.NotFound();
 
+    var body = await new StreamReader(context.Request.Body).ReadToEndAsync();
+    var timestamp = context.Request.Headers["X-Revision-Time"].ToString();
+    var nonce = context.Request.Headers["X-Revision-Nonce"].ToString();
+    var signature = context.Request.Headers["X-Revision-Signature"].ToString();
+    var authError = config.ClientSecret is null
+        ? "not_paired"
+        : GetAuthenticationFailureReason(config.ClientSecret, context.Request.Method,
+            context.Request.Path, timestamp, nonce, body, signature);
+    if (authError is not null)
+        return Results.Json(new { error = authError }, statusCode: StatusCodes.Status401Unauthorized);
+
+    var now = DateTimeOffset.UtcNow;
+    foreach (var item in usedNonces.Where(x => now - x.Value > TimeSpan.FromMinutes(3)).ToArray())
+        usedNonces.TryRemove(item.Key, out _);
+    if (!usedNonces.TryAdd(nonce, now)) return Results.Unauthorized();
+
     Dictionary<string, string>? request;
-    try { request = await context.Request.ReadFromJsonAsync<Dictionary<string, string>>(); }
+    try
+    {
+        request = JsonSerializer.Deserialize<Dictionary<string, string>>(body,
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+    }
     catch { return Results.BadRequest(new { error = "Некорректный запрос системного действия." }); }
 
     if (request is null || !request.TryGetValue("action", out var action) ||
