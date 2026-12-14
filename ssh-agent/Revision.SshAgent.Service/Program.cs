@@ -21,7 +21,7 @@ var dataDir = Path.GetFullPath(string.IsNullOrWhiteSpace(configuredDataDir)
     ? Path.Combine(commonDataDir, "REVisionSshAgent") : configuredDataDir);
 Directory.CreateDirectory(dataDir);
 var configPath = Path.Combine(dataDir, "agent.json");
-var commandsPath = Path.Combine(dataDir, "commands.json");
+var commandsPath = Path.Combine(dataDir, "windows-commands.json");
 var configuredSshDataDir = Environment.GetEnvironmentVariable("REVISION_SSH_DATA_DIR");
 var sshDataDir = Path.GetFullPath(string.IsNullOrWhiteSpace(configuredSshDataDir)
     ? Path.Combine(commonDataDir, "REVisionSshAgent") : configuredSshDataDir);
@@ -140,6 +140,7 @@ app.MapPut("/v1/ssh-manager/commands", async (HttpContext context) =>
 app.MapPost("/v1/ssh-manager/execute", async (HttpContext context) =>
 {
     if (!IsLocal(context)) return Results.NotFound();
+    if (!IsAuthorizedSsh(context, sshServiceTokenPath)) return Results.Unauthorized();
     ExecuteRequest? request;
     try { request = await context.Request.ReadFromJsonAsync<ExecuteRequest>(); }
     catch { return Results.BadRequest(new { error = "Некорректный запрос SSH-команды." }); }
@@ -190,6 +191,36 @@ app.MapPost("/v1/ssh-manager/execute", async (HttpContext context) =>
             ? "exact" : "device-suffix")
         : "alias";
     return Results.Json(new { accepted = true, command = item.Name, phrase, matchedBy, executed = true });
+});
+
+app.MapPost("/v1/ssh-manager/system-action", async (HttpContext context) =>
+{
+    if (!IsLocal(context)) return Results.NotFound();
+    if (!IsAuthorizedSsh(context, sshServiceTokenPath)) return Results.Unauthorized();
+    SystemActionRequest? request;
+    try { request = await context.Request.ReadFromJsonAsync<SystemActionRequest>(); }
+    catch { return Results.BadRequest(new { error = "Некорректный запрос системного действия." }); }
+    var action = (request?.Action ?? "").Trim().ToLowerInvariant();
+    bool accepted;
+    if (action == "lock")
+        accepted = LockActiveConsoleSession();
+    else if (action is "shutdown" or "restart" or "cancel-shutdown")
+    {
+        var args = action switch
+        {
+            "shutdown" => "/s /t 0",
+            "restart" => "/r /t 0",
+            _ => "/a"
+        };
+        using var process = Process.Start(new ProcessStartInfo("shutdown.exe", args)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true
+        });
+        accepted = process is not null;
+    }
+    else return Results.BadRequest(new { error = "Unsupported SSH system action." });
+    return Results.Json(new { accepted, action, executedBy = "REVisionSshAgent" });
 });
 
 app.MapGet("/v1/manager/commands", (HttpContext context) =>
@@ -1346,6 +1377,21 @@ static bool LockActiveConsoleSession()
 static bool IsLocal(HttpContext context) =>
     context.Connection.RemoteIpAddress is not null && IPAddress.IsLoopback(context.Connection.RemoteIpAddress);
 
+static bool IsAuthorizedSsh(HttpContext context, string tokenPath)
+{
+    try
+    {
+        var header = context.Request.Headers.Authorization.ToString();
+        if (!header.StartsWith("Bearer ", StringComparison.Ordinal)) return false;
+        var supplied = Encoding.UTF8.GetBytes(header.Substring(7).Trim());
+        var expectedText = File.ReadAllText(tokenPath).Trim();
+        if (expectedText.Length < 32) return false;
+        var expected = Encoding.UTF8.GetBytes(expectedText);
+        return supplied.Length == expected.Length && CryptographicOperations.FixedTimeEquals(supplied, expected);
+    }
+    catch { return false; }
+}
+
 static bool IsPrivateLan(HttpContext context)
 {
     var address = context.Connection.RemoteIpAddress;
@@ -2148,3 +2194,5 @@ sealed record VoiceCorrectionRequest(string? HeardPhrase, string? CommandId);
 record PendingSshKeyRequest(string Id, string DeviceName, string DeviceId, string Username,
     string PublicKey, string Fingerprint, string RemoteAddress, DateTimeOffset CreatedUtc);
 
+
+sealed record SystemActionRequest(string? Action);
