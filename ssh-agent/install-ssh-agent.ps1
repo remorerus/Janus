@@ -1,7 +1,8 @@
 # Run elevated on STUDIO PC. This installs an independent SSH executor; it does not replace Windows Agent.
 $ErrorActionPreference = 'Stop'
 $installDir = Join-Path $env:ProgramFiles 'REVision SSH Agent'
-$dataDir = Join-Path $env:ProgramData 'REVisionSshAgent'
+$dataDir = Join-Path $env:ProgramData 'WinSshAgent'
+$legacyDataDir = Join-Path $env:ProgramData 'REVisionSshAgent'
 New-Item -ItemType Directory -Force -Path $installDir, $dataDir | Out-Null
 
 $installUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
