@@ -1,7 +1,7 @@
 name: Build RE:Vision SSH Agent
 on:
   push:
-    branches: [revision-voicebridge-tap-ssh-manager-2026-11-25, revision-win-ssh-web-manager-2026-11-25, revision-windows-agent-vnext-loopback-ci-2026-12-04, fix/revision-ssh-runner-bridgelab-widgets-2026-12-12]
+    branches: [revision-voicebridge-tap-ssh-manager-2026-11-25, revision-win-ssh-web-manager-2026-11-25, revision-windows-agent-vnext-loopback-ci-2026-12-04, fix/revision-ssh-runner-bridgelab-widgets-2026-12-12, feature/revision-ssh-full-windows-agent-migration-from-141]
     paths:
       - 'ssh-agent/**'
       - 'app/src/main/java/com/ymid/wakeonlan/voice/WinSshAgentClient.java'
@@ -15,15 +15,36 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - name: Publish standalone SSH Manager
+      - name: Publish SSH command manager UI
         shell: pwsh
         run: |
-          dotnet publish ssh-agent/Revision.SshAgent/Revision.SshAgent.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o ssh-agent/publish
-          Copy-Item ssh-agent/install-ssh-agent.ps1 ssh-agent/publish/
-          Copy-Item ssh-agent/uninstall-ssh-agent.ps1 ssh-agent/publish/
-          Copy-Item ssh-agent/run-ssh-command.ps1 ssh-agent/publish/
-          Copy-Item ssh-agent/README.md ssh-agent/publish/
-          Compress-Archive -Path ssh-agent/publish/* -DestinationPath ssh-agent/RE-Vision-SSH-Agent-win-x64.zip -Force
+          dotnet publish ssh-agent/Revision.SshAgent/Revision.SshAgent.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o ssh-agent/publish/manager
+          if ($LASTEXITCODE -ne 0) { throw "SSH manager publish failed: $LASTEXITCODE" }
+      - name: Publish independent SSH execution service
+        shell: pwsh
+        run: |
+          dotnet publish ssh-agent/Revision.SshAgent.Service/Revision.SshAgent.Service.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o ssh-agent/publish/service
+          if ($LASTEXITCODE -ne 0) { throw "SSH service publish failed: $LASTEXITCODE" }
+      - name: Assemble SSH Agent package
+        shell: pwsh
+        run: |
+          $package = 'ssh-agent/package'
+          New-Item -ItemType Directory -Force -Path $package | Out-Null
+          Copy-Item 'ssh-agent/publish/manager/Revision.SshAgent.exe' $package
+          Copy-Item 'ssh-agent/publish/service/Revision.SshAgent.Service.exe' $package
+          Copy-Item 'ssh-agent/run-ssh-command.ps1' $package
+          Copy-Item 'ssh-agent/install-ssh-agent.ps1' $package
+          Copy-Item 'ssh-agent/uninstall-ssh-agent.ps1' $package
+          Copy-Item 'ssh-agent/README.md' $package
+          @(
+            'RE:Vision independent Win SSH Agent'
+            ('Source commit: ' + $env:GITHUB_SHA)
+            'SSH executor service: REVisionSshAgent, loopback TCP 47831'
+            'Catalog: %ProgramData%\REVisionSshAgent\commands.json'
+            'SSH commands execute in the active Windows console session through the independent SSH service.'
+            'Windows Agent is retained for pairing/discovery only; SSH command execution does not call its API.'
+          ) | Set-Content -LiteralPath (Join-Path $package 'BUILD-MANIFEST.txt') -Encoding utf8
+          Compress-Archive -Path "$package/*" -DestinationPath 'ssh-agent/RE-Vision-SSH-Agent-win-x64.zip' -Force
       - uses: actions/upload-artifact@v4
         with:
           name: RE-Vision-SSH-Agent-win-x64
