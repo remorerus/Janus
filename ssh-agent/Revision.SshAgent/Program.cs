@@ -73,7 +73,6 @@ internal sealed class ManagerForm : Form
         _action.SelectedIndexChanged += (_, _) => UpdateEditorVisibility();
         AddField(left, "Путь к EXE / программе", _executable, ref y, 32);
         AddField(left, "Аргументы запуска (необязательно)", _arguments, ref y, 32);
-        AddField(left, "Рабочая папка (необязательно)", _workingDirectory, ref y, 32);
         AddField(left, "Имя процесса для закрытия без .exe", _processName, ref y, 32);
         AddLabel(left, "Оболочка сценария", 8, y); y += 26;
         _shell.SetBounds(8, y, 500, 30); _shell.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -87,7 +86,7 @@ internal sealed class ManagerForm : Form
         clear.Click += (_, _) => ClearEditor(); left.Controls.Add(clear);
         var delete = MakeButton("Удалить", 288, y, 100, 38, Color.FromArgb(153, 27, 27));
         delete.Click += (_, _) => DeleteSelected(); left.Controls.Add(delete);
-        var hint = new Label { Text = "Действия выполняются на Windows-компьютере от имени SSH-пользователя. Для запуска указывай полный путь к EXE; для закрытия/перезапуска — имя процесса. Используй только доверенные команды.", AutoSize = false, ForeColor = Color.Khaki };
+        var hint = new Label { Text = "Действия выполняются Windows Agent от имени пользователя Windows. Для запуска указывай полный путь к EXE; рабочая папка берётся из папки приложения. Для закрытия/перезапуска — имя процесса. Используй только доверенные команды.", AutoSize = false, ForeColor = Color.Khaki };
         hint.SetBounds(8, y + 50, 500, 65); left.Controls.Add(hint);
 
         var right = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12) }; split.Panel2.Controls.Add(right);
