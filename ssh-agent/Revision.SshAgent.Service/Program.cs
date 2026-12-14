@@ -130,7 +130,7 @@ app.MapPut("/v1/ssh-manager/commands", async (HttpContext context) =>
             return Results.BadRequest(new { error = "Укажи имя процесса или часть заголовка окна." });
 
         normalized.Add(new SshCommandEntry(id, name, phrase, kind, target, arguments, aliases,
-            item.Shell ?? "powershell", item.Command ?? ""));
+            item.Shell ?? "powershell", item.Command ?? "", item.WorkingDirectory ?? ""));
     }
 
     SshCommandCatalog.Save(sshCommandsPath, normalized);
@@ -179,7 +179,7 @@ app.MapPost("/v1/ssh-manager/execute", async (HttpContext context) =>
     else
     {
         var command = new AgentCommand(item.Id, item.Name, item.Phrase, item.Kind, item.Target,
-            item.Arguments, item.Aliases);
+            item.Arguments, item.Aliases, item.WorkingDirectory);
         executed = LaunchCatalogCommand(command);
     }
 
@@ -1292,7 +1292,10 @@ static bool LaunchCatalogCommand(AgentCommand command)
 
         string application;
         string commandLine;
-        string workingDirectory = Path.GetDirectoryName(target) ?? Environment.SystemDirectory;
+        string workingDirectory = !string.IsNullOrWhiteSpace(command.WorkingDirectory)
+            ? Path.GetFullPath(command.WorkingDirectory)
+            : Path.GetDirectoryName(target) ?? Environment.SystemDirectory;
+        if (!Directory.Exists(workingDirectory)) return false;
         if ((string.Equals(command.Kind, "app", StringComparison.OrdinalIgnoreCase) ||
              string.Equals(command.Kind, "restart", StringComparison.OrdinalIgnoreCase) ||
              string.Equals(command.Kind, "media", StringComparison.OrdinalIgnoreCase)) &&
@@ -1932,9 +1935,11 @@ static class NativeMethods
 
 sealed record SshCommandCatalogRequest(List<SshCommandInput>? Commands);
 sealed record SshCommandInput(string? Id, string? Name, string? Phrase, string? Kind, string? Target,
-    string? Arguments, List<string>? Aliases = null, string? Shell = null, string? Command = null);
+    string? Arguments, List<string>? Aliases = null, string? Shell = null, string? Command = null,
+    string? WorkingDirectory = null);
 sealed record SshCommandEntry(string Id, string Name, string Phrase, string Kind, string Target,
-    string Arguments, List<string>? Aliases = null, string? Shell = null, string? Command = null);
+    string Arguments, List<string>? Aliases = null, string? Shell = null, string? Command = null,
+    string? WorkingDirectory = null);
 
 sealed class SshCommandCatalog
 {
@@ -1968,6 +1973,7 @@ sealed class SshCommandCatalog
             var action = Value("action", "Action");
             var executable = Value("executable", "Executable");
             var processName = Value("processName", "ProcessName");
+            var workingDirectory = Value("workingDirectory", "WorkingDirectory");
 
             if (string.IsNullOrWhiteSpace(kind))
                 kind = action.ToLowerInvariant() switch
@@ -1998,7 +2004,7 @@ sealed class SshCommandCatalog
             result.Add(new SshCommandEntry(
                 string.IsNullOrWhiteSpace(id) ? Guid.NewGuid().ToString("N") : id,
                 name, phrase, kind, target, arguments, aliases,
-                string.IsNullOrWhiteSpace(shell) ? "powershell" : shell, command));
+                string.IsNullOrWhiteSpace(shell) ? "powershell" : shell, command, workingDirectory));
         }
         return result;
     }
@@ -2053,7 +2059,8 @@ sealed class SshCommandCatalog
                 verified.Where((item, index) => item.Id != commands[index].Id ||
                     item.Phrase != commands[index].Phrase || item.Kind != commands[index].Kind ||
                     item.Target != commands[index].Target || item.Arguments != commands[index].Arguments ||
-                    item.Command != commands[index].Command).Any())
+                    item.Command != commands[index].Command ||
+                    item.WorkingDirectory != commands[index].WorkingDirectory).Any())
                 throw new IOException("Контрольное чтение временного SSH-каталога не совпало с исходным списком.");
 
             var hadOriginal = File.Exists(path);
@@ -2089,7 +2096,7 @@ sealed record CommandCatalogRequest(List<AgentCommandInput>? Commands);
 sealed record AgentCommandInput(string? Name, string? Phrase, string? Kind, string? Target, string? Arguments,
     List<string>? Aliases = null, string? Id = null);
 sealed record AgentCommand(string Id, string Name, string Phrase, string Kind, string Target, string Arguments,
-    List<string>? Aliases = null);
+    List<string>? Aliases = null, string? WorkingDirectory = null);
 
 sealed class CommandCatalog
 {
