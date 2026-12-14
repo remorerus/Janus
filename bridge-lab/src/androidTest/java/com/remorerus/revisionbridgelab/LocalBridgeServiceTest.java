@@ -3,6 +3,8 @@ package com.remorerus.revisionbridgelab;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import org.java_websocket.client.WebSocketClient;
@@ -31,6 +33,19 @@ import static org.junit.Assert.*;
 @RunWith(AndroidJUnit4.class)
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 public final class LocalBridgeServiceTest {
+    @Test public void test00ADeviceAddressesMustBelongToTheActiveNetworkSubnet() throws Exception {
+        LinkProperties active = new LinkProperties();
+        active.addLinkAddress(new LinkAddress(InetAddress.getByName("192.168.137.1"), 24));
+        assertTrue("same active Wi-Fi subnet must be accepted",
+                WidgetDeviceMonitor.isAddressOnActiveNetwork("192.168.137.42", active));
+        assertFalse("address from previous Wi-Fi must be excluded",
+                WidgetDeviceMonitor.isAddressOnActiveNetwork("192.168.1.106", active));
+        assertFalse("unrelated subnet must be excluded",
+                WidgetDeviceMonitor.isAddressOnActiveNetwork("10.0.0.25", active));
+        assertFalse("no active link must never validate a saved IP",
+                WidgetDeviceMonitor.isAddressOnActiveNetwork("192.168.137.42", new LinkProperties()));
+    }
+
     @Test public void test00DashboardPresenceExpiresWhenMeasurementsBecomeStale() {
         long now = System.currentTimeMillis();
         assertTrue("fresh measurement must remain current",
