@@ -81,8 +81,9 @@ public final class DeviceNetworkProfiles {
                     if (local[i] != target[i]) { matches = false; break; }
                 }
                 if (matches && remaining > 0) {
-                    int mask = 0xff << (8 - remaining);
-                    matches = (local[whole] & mask) == (target[whole] & mask);
+                    int mask = (0xff << (8 - remaining)) & 0xff;
+                    matches = ((local[whole] & 0xff) & mask)
+                            == ((target[whole] & 0xff) & mask);
                 }
                 if (matches) return true;
             }
