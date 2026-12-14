@@ -18,7 +18,7 @@ Remove-Item -LiteralPath $shortcut -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $webShortcut -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $legacyShortcut -Force -ErrorAction SilentlyContinue
 if ($PurgeData) {
-    Remove-Item -LiteralPath (Join-Path $env:ProgramData 'REVisionSshAgent') -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath (Join-Path $env:ProgramData 'WinSshAgent') -Recurse -Force -ErrorAction SilentlyContinue
 }
 Write-Host 'RE:Vision SSH Agent service and manager removed.'
-if (-not $PurgeData) { Write-Host 'The saved SSH command catalog and service token were preserved.' }
+if (-not $PurgeData) { Write-Host 'The canonical WinSshAgent command catalog and service token were preserved. The legacy REVisionSshAgent directory was not touched.' }
