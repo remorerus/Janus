@@ -1381,7 +1381,7 @@ static bool IsAuthorizedSsh(HttpContext context, string tokenPath)
 {
     try
     {
-        var header = context.Request.Headers.Authorization.ToString();
+        var header = context.Request.Headers["Authorization"].ToString();
         if (!header.StartsWith("Bearer ", StringComparison.Ordinal)) return false;
         var supplied = Encoding.UTF8.GetBytes(header.Substring(7).Trim());
         var expectedText = File.ReadAllText(tokenPath).Trim();
