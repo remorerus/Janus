@@ -1048,6 +1048,45 @@ public final class WindowsAgentClient {
         return executePhrase(context, device.deviceId, phrase, alternatives);
     }
 
+    /**
+     * Creates a short-lived HMAC authorization for a system action that will be
+     * transported to the selected PC over SSH and submitted to its loopback API.
+     * The paired Windows Agent secret never leaves this method.
+     */
+    public static JSONObject sshSystemActionAuthorization(Context context, String deviceName,
+            String action) throws Exception {
+        if (!"lock".equals(action) && !"restart".equals(action))
+            throw new IllegalArgumentException("Недопустимая SSH-команда Windows.");
+        if (deviceName == null || deviceName.trim().isEmpty())
+            throw new IllegalArgumentException("Не указано имя сопряжённого Windows Agent.");
+
+        com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity device =
+                resolveRegisteredDevice(context, deviceName);
+        if (device == null || !device.enabled || Strings.isNullOrEmpty(device.clientSecret))
+            throw new IllegalStateException("Для компьютера «" + deviceName
+                    + "» нет активного сопряжения Windows Agent.");
+
+        String path = "/v1/ssh-manager/system-action";
+        String body = new JSONObject().put("action", action).toString();
+        long timestamp = System.currentTimeMillis() / 1000L;
+        byte[] nonceBytes = new SecureRandom().generateSeed(16);
+        String nonce = Base64.encodeToString(nonceBytes, Base64.NO_WRAP | Base64.URL_SAFE);
+        String payload = "POST\n" + path + "\n" + timestamp + "\n" + nonce + "\n" + body;
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(Base64.decode(device.clientSecret, Base64.DEFAULT), "HmacSHA256"));
+        String signature = Base64.encodeToString(mac.doFinal(payload.getBytes(StandardCharsets.UTF_8)),
+                Base64.NO_WRAP);
+
+        JSONObject result = new JSONObject();
+        result.put("path", path);
+        result.put("body", body);
+        result.put("timestamp", Long.toString(timestamp));
+        result.put("nonce", nonce);
+        result.put("signature", signature);
+        result.put("deviceId", device.deviceId);
+        return result;
+    }
+
     public static JSONObject commandForDeviceName(Context context, String deviceName, String action) throws Exception {
         if (deviceName == null || deviceName.trim().isEmpty()) {
             com.ymid.wakeonlan.persistence.entities.WindowsAgentDeviceEntity defaultDevice =
