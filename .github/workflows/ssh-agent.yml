@@ -48,7 +48,7 @@ jobs:
             'SSH executor service: REVisionSshAgent, loopback TCP 47831'
             'Catalog: %ProgramData%\WinSshAgent\commands.json'
             'SSH commands execute in the active Windows console session through the independent SSH service.'
-            'Windows Agent is retained for pairing/discovery only; SSH command execution does not call its API.'
+            'Windows Agent discovery may resolve the paired PC address; SSH command execution does not call its command-execution endpoints.'
           ) | Set-Content -LiteralPath (Join-Path $package 'BUILD-MANIFEST.txt') -Encoding utf8
           Compress-Archive -Path "$package/*" -DestinationPath 'ssh-agent/RE-Vision-SSH-Agent-win-x64.zip' -Force
       - uses: actions/upload-artifact@v4
