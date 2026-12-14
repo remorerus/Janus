@@ -45,8 +45,13 @@ try {
     }
     catch {
         $statusCode = 0
-        if ($_.Exception.Response) { $statusCode = [int]$_.Exception.Response.StatusCode }
-        if ($statusCode -eq 401) { $systemActionRejected = $true } else { throw }
+        if ($_.Exception.Response) {
+            try { $statusCode = [int]$_.Exception.Response.StatusCode } catch { }
+        }
+        $errorBody = [string]$_.ErrorDetails.Message
+        if ($statusCode -eq 401 -or $errorBody -match '"error"\s*:\s*"not_paired"') {
+            $systemActionRejected = $true
+        } else { throw }
     }
     if (-not $systemActionRejected) {
         throw 'SSH system-action endpoint accepted an unsigned request.'
