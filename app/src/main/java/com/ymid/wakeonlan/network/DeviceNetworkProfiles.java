@@ -2,6 +2,7 @@ package com.ymid.wakeonlan.network;
 
 import com.ymid.wakeonlan.persistence.models.Device;
 import android.net.LinkProperties;
+import android.net.LinkAddress;
 import android.net.RouteInfo;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -49,6 +50,44 @@ public final class DeviceNetworkProfiles {
             }
         }
         return new ArrayList<>(values);
+    }
+
+    /**
+     * Retain only endpoints inside a directly attached subnet of the current Android network.
+     * Saved profiles from another Wi-Fi are candidates for future use, never proof of presence now.
+     */
+    public static List<String> addressesOnActiveNetwork(List<String> candidates, LinkProperties properties) {
+        LinkedHashSet<String> active = new LinkedHashSet<>();
+        if (candidates == null || properties == null) return new ArrayList<>(active);
+        for (String candidate : candidates) {
+            if (isAddressOnActiveNetwork(candidate, properties)) active.add(candidate);
+        }
+        return new ArrayList<>(active);
+    }
+
+    public static boolean isAddressOnActiveNetwork(String address, LinkProperties properties) {
+        if (!hasText(address) || properties == null) return false;
+        try {
+            byte[] target = InetAddress.getByName(address.trim()).getAddress();
+            for (LinkAddress link : properties.getLinkAddresses()) {
+                if (link == null || link.getAddress() == null) continue;
+                byte[] local = link.getAddress().getAddress();
+                int prefix = link.getPrefixLength();
+                if (prefix <= 0 || prefix > local.length * 8 || local.length != target.length) continue;
+                int whole = prefix / 8;
+                int remaining = prefix % 8;
+                boolean matches = true;
+                for (int i = 0; i < whole; i++) {
+                    if (local[i] != target[i]) { matches = false; break; }
+                }
+                if (matches && remaining > 0) {
+                    int mask = 0xff << (8 - remaining);
+                    matches = (local[whole] & mask) == (target[whole] & mask);
+                }
+                if (matches) return true;
+            }
+        } catch (Exception ignored) { }
+        return false;
     }
 
     /**
