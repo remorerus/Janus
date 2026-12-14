@@ -67,7 +67,7 @@ jobs:
           if (-not (Test-Path -LiteralPath $iscc)) { throw "Inno Setup compiler not found: $iscc" }
           & $iscc "/O$env:GITHUB_WORKSPACE\windows-agent\artifacts" windows-agent/Revision.WindowsAgent-Setup.iss
           if ($LASTEXITCODE -ne 0) { throw "Production installer compilation failed: $LASTEXITCODE" }
-          $setup = 'windows-agent/artifacts/RE-Vision-Windows-Agent-Setup.exe'
+          $setup = 'windows-agent/artifacts/RE-Vision-Windows-Agent-SSH-Setup.exe'
           if (-not (Test-Path -LiteralPath $setup)) { throw "Production installer was not created: $setup" }
           $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
           Set-Content -LiteralPath ($setup + '.sha256') -Value ($hash + '  ' + [IO.Path]::GetFileName($setup)) -Encoding ASCII
@@ -116,8 +116,8 @@ jobs:
           path: |
             windows-agent/artifacts/RE-Vision-Windows-Agent-vNext-Setup-win-x64.exe
             windows-agent/artifacts/RE-Vision-Windows-Agent-vNext-Setup-win-x64.exe.sha256
-            windows-agent/artifacts/RE-Vision-Windows-Agent-Setup.exe
-            windows-agent/artifacts/RE-Vision-Windows-Agent-Setup.exe.sha256
+            windows-agent/artifacts/RE-Vision-Windows-Agent-SSH-Setup.exe
+            windows-agent/artifacts/RE-Vision-Windows-Agent-SSH-Setup.exe.sha256
             windows-agent/artifacts/RE-Vision-Windows-Agent-vNext-Test-win-x64.zip
             windows-agent/artifacts/RE-Vision-Windows-Agent-vNext-Test-win-x64.zip.sha256
           if-no-files-found: error
