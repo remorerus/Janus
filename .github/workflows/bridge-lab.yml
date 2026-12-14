@@ -15,6 +15,7 @@ on:
       - fix/revision-visual-voice-split-2026-12-12
       - fix/bridgelab-live-agent-route-freshness-2026-12-12
       - fix/revision-widget-use-device-screen-active-ip-2026-12-13
+      - fix/bridgelab-current-network-presence-2026-12-14
     paths:
       - "app/**"
       - "bridge-lab/**"
@@ -105,6 +106,80 @@ jobs:
             echo "- Four AppActionsFulfillmentTest cases may fail when MavenArtifactFetcher cannot download its external test dependency; this is separate from Bridge Lab compilation."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Prepare signing key for paired Release APKs
+        env:
+          SIGNING_BUNDLE: ${{ secrets.REVISION_SIGNING_BUNDLE }}
+        run: |
+          python3 - <<'PY'
+          import base64, os, pathlib
+          raw = os.environ.get("SIGNING_BUNDLE", "")
+          if not raw.strip():
+              raise SystemExit("Missing GitHub Actions secret: REVISION_SIGNING_BUNDLE")
+          values = {}
+          for line in raw.splitlines():
+              if "=" in line:
+                  key, value = line.split("=", 1)
+                  values[key.strip()] = value.strip()
+          required = ("KEYSTORE_BASE64", "KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD")
+          missing = [key for key in required if not values.get(key)]
+          if missing:
+              raise SystemExit("Signing bundle is missing required fields: " + ", ".join(missing))
+          key_path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "revision-signing.jks"
+          key_path.write_bytes(base64.b64decode(values["KEYSTORE_BASE64"], validate=True))
+          for key in required[1:]:
+              print("::add-mask::" + values[key])
+          commands = [
+              "UPLOAD_KEYSTORE_PATH=" + str(key_path),
+              "KEYSTORE_PASSWORD=" + values["KEYSTORE_PASSWORD"],
+              "KEY_ALIAS=" + values["KEY_ALIAS"],
+              "KEY_PASSWORD=" + values["KEY_PASSWORD"],
+          ]
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+              env_file.write("\n".join(commands) + "\n")
+          PY
+          test -s "$RUNNER_TEMP/revision-signing.jks"
+
+      - name: Build signed Release APKs
+        run: |
+          ./gradlew --no-daemon :app:assembleRelease :bridge-lab:assembleRelease \
+            -PUPLOAD_KEYSTORE_PATH="$UPLOAD_KEYSTORE_PATH" \
+            -PKEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" \
+            -PKEY_ALIAS="$KEY_ALIAS" \
+            -PKEY_PASSWORD="$KEY_PASSWORD"
+
+      - name: Verify paired Release APKs
+        run: |
+          test -s app/build/outputs/apk/release/app-release.apk
+          test -s bridge-lab/build/outputs/apk/release/bridge-lab-release.apk
+          ls -lh app/build/outputs/apk/release/app-release.apk bridge-lab/build/outputs/apk/release/bridge-lab-release.apk
+          AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -n 1)"
+          APP_ID="$("$AAPT" dump badging app/build/outputs/apk/release/app-release.apk | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p")"
+          LAB_ID="$("$AAPT" dump badging bridge-lab/build/outputs/apk/release/bridge-lab-release.apk | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p")"
+          test "$APP_ID" = "com.ymid.wakeonlan"
+          test "$LAB_ID" = "com.remorerus.revisionbridgelab.experimental"
+
+      - name: Verify release APK signing identity
+        run: |
+          APP_APK="app/build/outputs/apk/release/app-release.apk"
+          LAB_APK="bridge-lab/build/outputs/apk/release/bridge-lab-release.apk"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          APP_CERT="$("$APKSIGNER" verify --print-certs "$APP_APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1)"
+          LAB_CERT="$("$APKSIGNER" verify --print-certs "$LAB_APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1)"
+          test -n "$APP_CERT"
+          test -n "$LAB_CERT"
+          test "$APP_CERT" = "$LAB_CERT"
+
+      - name: Upload paired Release APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: RE-Vision-Bridge-Lab-Device-Mirror-Release
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            bridge-lab/build/outputs/apk/release/bridge-lab-release.apk
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Prepare emulator instrumentation runner
         run: |
           mkdir -p .github/scripts
@@ -153,76 +228,3 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Prepare signing key for paired Diagnostic APKs
-        env:
-          SIGNING_BUNDLE: ${{ secrets.REVISION_SIGNING_BUNDLE }}
-        run: |
-          python3 - <<'PY'
-          import base64, os, pathlib
-          raw = os.environ.get("SIGNING_BUNDLE", "")
-          if not raw.strip():
-              raise SystemExit("Missing GitHub Actions secret: REVISION_SIGNING_BUNDLE")
-          values = {}
-          for line in raw.splitlines():
-              if "=" in line:
-                  key, value = line.split("=", 1)
-                  values[key.strip()] = value.strip()
-          required = ("KEYSTORE_BASE64", "KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD")
-          missing = [key for key in required if not values.get(key)]
-          if missing:
-              raise SystemExit("Signing bundle is missing required fields: " + ", ".join(missing))
-          key_path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "revision-signing.jks"
-          key_path.write_bytes(base64.b64decode(values["KEYSTORE_BASE64"], validate=True))
-          for key in required[1:]:
-              print("::add-mask::" + values[key])
-          commands = [
-              "UPLOAD_KEYSTORE_PATH=" + str(key_path),
-              "KEYSTORE_PASSWORD=" + values["KEYSTORE_PASSWORD"],
-              "KEY_ALIAS=" + values["KEY_ALIAS"],
-              "KEY_PASSWORD=" + values["KEY_PASSWORD"],
-          ]
-          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
-              env_file.write("\n".join(commands) + "\n")
-          PY
-          test -s "$RUNNER_TEMP/revision-signing.jks"
-
-      - name: Build signed Diagnostic APKs
-        run: |
-          ./gradlew --no-daemon :app:assembleDiagnostic :bridge-lab:assembleDiagnostic \
-            -PUPLOAD_KEYSTORE_PATH="$UPLOAD_KEYSTORE_PATH" \
-            -PKEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" \
-            -PKEY_ALIAS="$KEY_ALIAS" \
-            -PKEY_PASSWORD="$KEY_PASSWORD"
-
-      - name: Verify paired Diagnostic APKs
-        run: |
-          test -s app/build/outputs/apk/diagnostic/app-diagnostic.apk
-          test -s bridge-lab/build/outputs/apk/diagnostic/bridge-lab-diagnostic.apk
-          ls -lh app/build/outputs/apk/diagnostic/app-diagnostic.apk bridge-lab/build/outputs/apk/diagnostic/bridge-lab-diagnostic.apk
-          AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -n 1)"
-          APP_ID="$("$AAPT" dump badging app/build/outputs/apk/diagnostic/app-diagnostic.apk | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p")"
-          LAB_ID="$("$AAPT" dump badging bridge-lab/build/outputs/apk/diagnostic/bridge-lab-diagnostic.apk | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p")"
-          test "$APP_ID" = "com.ymid.wakeonlan.diagnostic"
-          test "$LAB_ID" = "com.remorerus.revisionbridgelab.experimental"
-
-      - name: Verify diagnostic APK signing identity
-        run: |
-          APP_APK="app/build/outputs/apk/diagnostic/app-diagnostic.apk"
-          LAB_APK="bridge-lab/build/outputs/apk/diagnostic/bridge-lab-diagnostic.apk"
-          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
-          test -x "$APKSIGNER"
-          APP_CERT="$("$APKSIGNER" verify --print-certs "$APP_APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1)"
-          LAB_CERT="$("$APKSIGNER" verify --print-certs "$LAB_APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1)"
-          test -n "$APP_CERT"
-          test -n "$LAB_CERT"
-          test "$APP_CERT" = "$LAB_CERT"
-
-      - name: Upload paired Diagnostic APKs
-        uses: actions/upload-artifact@v4
-        with:
-          name: RE-Vision-Bridge-Lab-Device-Mirror-Diagnostic
-          path: |
-            app/build/outputs/apk/diagnostic/app-diagnostic.apk
-            bridge-lab/build/outputs/apk/diagnostic/bridge-lab-diagnostic.apk
-          if-no-files-found: error
-          retention-days: 14
