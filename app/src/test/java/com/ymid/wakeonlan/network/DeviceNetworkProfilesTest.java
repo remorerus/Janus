@@ -28,6 +28,13 @@ public final class DeviceNetworkProfilesTest {
         assertEquals("192.168.137.42", candidates.get(0));
     }
 
+    @Test public void partialSubnetPrefixesAreComparedCorrectly() throws Exception {
+        LinkProperties active = new LinkProperties();
+        active.addLinkAddress(new LinkAddress(InetAddress.getByName("192.168.137.1"), 26));
+        assertTrue(DeviceNetworkProfiles.isAddressOnActiveNetwork("192.168.137.63", active));
+        assertFalse(DeviceNetworkProfiles.isAddressOnActiveNetwork("192.168.137.65", active));
+    }
+
     @Test public void sameSubnetAddressMeasuredBeforeWifiSwitchIsStillNotCurrent() throws Exception {
         LinkProperties active = new LinkProperties();
         active.addLinkAddress(new LinkAddress(InetAddress.getByName("192.168.137.1"), 24));
