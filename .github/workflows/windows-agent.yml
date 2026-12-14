@@ -9,6 +9,7 @@ on:
     paths:
       - 'windows-agent/**'
       - 'ssh-agent/run-ssh-command.ps1'
+      - 'ssh-agent/install-ssh-agent.ps1'
       - '.github/workflows/windows-agent.yml'
   workflow_dispatch:
 
@@ -58,6 +59,8 @@ jobs:
           Copy-Item windows-agent/install-ssh-public-key.ps1 windows-agent/publish/
           if (-not (Test-Path windows-agent/publish/ssh-agent/Revision.SshAgent.Service.exe)) { throw "Independent SSH executor is missing from the installer payload." }
           if (-not (Test-Path windows-agent/publish/ssh-agent/install-ssh-agent.ps1)) { throw "SSH installer script is missing from the installer payload." }
+          $runner = Get-Content windows-agent/publish/ssh-agent/run-ssh-command.ps1 -Raw
+          if (-not $runner.Contains("ParameterSetName = 'SystemAction'") -or -not $runner.Contains('[string]$SystemAction')) { throw "SSH runner is missing the SystemAction parameter required by Android system commands." }
 
       - name: Build production Windows Agent installer
         shell: pwsh
