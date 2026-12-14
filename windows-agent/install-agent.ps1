@@ -40,10 +40,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not set Win SSH Agent catalog permission
 
 $legacyCatalog = Join-Path $env:ProgramData 'REVisionSshAgent\commands.json'
 $newCatalog = Join-Path $sshDataDir 'commands.json'
-if (-not (Test-Path $newCatalog) -and (Test-Path $legacyCatalog)) {
-    Copy-Item -LiteralPath $legacyCatalog -Destination $newCatalog
-    Write-Host 'Imported existing SSH command catalog into Win SSH Agent.' -ForegroundColor Green
-}
+# SSH catalog migration is handled by the independent SSH Agent installer.
+# It merges canonical and legacy catalogs with backups; do not overwrite either here.
 
 if (Test-Path $zip) {
     Expand-Archive -Path $zip -DestinationPath $installDir -Force
@@ -88,7 +86,8 @@ $pairingFile = Join-Path $dataDir 'agent.pairing-code.txt'
 Write-Host 'Windows Agent service installed and running. Existing pairing data was preserved.' -ForegroundColor Green
 Write-Host "Pairing code file: $pairingFile"
 if (Test-Path $pairingFile) { Write-Host 'A pairing-code file exists. Check pairing status in the local manager; do not share the code.' }
-Write-Host 'RE:Vision unified manager: http://127.0.0.1:47821/manager (Windows Agent + SSH tabs)' -ForegroundColor Green
+Write-Host 'Windows Agent manager: http://127.0.0.1:47821/manager' -ForegroundColor Green
+Write-Host 'Separate SSH Agent manager: http://127.0.0.1:47821/ssh-manager' -ForegroundColor Green
 Write-Host "Win SSH Agent command catalog: $newCatalog"
 Write-Warning 'SSH execution requires Windows OpenSSH Server, the RE:Vision public key in authorized_keys for the SSH login account, and a generated private key retained in Android Keystore.'
 $sshInstaller = Join-Path $PSScriptRoot 'ssh-agent\install-ssh-agent.ps1'
