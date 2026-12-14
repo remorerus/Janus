@@ -74,8 +74,8 @@ public final class WinSshAgentClient {
         int port = device.sshPort == null || device.sshPort < 1 ? 22 : device.sshPort;
 
         // AIUI keeps the selected target separate from command text. Append the paired
-        // Agent display name for routing; Windows Agent strips this exact suffix before
-        // catalog matching, so saved Phrase fields remain short and device-independent.
+        // Agent display name for routing; the independent SSH service strips this exact
+        // suffix before catalog matching, so saved Phrase fields remain short and device-independent.
         String commandPhrase = appendDeviceNameToPhrase(phrase, targetName);
         String encodedPhrase = Base64.encodeToString(commandPhrase.getBytes(StandardCharsets.UTF_8),
                 Base64.NO_WRAP | Base64.URL_SAFE);
