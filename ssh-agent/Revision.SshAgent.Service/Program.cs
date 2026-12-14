@@ -24,7 +24,7 @@ var configPath = Path.Combine(dataDir, "agent.json");
 var commandsPath = Path.Combine(dataDir, "windows-commands.json");
 var configuredSshDataDir = Environment.GetEnvironmentVariable("REVISION_SSH_DATA_DIR");
 var sshDataDir = Path.GetFullPath(string.IsNullOrWhiteSpace(configuredSshDataDir)
-    ? Path.Combine(commonDataDir, "REVisionSshAgent") : configuredSshDataDir);
+    ? Path.Combine(commonDataDir, "WinSshAgent") : configuredSshDataDir);
 Directory.CreateDirectory(sshDataDir);
 var sshCommandsPath = Path.Combine(sshDataDir, "commands.json");
 var sshServiceTokenPath = Path.Combine(sshDataDir, "service.token");
@@ -1527,7 +1527,7 @@ button{border:0;border-radius:8px;padding:10px 14px;background:#2563eb;color:whi
 <div class="actions"><button onclick="saveEditor()">Сохранить команду</button><button class="secondary" onclick="clearEditor()">Новая команда</button></div><div class="status" id="status"></div>
 <div class="note">Команды выполняются по SSH от имени указанного Windows-пользователя. Добавляй только доверенные приложения и действия.</div>
 </section>
-<section class="panel"><h2>Сохранённые SSH-команды</h2><div id="commands" class="muted">Загрузка…</div><button onclick="saveAll()">Сохранить каталог</button><button class="secondary" onclick="loadCommands()">Обновить список</button><div class="muted" style="margin-top:14px;font-size:12px">Файл: %ProgramData%\\REVisionSshAgent\\commands.json</div></section>
+<section class="panel"><h2>Сохранённые SSH-команды</h2><div id="commands" class="muted">Загрузка…</div><button onclick="saveAll()">Сохранить каталог</button><button class="secondary" onclick="loadCommands()">Обновить список</button><div class="muted" style="margin-top:14px;font-size:12px">Файл: %ProgramData%\\WinSshAgent\\commands.json</div></section>
 </main>
 <script>
 let commands=[],editingId=null,catalogLoaded=false;
