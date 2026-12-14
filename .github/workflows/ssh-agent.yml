@@ -45,7 +45,7 @@ jobs:
             'RE:Vision independent Win SSH Agent'
             ('Source commit: ' + $env:GITHUB_SHA)
             'SSH executor service: REVisionSshAgent, loopback TCP 47831'
-            'Catalog: %ProgramData%\REVisionSshAgent\commands.json'
+            'Catalog: %ProgramData%\WinSshAgent\commands.json'
             'SSH commands execute in the active Windows console session through the independent SSH service.'
             'Windows Agent is retained for pairing/discovery only; SSH command execution does not call its API.'
           ) | Set-Content -LiteralPath (Join-Path $package 'BUILD-MANIFEST.txt') -Encoding utf8
