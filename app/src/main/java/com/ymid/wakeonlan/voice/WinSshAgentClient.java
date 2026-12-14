@@ -110,6 +110,73 @@ public final class WinSshAgentClient {
         throw lastError == null ? new IllegalStateException("No SSH route is available.") : lastError;
     }
 
+    /**
+     * Runs one of the existing built-in Windows system actions over the selected
+     * device's SSH connection. The loopback Windows Agent endpoint preserves the
+     * active-console lock implementation; no SSH catalog/UI command is created.
+     */
+    public static JSONObject executeSystemAction(Context context, Device device, String action) throws Exception {
+        if (device == null) throw new IllegalArgumentException("Компьютер не выбран.");
+        if (!"lock".equals(action) && !"restart".equals(action))
+            throw new IllegalArgumentException("Недопустимое системное действие Windows.");
+
+        String host = device.sshAddress == null || device.sshAddress.trim().isEmpty()
+                ? device.statusIp : device.sshAddress;
+        if (host == null || host.trim().isEmpty())
+            throw new IllegalStateException("Для выбранного компьютера не указан SSH-адрес.");
+        if (device.sshUsername == null || device.sshUsername.trim().isEmpty())
+            throw new IllegalStateException("Для выбранного компьютера не указано имя SSH-пользователя.");
+        if (device.sshKeyAlias == null || device.sshKeyAlias.trim().isEmpty())
+            throw new IllegalStateException("Для выбранного компьютера не создан SSH-ключ.");
+        int port = device.sshPort == null || device.sshPort < 1 ? 22 : device.sshPort;
+
+        String script = "$body = @{ action = '" + action + "' } | ConvertTo-Json -Compress; "
+                + "$result = Invoke-RestMethod -Uri 'http://127.0.0.1:47821/v1/ssh-manager/system-action' "
+                + "-Method Post -ContentType 'application/json' -Body $body -TimeoutSec 10; "
+                + "if ($result.accepted -ne $true) { throw ('RE:Vision did not accept " + action + ": ' + $result.error) }; "
+                + "$result | ConvertTo-Json -Compress";
+        String encodedScript = Base64.encodeToString(
+                script.getBytes(StandardCharsets.UTF_16LE), Base64.NO_WRAP);
+        String remoteCommand = "powershell.exe -NoProfile -NonInteractive -EncodedCommand " + encodedScript;
+
+        TofuHostKeyVerifier verifier = new TofuHostKeyVerifier(context);
+        DefaultConfig config = new DefaultConfig();
+        config.setKeyAlgorithms(com.ymid.wakeonlan.security.KeystoreEcdsaSignature.replaceIn(config.getKeyAlgorithms()));
+        try (SSHClient client = new SSHClient(config)) {
+            client.addHostKeyVerifier(verifier);
+            client.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            client.connect(host.trim(), port);
+            client.authPublickey(device.sshUsername.trim(), new AndroidKeyStoreKeyProvider(device.sshKeyAlias));
+            try (Session session = client.startSession()) {
+                Session.Command command = session.exec(remoteCommand);
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                copyLimited(command.getInputStream(), output);
+                command.join(COMMAND_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+                Integer exit = command.getExitStatus();
+                String resultText = output.toString(StandardCharsets.UTF_8.name()).trim();
+                if (exit == null || exit != 0)
+                    throw new IllegalStateException(resultText.isEmpty()
+                            ? "SSH системное действие завершилось с ошибкой."
+                            : resultText);
+                JSONObject response = new JSONObject(resultText);
+                if (!response.optBoolean("accepted", false))
+                    throw new IllegalStateException("Windows Agent не подтвердил системное действие.");
+                response.put("ok", true);
+                response.put("connectedHost", host.trim());
+                response.put("device", device.name == null ? "" : device.name);
+                return response;
+            }
+        } catch (Exception error) {
+            TofuHostKeyVerifier.Mismatch mismatch = verifier.getMismatch();
+            if (mismatch != null) {
+                throw new IllegalStateException("SSH host key changed for " + mismatch.getHost()
+                        + ". Stored fingerprint: " + mismatch.getStoredFingerprint()
+                        + "; presented fingerprint: " + mismatch.getPresentedFingerprint(), error);
+            }
+            throw error;
+        }
+    }
+
     private static String normalizeName(String value) {
         return value == null ? "" : value.toLowerCase(java.util.Locale.ROOT)
                 .replace('ё', 'е').replaceAll("[^a-zа-я0-9]", "");
