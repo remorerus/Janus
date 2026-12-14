@@ -25,6 +25,11 @@ jobs:
         run: |
           dotnet publish ssh-agent/Revision.SshAgent.Service/Revision.SshAgent.Service.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o ssh-agent/publish/service
           if ($LASTEXITCODE -ne 0) { throw "SSH service publish failed: $LASTEXITCODE" }
+      - name: Smoke-test independent SSH execution service
+        shell: pwsh
+        run: |
+          & 'ssh-agent/Service-Smoke-Test.ps1' -ExePath 'ssh-agent/publish/service/Revision.SshAgent.Service.exe'
+          if (-not $?) { throw 'SSH service smoke test failed.' }
       - name: Assemble SSH Agent package
         shell: pwsh
         run: |
