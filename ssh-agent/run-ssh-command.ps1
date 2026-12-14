@@ -1,12 +1,23 @@
 param(
     [Parameter(Mandatory = $true)]
-    [ValidatePattern('^[A-Za-z0-9_-]{4,512}$')]
+    # Accept both standard Base64 (+ / =) and URL-safe Base64 (- _), including optional padding.
+    [ValidatePattern('^[A-Za-z0-9+/_=-]{4,8192}$')]
     [string]$PhraseBase64
 )
 $ErrorActionPreference = 'Stop'
 $encoded = $PhraseBase64.Replace('-', '+').Replace('_', '/')
-switch ($encoded.Length % 4) { 2 { $encoded += '==' } 3 { $encoded += '=' } }
-$phrase = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($encoded)).Trim()
+switch ($encoded.Length % 4) {
+    0 { }
+    2 { $encoded += '==' }
+    3 { $encoded += '=' }
+    1 { throw 'Invalid Base64 length for voice phrase.' }
+}
+try {
+    $phrase = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($encoded)).Trim()
+}
+catch {
+    throw 'PhraseBase64 is not valid Base64.'
+}
 if ([string]::IsNullOrWhiteSpace($phrase)) { throw 'Empty voice phrase.' }
 
 # Windows Agent owns the SSH catalog and launches UI actions in the active desktop session.
