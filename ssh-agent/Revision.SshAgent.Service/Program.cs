@@ -853,8 +853,10 @@ app.Run();
 
 static bool StopCatalogProcess(string target, uint sessionId)
 {
-    if (!string.Equals(Path.GetExtension(target), ".exe", StringComparison.OrdinalIgnoreCase)) return false;
-    string processName = Path.GetFileNameWithoutExtension(target);
+    var candidate = (target ?? "").Trim().Trim('"');
+    if (candidate.Length == 0) return false;
+    string processName = Path.GetFileNameWithoutExtension(Path.GetFileName(candidate));
+    if (processName.Length == 0 || processName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return false;
     bool found = false;
     foreach (var process in Process.GetProcessesByName(processName))
     {
@@ -1280,10 +1282,11 @@ static bool LaunchCatalogCommand(AgentCommand command)
             return RunPowerShellInSession(sessionId, BuildMediaKeyScript(command.Arguments));
         if (string.Equals(command.Kind, "window", StringComparison.OrdinalIgnoreCase))
             return RunPowerShellInSession(sessionId, BuildWindowScript(command.Target, command.Arguments));
-        var target = Path.GetFullPath(command.Target);
-        if (!File.Exists(target)) return false;
+        var rawTarget = (command.Target ?? "").Trim();
         if (string.Equals(command.Kind, "close", StringComparison.OrdinalIgnoreCase))
-            return StopCatalogProcess(target, sessionId);
+            return StopCatalogProcess(rawTarget, sessionId);
+        var target = Path.GetFullPath(rawTarget);
+        if (!File.Exists(target)) return false;
         if (string.Equals(command.Kind, "restart", StringComparison.OrdinalIgnoreCase))
             StopCatalogProcess(target, sessionId);
 
