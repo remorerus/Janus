@@ -199,6 +199,48 @@ app.MapPost("/v1/ssh-manager/execute", async (HttpContext context) =>
     return Results.Json(new { accepted = true, command = item.Name, phrase, executed = true });
 });
 
+app.MapPost("/v1/ssh-manager/system-action", async (HttpContext context) =>
+{
+    // This endpoint is intentionally loopback-only. The authenticated SSH session
+    // is the transport; the Windows Agent service retains the privileged action
+    // implementation, including locking the active interactive console session.
+    if (!IsLocal(context)) return Results.NotFound();
+
+    Dictionary<string, string>? request;
+    try { request = await context.Request.ReadFromJsonAsync<Dictionary<string, string>>(); }
+    catch { return Results.BadRequest(new { error = "Некорректный запрос системного действия." }); }
+
+    if (request is null || !request.TryGetValue("action", out var action) ||
+        action is not ("lock" or "restart"))
+        return Results.BadRequest(new { error = "Поддерживаются только lock и restart." });
+
+    if (action == "lock")
+    {
+        var locked = LockActiveConsoleSession();
+        return Results.Json(new
+        {
+            accepted = locked,
+            action,
+            error = locked ? null : "active_user_session_unavailable"
+        });
+    }
+
+    try
+    {
+        var process = Process.Start(new ProcessStartInfo("shutdown.exe", "/r /t 0")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true
+        });
+        return Results.Json(new { accepted = process is not null, action });
+    }
+    catch (Exception ex)
+    {
+        return Results.Json(new { accepted = false, action, error = ex.Message },
+            statusCode: StatusCodes.Status500InternalServerError);
+    }
+});
+
 app.MapGet("/v1/manager/commands", (HttpContext context) =>
 {
     if (!IsLocal(context)) return Results.NotFound();
