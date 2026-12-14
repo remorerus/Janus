@@ -28,6 +28,7 @@ on:
       - revision-glasses-home-widget-2026-12-03
       - revision-pr14-wifi-overlay-restore-2026-12-03
       - revision-pr16-home-only-wifi-overlay-2026-12-04
+      - diagnostic/windows-agent-route-timing-2026-12-15
     paths:
       - "app/**"
       - "command-manager/**"
