@@ -30,11 +30,11 @@ Window, keyboard, media and application actions are launched in the active conso
 
 ## Data and safety
 
-- Canonical SSH catalog: `%ProgramData%\REVisionSshAgent\commands.json`.
+- Canonical SSH catalog: `%ProgramData%\WinSshAgent\commands.json`.
 - Existing `%ProgramData%\WinSshAgent\commands.json` is imported only when the canonical catalog does not exist. The original is preserved.
 - Catalog writes retain a verified backup.
 - The service listens only on loopback TCP 47831.
-- The runner authenticates using `service.token`; the installer protects it with Windows ACLs.
+- The runner authenticates using `%ProgramData%\WinSshAgent\service.token`; the installer protects it with Windows ACLs.
 - SSH host-key pinning and Android Keystore SSH authentication remain unchanged.
 - Windows Agent is not removed or unpaired. Existing Windows Agent commands and catalog are left intact.
 
