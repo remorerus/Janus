@@ -12,7 +12,7 @@ if (firebaseConfigured) {
 
 android {
     defaultConfig {
-        versionCode 141 // Cold-start Device Mirror diagnostic build; upgrades installed versionCode 140
+        versionCode 142 // SSH full Windows Agent feature migration; upgrades installed RE:Vision 1.9.30/141
         buildConfigField 'boolean', 'FIREBASE_CONFIGURED', firebaseConfigured.toString()
     }
     buildFeatures {
