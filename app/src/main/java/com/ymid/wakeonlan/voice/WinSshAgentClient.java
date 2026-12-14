@@ -166,8 +166,8 @@ public final class WinSshAgentClient {
         if (device.sshKeyAlias == null || device.sshKeyAlias.trim().isEmpty())
             throw new IllegalStateException("SSH key is not generated. Generate the key in RE:Vision device settings.");
         int port = device.sshPort == null || device.sshPort < 1 ? 22 : device.sshPort;
-        String remoteCommand = "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \\""
-                + RUNNER + "\\" -SystemAction " + normalizedAction;
+        String remoteCommand = "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \""
+                + RUNNER + "\" -SystemAction " + normalizedAction;
 
         Exception lastError = null;
         for (String candidateHost : hosts) {
