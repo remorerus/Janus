@@ -1,6 +1,6 @@
 [Setup]
 AppId={{7C8C8D4A-0D0D-4D6E-9C4C-7A6D8B0C1E2F}
-AppName=RE:Vision Windows Agent
+AppName=RE:Vision Windows Agent + Win SSH Agent
 AppVersion=1.0.0
 AppPublisher=RE:Vision
 DefaultDirName={autopf}\REVision Windows Agent
@@ -11,7 +11,7 @@ ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
 Uninstallable=no
 OutputDir=.
-OutputBaseFilename=RE-Vision-Windows-Agent-Setup
+OutputBaseFilename=RE-Vision-Windows-Agent-SSH-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
