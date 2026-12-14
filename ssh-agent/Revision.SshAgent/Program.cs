@@ -271,7 +271,7 @@ internal sealed class ManagerForm : Form
             action, executable, _arguments.Text.Trim(), _workingDirectory.Text.Trim(), processName);
         if (_editingId is null) _commands.Add(updated);
         else { var index = _commands.FindIndex(x => x.Id == _editingId); if (index >= 0) _commands[index] = updated; }
-        Persist(); RefreshGrid(); ClearEditor();
+        if (!Persist()) { LoadCatalog(); return; } RefreshGrid(); ClearEditor();
     }
 
     private void DeleteSelected()
@@ -280,10 +280,10 @@ internal sealed class ManagerForm : Form
         if (_editingId is null) { SetStatus("Сначала выбери команду из списка."); return; }
         var item = _commands.FirstOrDefault(x => x.Id == _editingId); if (item is null) return;
         if (MessageBox.Show($"Удалить команду «{item.Name}»?", "Подтверждение", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
-        _commands.Remove(item); Persist(); RefreshGrid(); ClearEditor();
+        _commands.Remove(item); if (!Persist()) { LoadCatalog(); return; } RefreshGrid(); ClearEditor();
     }
 
-    private void Persist()
+    private bool Persist()
     {
         try
         {
@@ -304,8 +304,9 @@ internal sealed class ManagerForm : Form
             _commands.Clear();
             _commands.AddRange(persisted.Select(FromApiCommand));
             SetStatus($"Сохранено и проверено в Windows Agent. Команд: {_commands.Count}");
+            return true;
         }
-        catch (Exception ex) { SetStatus("Ошибка сохранения в Windows Agent: " + ex.Message); }
+        catch (Exception ex) { SetStatus("Ошибка сохранения в Windows Agent: " + ex.Message); return false; }
     }
 
     private void ClearEditor()
