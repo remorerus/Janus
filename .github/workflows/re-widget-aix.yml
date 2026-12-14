@@ -8,6 +8,7 @@ on:
       - fix/re-widget-bridge-lab-207-2026-12-13
       - feat/bridge-lab-sqlcipher-device-mirror-ping-history-2026-12-08
       - fix/revision-widget-use-device-screen-active-ip-2026-12-13
+      - fix/bridgelab-current-network-presence-2026-12-14
     paths:
       - "aiui/revision-widget/**"
   workflow_dispatch:
