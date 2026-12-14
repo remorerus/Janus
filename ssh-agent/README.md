@@ -40,7 +40,7 @@ Window, keyboard, media and application actions are launched in the active conso
 
 ## Install
 
-Run `install-ssh-agent.ps1` elevated. It installs the desktop command editor and the independent `REVisionSshAgent` Windows service. It does not delete the Windows Agent service or saved catalogs.
+Run `install-ssh-agent.ps1` elevated. It installs the independent `REVisionSshAgent` Windows service. The main Start Menu shortcut opens the full SSH command editor hosted by that service. The older WinForms editor remains available under “RE-Vision SSH Legacy Editor” for basic legacy commands only; do not use it to edit catalogs containing advanced `media`, `hotkey` or `window` entries. It does not delete the Windows Agent service or saved catalogs.
 
 The SSH command editor web page is available locally at:
 
