@@ -42,6 +42,12 @@ public final class LocalBridgeServiceTest {
                 WidgetDeviceMonitor.isAddressOnActiveNetwork("192.168.1.106", active));
         assertFalse("unrelated subnet must be excluded",
                 WidgetDeviceMonitor.isAddressOnActiveNetwork("10.0.0.25", active));
+        LinkProperties narrowSubnet = new LinkProperties();
+        narrowSubnet.addLinkAddress(new LinkAddress(InetAddress.getByName("192.168.137.1"), 26));
+        assertTrue("address inside a /26 must be accepted",
+                WidgetDeviceMonitor.isAddressOnActiveNetwork("192.168.137.63", narrowSubnet));
+        assertFalse("address outside a /26 must be rejected",
+                WidgetDeviceMonitor.isAddressOnActiveNetwork("192.168.137.65", narrowSubnet));
         assertFalse("no active link must never validate a saved IP",
                 WidgetDeviceMonitor.isAddressOnActiveNetwork("192.168.137.42", new LinkProperties()));
         assertFalse("same-subnet IP measured before Wi-Fi switch must be hidden",
