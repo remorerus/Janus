@@ -1,32 +1,49 @@
-# RE:Vision SSH Agent
+# RE:Vision Win SSH Agent
 
-Отдельное Windows-приложение с собственным окном. Не является вкладкой или службой Windows Agent и не требует запущенного Windows Agent.
+## Architecture
 
-## Возможности оболочки выполнения
+The SSH command path is independent of the Windows Agent executor:
 
-Для каждой команды задаётся точная голосовая фраза и один из типов действия:
+1. RE:Vision connects to the paired PC using Windows OpenSSH (TCP 22), the saved SSH username, Android Keystore key and pinned host key.
+2. The SSH session launches `C:\Program Files\REVision SSH Agent\run-ssh-command.ps1`.
+3. The runner sends the phrase to the loopback-only `REVisionSshAgent` Windows service at `127.0.0.1:47831`, authenticated with the protected local service token.
+4. The SSH service reads `%ProgramData%\REVisionSshAgent\commands.json` and executes the action itself in the active Windows console session.
+5. The service returns explicit `REVISION_SSH_EXECUTOR=REVisionSshAgent` and command/action result markers.
 
-- **Сценарий PowerShell / CMD** — многострочный сценарий, поддержка параметров и последовательностей команд.
-- **Запустить приложение** — полный путь к EXE, аргументы запуска и рабочая папка.
-- **Закрыть приложение** — имя процесса без расширения .exe.
-- **Перезапустить приложение** — закрывает указанный процесс и запускает EXE заново с заданными аргументами и рабочей папкой.
+Windows Agent remains installed for existing pairing and discovery functions. SSH phrase execution and SSH system actions do not call the Windows Agent execution API.
 
-Команды можно добавлять, редактировать и удалять. Каталог хранится отдельно от Windows Agent:
+## Supported command functions
 
-`%ProgramData%\REVisionSshAgent\commands.json`
+The independent executor carries over the Windows Agent catalog action handlers:
 
-Старые записи без поля Action продолжают трактоваться как сценарии PowerShell/CMD.
+- `app` — launch EXE with arguments and working directory.
+- `bat` — run BAT files.
+- `close` — close/stop the target process.
+- `restart` — stop and relaunch the target application.
+- `media` — global media keys or player-specific actions.
+- `hotkey` — validated keyboard combinations.
+- `window` — focus, minimize, maximize, restore, close, next and previous.
+- `script` — PowerShell and CMD scripts.
+- System actions over SSH: lock, shutdown, restart and cancel-shutdown.
 
-## Установка
+Window, keyboard, media and application actions are launched in the active console session by the SSH service, not by the SSH shell process in a non-interactive session.
 
-Распакуй архив, запусти `install-ssh-agent.ps1` от имени администратора. Установщик помещает приложение и runner в:
+## Data and safety
 
-`C:\Program Files\REVision SSH Agent`
+- Canonical SSH catalog: `%ProgramData%\REVisionSshAgent\commands.json`.
+- Existing `%ProgramData%\WinSshAgent\commands.json` is imported only when the canonical catalog does not exist. The original is preserved.
+- Catalog writes retain a verified backup.
+- The service listens only on loopback TCP 47831.
+- The runner authenticates using `service.token`; the installer protects it with Windows ACLs.
+- SSH host-key pinning and Android Keystore SSH authentication remain unchanged.
+- Windows Agent is not removed or unpaired. Existing Windows Agent commands and catalog are left intact.
 
-Создаётся ярлык «RE-Vision SSH Agent» в меню «Пуск». Приложение запускается пользователем вручную; Windows-служба, планировщик, фоновый listener или tray-процесс не создаются.
+## Install
 
-## Голосовое выполнение
+Run `install-ssh-agent.ps1` elevated. It installs the desktop command editor and the independent `REVisionSshAgent` Windows service. It does not delete the Windows Agent service or saved catalogs.
 
-Android-клиент RE:Vision подключается к Windows OpenSSH Server по ключу (приватный ключ хранится в Android Keystore), передаёт фразу в runner, который находит точное совпадение в каталоге и выполняет выбранное действие от имени SSH-пользователя Windows. Парольная SSH-аутентификация не используется.
+The SSH command editor web page is available locally at:
 
-Публичный ключ RE:Vision должен находиться в `authorized_keys` той же Windows-учётной записи, от имени которой запускается SSH-сессия. Команды PowerShell/CMD и действия с приложениями выполняются с правами этой учётной записи. Добавляй только доверенные сценарии и исполняемые файлы.
+`http://127.0.0.1:47831/ssh-manager`
+
+Windows OpenSSH Server must be installed and running, and the RE:Vision public key must be present in `authorized_keys` for the configured SSH user.
