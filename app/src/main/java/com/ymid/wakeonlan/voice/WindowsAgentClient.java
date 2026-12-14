@@ -3,6 +3,7 @@ package com.ymid.wakeonlan.voice;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.util.Base64;
+import android.util.Log;
 
 import com.google.common.base.Strings;
 
@@ -42,6 +43,7 @@ import javax.crypto.spec.SecretKeySpec;
  * Prototype transport is HTTP on a trusted private LAN; do not expose it to public networks.
  */
 public final class WindowsAgentClient {
+    private static final String TAG = "WindowsAgentClient";
     private static final String PREFS = "revision_windows_agent";
     private static final String KEY_BASE = "base_url";
     private static final String KEY_SECRET = "client_secret";
@@ -1292,28 +1294,57 @@ public final class WindowsAgentClient {
             routes = ordered;
         }
         Exception last = null;
+        final boolean traceLock = "/v1/command/lock".equals(path);
+        if (traceLock) Log.i(TAG, "WA_DIAG begin device=" + device.displayName
+                + " path=" + path + " savedRouteCount=" + routes.size());
         // Named-window focus may traverse multiple Windows virtual desktops.
         // Keep discovery/status probes short, but let commands return their verified result.
         int requestTimeout = ("/v1/command/execute".equals(path)
                 || "/v1/command/execute-direct".equals(path)) ? 22000 : TIMEOUT_MS;
+        int routeIndex = 0;
         for (String route : routes) {
+            routeIndex++;
+            long routeStarted = System.currentTimeMillis();
+            if (traceLock) Log.i(TAG, "WA_DIAG route_start index=" + routeIndex
+                    + " url=" + route + " timeoutMs=" + requestTimeout);
             try {
                 JSONObject result = authenticatedRequest(route, device.clientSecret, path, body, requestTimeout);
+                long elapsed = System.currentTimeMillis() - routeStarted;
+                if (traceLock) Log.i(TAG, "WA_DIAG route_success index=" + routeIndex
+                        + " url=" + route + " elapsedMs=" + elapsed
+                        + " accepted=" + result.optBoolean("accepted", false));
                 device.baseUrl = route;
                 device.lastSeenAt = System.currentTimeMillis();
                 new com.ymid.wakeonlan.persistence.WindowsAgentDeviceRegistry(context).update(device);
                 return result;
-            } catch (Exception error) { last = error; }
+            } catch (Exception error) {
+                long elapsed = System.currentTimeMillis() - routeStarted;
+                if (traceLock) Log.w(TAG, "WA_DIAG route_failed index=" + routeIndex
+                        + " url=" + route + " elapsedMs=" + elapsed
+                        + " error=" + error.getClass().getSimpleName());
+                last = error;
+            }
         }
 
         // Only recover/discover after all saved routes failed. Discovery still
         // verifies the stable deviceId before an updated endpoint is trusted.
+        long discoveryStarted = System.currentTimeMillis();
+        if (traceLock) Log.i(TAG, "WA_DIAG discovery_start afterSavedRoutes=" + routes.size());
         JSONObject currentAgent = findAgentOnCurrentWifi(context, device.deviceId);
+        long discoveryElapsed = System.currentTimeMillis() - discoveryStarted;
+        if (traceLock) Log.i(TAG, "WA_DIAG discovery_done elapsedMs=" + discoveryElapsed
+                + " found=" + (currentAgent != null)
+                + (currentAgent == null ? "" : " url=" + currentAgent.optString("baseUrl", "")));
         if (currentAgent != null) {
             String discovered = currentAgent.optString("baseUrl", "");
             if (!discovered.isEmpty() && !routes.contains(discovered)) {
+                long routeStarted = System.currentTimeMillis();
+                if (traceLock) Log.i(TAG, "WA_DIAG discovered_route_start url=" + discovered);
                 try {
                     JSONObject result = authenticatedRequest(discovered, device.clientSecret, path, body, requestTimeout);
+                    if (traceLock) Log.i(TAG, "WA_DIAG discovered_route_success url=" + discovered
+                            + " elapsedMs=" + (System.currentTimeMillis() - routeStarted)
+                            + " accepted=" + result.optBoolean("accepted", false));
                     java.util.LinkedHashSet<String> updatedRoutes = new java.util.LinkedHashSet<>();
                     updatedRoutes.add(discovered);
                     updatedRoutes.addAll(routes);
@@ -1324,7 +1355,14 @@ public final class WindowsAgentClient {
                     device.lastSeenAt = System.currentTimeMillis();
                     new com.ymid.wakeonlan.persistence.WindowsAgentDeviceRegistry(context).update(device);
                     return result;
-                } catch (Exception error) { last = error; }
+                } catch (Exception error) {
+                    if (traceLock) Log.w(TAG, "WA_DIAG discovered_route_failed url=" + discovered
+                            + " elapsedMs=" + (System.currentTimeMillis() - routeStarted)
+                            + " error=" + error.getClass().getSimpleName());
+                    last = error;
+                }
+            } else if (traceLock) {
+                Log.i(TAG, "WA_DIAG discovered_route_already_tried url=" + discovered);
             }
         }
         throw last == null
