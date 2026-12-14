@@ -64,6 +64,10 @@ $shortcut.WorkingDirectory = $installDir
 $shortcut.Description = 'RE:Vision SSH command manager'
 $shortcut.Save()
 
+$webShortcutPath = Join-Path $startMenu 'RE-Vision SSH Commands.url'
+@('[InternetShortcut]', 'URL=http://127.0.0.1:47831/ssh-manager') |
+    Set-Content -LiteralPath $webShortcutPath -Encoding ASCII
+
 $health = Invoke-RestMethod -Uri 'http://127.0.0.1:47831/v1/ssh-manager/commands' -Method Get -TimeoutSec 10
 Write-Host 'RE:Vision SSH Agent service installed and responding.' -ForegroundColor Green
 Write-Host "Service: $serviceName"
