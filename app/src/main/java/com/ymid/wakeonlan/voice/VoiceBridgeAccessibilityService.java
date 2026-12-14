@@ -831,15 +831,6 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 break;
             }
         }
-        if (selected == null) {
-            List<Device> partialMatches = new java.util.ArrayList<>();
-            for (Device device : sshCandidates) {
-                String stored = normalizeDeviceLookupName(device.name);
-                if (stored.contains(wanted) || wanted.contains(stored)) partialMatches.add(device);
-            }
-            if (partialMatches.size() == 1) selected = partialMatches.get(0);
-            else if (partialMatches.isEmpty() && sshCandidates.size() == 1) selected = sshCandidates.get(0);
-        }
         if (selected == null) return error("ssh_device_not_found_or_ambiguous");
         JsonObject result = JsonParser.parseString(
                 WinSshAgentClient.executePhrase(this, selected, phrase).toString()).getAsJsonObject();
