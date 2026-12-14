@@ -52,10 +52,16 @@ public class PingRunnable implements Runnable {
         if (candidates.isEmpty() && device.sshAddress != null && !device.sshAddress.trim().isEmpty()) {
             candidates = java.util.Collections.singletonList(device.sshAddress.trim());
         }
-        // Put endpoints on the active Android network's most specific route first.
+        // A saved profile from another Wi-Fi must never make this device look online.
+        if (activeNetwork == null || activeLinkProperties == null) {
+            notifyDeviceStatusListeners(new DeviceStatusSnapshot(DeviceStatus.OFFLINE, null));
+            return;
+        }
+        candidates = DeviceNetworkProfiles.addressesOnActiveNetwork(candidates, activeLinkProperties);
+        // Put remaining current-network endpoints on the most specific route first.
         candidates = DeviceNetworkProfiles.prioritizeForActiveRoutes(candidates, activeLinkProperties);
         if (candidates.isEmpty()) {
-            notifyDeviceStatusListeners(new DeviceStatusSnapshot(DeviceStatus.UNKNOWN, null));
+            notifyDeviceStatusListeners(new DeviceStatusSnapshot(DeviceStatus.OFFLINE, null));
             return;
         }
 
