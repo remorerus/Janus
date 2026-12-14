@@ -9,6 +9,8 @@ on:
     paths:
       - 'ssh-agent/**'
       - 'windows-agent/combined-installer/**'
+      - 'windows-agent/Revision.WindowsAgent/**'
+      - 'windows-agent/vnext-installer/**'
       - '.github/workflows/combined-windows-installer.yml'
   workflow_dispatch:
 
@@ -23,28 +25,26 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Verify Windows Agent sources are unchanged from build #206
-        shell: pwsh
-        run: |
-          git fetch --no-tags --depth=1 origin 2ee5a3bb8692c79c22b76f6d2ab4fbab129bc7f0
-          git diff --exit-code 2ee5a3bb8692c79c22b76f6d2ab4fbab129bc7f0 HEAD -- windows-agent/Revision.WindowsAgent windows-agent/vnext-installer windows-agent/install-agent.ps1
-          if ($LASTEXITCODE -ne 0) { throw 'Windows Agent source differs from the approved build #206 baseline.' }
+      - name: Set up .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
 
-      - name: Download exact Windows Agent #206 installer artifact
+      - name: Install Inno Setup
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          $payload = 'windows-agent/combined-installer/payload'
-          New-Item -ItemType Directory -Force -Path $payload | Out-Null
-          gh run download 48673542010 --repo remorerus/Janus --name RE-Vision-Windows-Agent-vNext-Installer-win-x64 --dir $payload
-          $setup = Join-Path $payload 'RE-Vision-Windows-Agent-vNext-Setup-win-x64.exe'
-          $hashFile = "$setup.sha256"
-          if (-not (Test-Path $setup) -or -not (Test-Path $hashFile)) { throw 'Build #206 installer or SHA256 file is missing.' }
-          $expected = ((Get-Content -Raw $hashFile).Trim() -split '\s+')[0].ToUpperInvariant()
-          $actual = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToUpperInvariant()
-          if ($actual -ne $expected) { throw "Windows Agent #206 checksum mismatch: expected $expected, got $actual" }
-          "Verified exact Windows Agent #206 installer: $actual" | Out-File -FilePath "$payload\WINDOWS-AGENT-206-SHA256.txt" -Encoding utf8
+          choco install innosetup --yes --no-progress
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) { throw "Inno Setup compiler not found: $iscc" }
+
+      - name: Build updated Windows Agent installer
+        shell: pwsh
+        run: |
+          dotnet publish windows-agent/Revision.WindowsAgent/Revision.WindowsAgent.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o windows-agent/publish
+          if ($LASTEXITCODE -ne 0) { throw "Windows Agent publish failed: $LASTEXITCODE" }
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          & $iscc 'windows-agent/vnext-installer/Revision.WindowsAgent-vNext.iss'
+          if ($LASTEXITCODE -ne 0) { throw "Windows Agent installer build failed: $LASTEXITCODE" }
 
       - name: Publish fixed SSH manager
         shell: pwsh
@@ -53,13 +53,6 @@ jobs:
           dotnet publish ssh-agent/Revision.SshAgent/Revision.SshAgent.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o ssh-agent/publish
           Copy-Item ssh-agent/run-ssh-command.ps1 ssh-agent/publish/
           Copy-Item ssh-agent/install-ssh-agent.ps1 ssh-agent/publish/
-
-      - name: Install Inno Setup
-        shell: pwsh
-        run: |
-          choco install innosetup --yes --no-progress
-          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-          if (-not (Test-Path $iscc)) { throw "Inno Setup compiler not found: $iscc" }
 
       - name: Build one combined installer
         shell: pwsh
@@ -72,7 +65,8 @@ jobs:
           $hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
           @(
             'RE:Vision combined Windows + SSH installer'
-            'Windows Agent: exact existing build #206; artifact run 48673542010; commit 2ee5a3bb8692c79c22b76f6d2ab4fbab129bc7f0'
+            'Windows Agent: rebuilt from this branch, including the loopback-only SSH system-action endpoint.'
+            ('Source commit: ' + $env:GITHUB_SHA)
             'SSH Manager: rebuilt from this branch; catalog CRUD uses Windows Agent loopback API.'
             "Installer SHA256: $hash"
           ) | Set-Content -LiteralPath 'windows-agent/artifacts/BUILD-MANIFEST.txt' -Encoding utf8
