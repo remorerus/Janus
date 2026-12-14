@@ -47,7 +47,7 @@ function formatDevices(devices) {
     const name = String(device && device.name || 'Устройство').trim();
     const fresh = device && device.statusFresh === true;
     const online = fresh && device.online === true;
-    // A saved address from a previous Wi-Fi network is deliberately never displayed.
+    // Bridge Lab clears this flag until it receives a post-switch measurement on the active Wi-Fi.
     const ip = device && device.revisionDeviceIpCurrent === true
       ? String(device.revisionDeviceIp || '').trim() : '';
     const ipLabel = ip ? 'IP ' + ip : 'IP —';
