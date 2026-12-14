@@ -148,7 +148,7 @@ app.MapPost("/v1/ssh-manager/execute", async (HttpContext context) =>
     if (phrase.Length is < 1 or > 160)
         return Results.BadRequest(new { error = "Не указана голосовая фраза." });
 
-    var normalizedPhrases = NormalizeVoicePhraseVariants(phrase, config.DeviceName);
+    var normalizedPhrases = NormalizeVoicePhraseVariants(phrase, string.IsNullOrWhiteSpace(request?.DeviceName) ? config.DeviceName : request.DeviceName);
     var catalog = SshCommandCatalog.Load(sshCommandsPath);
     var matches = catalog.Where(item => new[] { item.Phrase }.Concat(item.Aliases ?? new List<string>())
         .Any(saved => normalizedPhrases.Contains(NormalizeVoicePhrase(saved), StringComparer.Ordinal)))
@@ -2079,7 +2079,7 @@ sealed class SshCommandCatalog
     }
 }
 
-sealed record ExecuteRequest(string? Phrase, List<string>? Alternatives = null);
+sealed record ExecuteRequest(string? Phrase, List<string>? Alternatives = null, string? DeviceName = null);
 sealed record PairRequest(string Code);
 sealed record PairResponse(string ClientSecret, string Authentication, int Port);
 sealed record CommandCatalogRequest(List<AgentCommandInput>? Commands);
