@@ -47,6 +47,7 @@ function formatDevices(devices) {
     const name = String(device && device.name || 'Устройство').trim();
     const fresh = device && device.statusFresh === true;
     const online = fresh && device.online === true;
+    // A saved address from a previous Wi-Fi network is deliberately never displayed.
     const ip = device && device.revisionDeviceIpCurrent === true
       ? String(device.revisionDeviceIp || '').trim() : '';
     const ipLabel = ip ? 'IP ' + ip : 'IP —';
