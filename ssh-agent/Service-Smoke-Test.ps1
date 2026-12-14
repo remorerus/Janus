@@ -51,6 +51,7 @@ try {
     $authorized = $client.PostAsync($base + '/v1/ssh-manager/execute', $json2).GetAwaiter().GetResult()
     if ([int]$authorized.StatusCode -ne 404) { throw "Authenticated SSH execute endpoint should return 404 for an unknown phrase; received $([int]$authorized.StatusCode)." }
 
+    $client.DefaultRequestHeaders.Authorization = $null
     $json3 = [System.Net.Http.StringContent]::new('{"action":"__unsupported__"}', [System.Text.Encoding]::UTF8, 'application/json')
     $systemAction = $client.PostAsync($base + '/v1/ssh-manager/system-action', $json3).GetAwaiter().GetResult()
     if ([int]$systemAction.StatusCode -ne 401) { throw "SSH system-action endpoint should reject missing token; received $([int]$systemAction.StatusCode)." }
