@@ -1697,7 +1697,7 @@ button{border:0;border-radius:8px;padding:10px 14px;background:#2563eb;color:whi
 .item{padding:12px;border:1px solid #374151;border-radius:9px;margin:8px 0;display:flex;justify-content:space-between;gap:12px;align-items:center}.item small{display:block;color:#9ca3af;margin-top:4px}.item button{margin:0}.note{font-size:13px;line-height:1.5;color:#fcd34d;margin-top:16px}.status{min-height:24px;color:#a7f3d0;margin-top:10px}
 @media(max-width:760px){body{padding:14px}main{grid-template-columns:1fr}header{align-items:flex-start;flex-direction:column}}
 </style></head><body>
-<header><div><h1>RE:Vision · Центр управления</h1><div class="muted">Единая панель подключений и команд компьютера</div><nav class="manager-nav"><a href="/manager">Windows Agent</a><a href="/ssh-manager">SSH Agent</a></nav></div><span class="pill">Локальная панель</span></header>
+<header><div><h1>RE:Vision · Центр управления</h1><div class="muted">Управление Windows Agent и его командами</div><nav class="manager-nav"><a href="/manager">Windows Agent</a><a href="/ssh-manager">SSH Agent</a></nav></div><span class="pill">Локальная панель</span></header>
 <main><section class="panel pairing"><h2>Имя компьютера в сети</h2><div class="muted">Постоянный ID: <span id="deviceId">загрузка…</span></div><label>Отображаемое имя</label><input id="deviceName" maxlength="64" placeholder="Например, STUDIO PC"><button type="button" onclick="saveIdentity()">Сохранить имя</button><div class="status" id="identityStatus"></div></section><section class="panel pairing"><h2>Привязка RE:Vision</h2>
 <div id="pairingState" class="status">Проверка состояния привязки…</div>
 <div id="pairingCodeWrap" style="display:none"><label>Текущий код привязки</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><strong id="pairingCode" style="font-size:24px;letter-spacing:3px"></strong><button type="button" class="secondary" onclick="copyPairingCode()">Копировать</button></div><div id="pairingExpiry" class="muted"></div><div class="note">Код предназначен только для привязки RE:Vision. Не отправляй его посторонним.</div></div>
@@ -1717,32 +1717,7 @@ button{border:0;border-radius:8px;padding:10px 14px;background:#2563eb;color:whi
 <button id="addCommandButton" onclick="addCommand()">Добавить в список</button><button class="secondary" onclick="clearForm()">Очистить</button>
 <div class="status" id="status"></div>
 <div class="note">Команды запускаются только из этого локального каталога и только в активной пользовательской сессии Windows. Добавляй только проверенные EXE и BAT-файлы.</div>
-</section><section class="panel"><h2>Мои команды</h2><div id="commands" class="muted">Загрузка…</div><button onclick="saveAll()">Сохранить изменения</button><button class="secondary" onclick="loadCommands()">Обновить список</button></section><section class="panel"><h2>Обучить распознавание</h2><div class="muted">Если Ревижн услышал фразу неправильно, выбери правильную команду. После подтверждения ошибочный вариант сохранится как её дополнительный голосовой псевдоним.</div><label>Какую фразу услышал агент</label><input id="correctionPhrase" maxlength="160" placeholder="Например: открой а имп"><label>Какую команду ты имел в виду</label><select id="correctionCommand"><option value="">Сначала загрузи каталог команд</option></select><button type="button" onclick="saveCorrection()">Запомнить исправление</button><div class="status" id="correctionStatus"></div><div class="note">Исправление сохраняется только после твоего подтверждения. Оно не запускает команду и не меняет основную голосовую фразу.</div></section><section class="panel full"><h2>Управление SSH-соединением</h2>
-<div id="sshServerStatus" class="muted">Проверка службы OpenSSH…</div>
-<div class="actions"><button class="danger" onclick="setSshServer(false)">Разорвать соединение</button><button onclick="setSshServer(true)">Подключить заново</button><button class="secondary" onclick="loadSshServerStatus()">Обновить статус</button></div>
-<div class="note">«Разорвать соединение» останавливает Windows OpenSSH Server и завершает активные SSH-сеансы. «Подключить заново» запускает сервер. После запуска следующая команда RE:Vision автоматически создаст новый SSH-сеанс. Привязка и ключи не меняются.</div>
-<div class="status" id="sshServerMessage"></div></section>
-<section class="panel full"><h2>Запросы на SSH-подключение</h2><div id="sshRequests" class="muted">Проверка запросов…</div><div class="status" id="sshRequestStatus"></div></section>
-<section class="panel"><h2 id="sshFormTitle">Добавить команду в каталог</h2>
-<label>Название команды</label><input id="sshName" maxlength="80" placeholder="Например, Запуск AIMP">
-<label>Голосовая фраза</label><input id="sshPhrase" maxlength="160" placeholder="Открой AIMP">
-<div class="note">Имя выбранного компьютера RE:Vision добавляет автоматически. Не вводи и не произноси имя ПК.</div>
-<label>Варианты распознавания через запятую</label><input id="sshAliases" maxlength="2000" placeholder="аимб, аип, аймп">
-<div class="note">Варианты — короткие слова, которые реально распознаёт Rokid, а не полные фразы.</div>
-<label>Тип действия</label><select id="sshKind" onchange="sshUpdateFields()">
-<option value="app">Запустить приложение (.exe)</option><option value="close">Закрыть приложение (.exe)</option><option value="restart">Перезапустить приложение (.exe)</option><option value="bat">Запустить BAT-файл</option><option value="media">Управление мультимедиа</option><option value="hotkey">Горячие клавиши</option><option value="window">Управление окнами и фокусом</option><option value="script">Сценарий PowerShell / CMD (совместимость)</option>
-</select>
-<div id="sshMediaOptions" style="display:none"><label>Системное мультимедиа-действие Windows</label><select id="sshMediaAction"><option value="GLOBAL_PLAYPAUSE">Воспроизведение / Пауза</option><option value="GLOBAL_NEXT">Следующий трек</option><option value="GLOBAL_PREV">Предыдущий трек</option><option value="GLOBAL_STOP">Остановить</option><option value="GLOBAL_MUTE">Включить / выключить системный звук</option><option value="GLOBAL_VOLUP">Увеличить системную громкость</option><option value="GLOBAL_VOLDWN">Уменьшить системную громкость</option></select><div class="note">Используются системные мультимедиа-клавиши Windows.</div></div>
-<div id="sshHotkeyOptions" style="display:none"><label>Сочетание клавиш</label><input id="sshHotkeyCombo" maxlength="80" placeholder="CTRL+SHIFT+ESC"></div>
-<div id="sshWindowOptions" style="display:none"><label>Действие с окном</label><select id="sshWindowAction"><option value="focus">Переключиться на окно</option><option value="minimize">Свернуть</option><option value="maximize">Развернуть на весь экран</option><option value="restore">Восстановить окно</option><option value="close">Закрыть окно</option><option value="next">Следующее окно (Alt+Tab)</option><option value="previous">Предыдущее окно (Alt+Shift+Tab)</option></select></div>
-<label id="sshTargetLabel">Полный путь к файлу / имя процесса или окна</label><input id="sshTarget" maxlength="500" placeholder="C:\Program Files\AIMP\AIMP.exe">
-<label id="sshArgumentsLabel">Аргументы запуска (необязательно)</label><input id="sshArguments" maxlength="500" placeholder="--fullscreen">
-<div id="sshScriptFields" style="display:none"><label>Оболочка сценария</label><select id="sshScriptShell"><option value="powershell">PowerShell</option><option value="cmd">CMD</option></select><label>Текст сценария</label><textarea id="sshScriptCommand" maxlength="12000" spellcheck="false"></textarea></div><div class="note" id="sshKindHint">Для запуска укажи полный путь к EXE.</div>
-<div class="actions"><button onclick="sshSaveEditor()">Сохранить команду</button><button class="secondary" onclick="sshClearEditor()">Новая команда</button></div><div class="status" id="sshCatalogStatus"></div>
-<div class="note">Команды выполняются по SSH от имени указанного Windows-пользователя. Добавляй только доверенные приложения и действия.</div>
-</section>
-<section class="panel"><h2>Сохранённые SSH-команды</h2><div id="sshCommands" class="muted">Загрузка…</div><button onclick="sshSaveAll()">Сохранить каталог</button><button class="secondary" onclick="sshLoadCommands()">Обновить список</button><div class="muted" style="margin-top:14px;font-size:12px">Файл: %ProgramData%\\WinSshAgent\\commands.json</div></section>
-</main>
+</section><section class="panel"><h2>Мои команды</h2><div id="commands" class="muted">Загрузка…</div><button onclick="saveAll()">Сохранить изменения</button><button class="secondary" onclick="loadCommands()">Обновить список</button></section><section class="panel"><h2>Обучить распознавание</h2><div class="muted">Если Ревижн услышал фразу неправильно, выбери правильную команду. После подтверждения ошибочный вариант сохранится как её дополнительный голосовой псевдоним.</div><label>Какую фразу услышал агент</label><input id="correctionPhrase" maxlength="160" placeholder="Например: открой а имп"><label>Какую команду ты имел в виду</label><select id="correctionCommand"><option value="">Сначала загрузи каталог команд</option></select><button type="button" onclick="saveCorrection()">Запомнить исправление</button><div class="status" id="correctionStatus"></div><div class="note">Исправление сохраняется только после твоего подтверждения. Оно не запускает команду и не меняет основную голосовую фразу.</div></section></main>
 <script>
 let commands=[],editingIndex=-1;
 function el(id){return document.getElementById(id)}
@@ -1825,10 +1800,6 @@ async function saveCorrection(){const status=el('correctionStatus');try{const he
 loadCommands();
 loadIdentity();
 loadPairing();
-sshUpdateFields();
-sshLoadCommands();
-loadSshServerStatus();
-startSshRequestPolling();
 </script></body></html>
 """;
 
