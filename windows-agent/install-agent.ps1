@@ -91,4 +91,12 @@ if (Test-Path $pairingFile) { Write-Host 'A pairing-code file exists. Check pair
 Write-Host 'RE:Vision unified manager: http://127.0.0.1:47821/manager (Windows Agent + SSH tabs)' -ForegroundColor Green
 Write-Host "Win SSH Agent command catalog: $newCatalog"
 Write-Warning 'SSH execution requires Windows OpenSSH Server, the RE:Vision public key in authorized_keys for the SSH login account, and a generated private key retained in Android Keystore.'
+$sshInstaller = Join-Path $PSScriptRoot 'ssh-agent\install-ssh-agent.ps1'
+if (-not (Test-Path -LiteralPath $sshInstaller)) {
+    throw "Bundled Win SSH Agent installer is missing: $sshInstaller"
+}
+Write-Host 'Installing independent Win SSH Agent...' -ForegroundColor Cyan
+& (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $sshInstaller
+if ($LASTEXITCODE -ne 0) { throw "Win SSH Agent installation failed with exit code $LASTEXITCODE." }
+
 Write-Warning 'Windows Agent HTTP and UDP discovery are intended for a trusted private LAN only. Do not expose ports 47821/47822 to the Internet.'
