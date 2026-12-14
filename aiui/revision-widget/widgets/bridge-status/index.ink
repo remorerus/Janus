@@ -46,8 +46,10 @@ function formatDevices(devices) {
   const visible = devices.slice(0, 3).map((device, index) => {
     const name = String(device && device.name || 'Устройство').trim();
     const online = device && device.online === true;
-    const ip = String(device && device.ip || '').trim();
-    const ipLabel = ip ? 'IP ' + ip + (device.ipCurrent === true ? '' : ' · последний') : 'IP —';
+    const ip = online && device && device.ipCurrent === true
+      ? String(device.ip || '').trim()
+      : '';
+    const ipLabel = ip ? 'IP ' + ip : 'IP —';
     return {
       id: String(device && device.id != null ? device.id : (name + '-' + index)),
       name: name,
@@ -177,7 +179,7 @@ export default {
 </script>
 
 <widget>
-  <view class="panel" bindtap="refreshStatus">
+  <view class="panel">
     <view class="top">
       <text class="title">{{title}}</text>
       <view class="indicator {{state}}"></view>
@@ -209,14 +211,15 @@ export default {
   background-color: transparent;
 }
 .top {
+  position: relative;
   display: flex;
   flex-direction: row;
-  justify-content: space-between;
+  justify-content: center;
   align-items: center;
   margin-bottom: 2px;
 }
 .title {
-  font-size: 25px;
+  font-size: 20px;
   font-weight: 700;
 }
 .wifi-line {
@@ -226,6 +229,8 @@ export default {
   margin-bottom: 2px;
 }
 .indicator {
+  position: absolute;
+  right: 0;
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -249,16 +254,20 @@ export default {
   align-items: center;
 }
 .device-name {
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 700;
 }
 .device-state {
-  font-size: 16px;
+  font-size: 15px;
   opacity: 0.8;
 }
-.device-details, .empty, .more {
+.device-details {
   font-size: 16px;
-  line-height: 1.2;
+  line-height: 0.9;
+}
+.empty, .more {
+  font-size: 17px;
+  line-height: 0.9;
 }
 .more, .empty {
   opacity: 0.75;

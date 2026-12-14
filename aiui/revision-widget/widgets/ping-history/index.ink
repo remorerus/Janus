@@ -23,7 +23,7 @@ function formatDevices(devices) {
       ? samples.map(value => SPARK[Math.max(0, Math.min(7, Math.round((value / maxValue) * 7))) ]).join('')
       : '';
     const state = String(device && device.state || 'unknown').toLowerCase();
-    const latest = samples.length ? String(samples[samples.length - 1]) + ' ms' : (state === 'offline' ? 'OFFLINE' : 'СБОР');
+    const latest = state === 'offline' ? 'OFFLINE' : (samples.length ? String(samples[samples.length - 1]) + ' ms' : 'СБОР');
     return {
       id: String(device && device.id != null ? device.id : (rawName + '-' + index)),
       name: name,

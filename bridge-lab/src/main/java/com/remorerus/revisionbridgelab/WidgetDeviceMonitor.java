@@ -45,6 +45,8 @@ final class WidgetDeviceMonitor {
     private static final int HISTORY_LIMIT = 24;
     private static final long SYNC_INTERVAL_SECONDS = 60L;
     private static final long PING_INTERVAL_SECONDS = 15L;
+    // A previous successful ping must not keep a powered-off device online indefinitely.
+    private static final long PING_STALE_AFTER_MS = TimeUnit.SECONDS.toMillis(60L);
 
     private final Context context;
     private final ContentResolver resolver;
@@ -222,16 +224,18 @@ final class WidgetDeviceMonitor {
             activeLinks = activeNetwork == null || connectivity == null
                     ? null : connectivity.getLinkProperties(activeNetwork);
         } catch (SecurityException error) {
-            Log.w(TAG, "Cannot inspect active network routes; using configured profile order", error);
+            Log.w(TAG, "Cannot inspect active network routes; device probes will be marked unavailable", error);
         }
         for (int i = 0; i < devices.length() && started.get(); i++) {
             JSONObject device = devices.optJSONObject(i);
             if (device == null) continue;
             int id = device.optInt("id", -1);
-            java.util.List<String> candidates = profileAddresses(device);
-            candidates = prioritizeForActiveRoutes(candidates, activeLinks);
+            java.util.List<String> candidates = activeNetwork == null || activeLinks == null
+                    ? new java.util.ArrayList<>()
+                    : prioritizeForActiveRoutes(profileAddresses(device), activeLinks);
             if (id < 0 || candidates.isEmpty()) {
-                appendMeasurement(id, "no_target", null, -1, probeAgent(device));
+                appendMeasurement(id, "no_target", null, -1, probeAgent(device), null,
+                        activeNetwork == null ? "" : activeNetwork.toString());
                 continue;
             }
             probe(device, candidates, activeNetwork);
@@ -272,12 +276,16 @@ final class WidgetDeviceMonitor {
         if (!value.isEmpty()) values.add(value);
     }
 
-    /** Prefer addresses matching the most-specific route of the currently active network. */
+    /**
+     * Only probe device addresses that belong to a specific subnet on Android's
+     * currently active network. Do not fall back to addresses from saved, inactive
+     * Wi-Fi profiles or to the default route: those can make an old endpoint appear online.
+     */
     private java.util.List<String> prioritizeForActiveRoutes(
             java.util.List<String> candidates, LinkProperties properties) {
-        if (candidates == null || candidates.size() < 2 || properties == null) {
-            return candidates == null ? new java.util.ArrayList<>() : new java.util.ArrayList<>(candidates);
-        }
+        java.util.List<String> matched = new java.util.ArrayList<>();
+        if (candidates == null || candidates.isEmpty() || properties == null
+                || properties.getRoutes() == null) return matched;
         final class Scored {
             final String host;
             final int prefix;
@@ -294,27 +302,30 @@ final class WidgetDeviceMonitor {
                 InetAddress target = InetAddress.getByName(host);
                 for (RouteInfo route : properties.getRoutes()) {
                     if (route != null && route.getDestination() != null
+                            && route.getDestination().getPrefixLength() > 0
                             && route.getDestination().contains(target)) {
                         bestPrefix = Math.max(bestPrefix,
                                 route.getDestination().getPrefixLength());
                     }
                 }
             } catch (Exception ignored) { }
-            scored.add(new Scored(host, bestPrefix, i));
+            // Prefix 0 is only a default route and is not proof that this is
+            // an endpoint on the currently connected local network.
+            if (bestPrefix > 0) scored.add(new Scored(host, bestPrefix, i));
         }
         scored.sort((left, right) -> {
             int routeOrder = Integer.compare(right.prefix, left.prefix);
             return routeOrder != 0 ? routeOrder : Integer.compare(left.index, right.index);
         });
-        java.util.List<String> ordered = new java.util.ArrayList<>();
-        for (Scored item : scored) ordered.add(item.host);
-        return ordered;
+        for (Scored item : scored) matched.add(item.host);
+        return matched;
     }
 
     private void probe(JSONObject device, java.util.List<String> candidates, Network activeNetwork) {
         int deviceId = device.optInt("id", -1);
         AtomicReference<String> state = new AtomicReference<>("error");
         AtomicReference<Long> latency = new AtomicReference<>(null);
+        AtomicReference<String> activeAddress = new AtomicReference<>(null);
         int sshState = probeSsh(device, candidates);
         for (String address : candidates) {
             if (!started.get()) return;
@@ -345,11 +356,13 @@ final class WidgetDeviceMonitor {
             if ("ok".equals(candidateState.get())) {
                 state.set("ok");
                 latency.set(candidateLatency.get());
+                activeAddress.set(address);
                 break;
             }
             if ("timeout".equals(candidateState.get())) state.set("timeout");
         }
-        appendMeasurement(deviceId, state.get(), latency.get(), sshState, probeAgent(device));
+        appendMeasurement(deviceId, state.get(), latency.get(), sshState, probeAgent(device), activeAddress.get(),
+                activeNetwork == null ? "" : activeNetwork.toString());
     }
 
     /**
@@ -390,7 +403,8 @@ final class WidgetDeviceMonitor {
         }
     }
 
-    private void appendMeasurement(int deviceId, String state, Long latencyMs, int sshState, int agentState) {
+    private void appendMeasurement(int deviceId, String state, Long latencyMs, int sshState, int agentState,
+                                    String activeAddress, String networkKey) {
         if (deviceId < 0) return;
         synchronized (lock) {
             JSONObject history = readHistoryLocked();
@@ -402,6 +416,8 @@ final class WidgetDeviceMonitor {
                 sample.put("at", System.currentTimeMillis());
                 sample.put("state", state);
                 sample.put("latencyMs", latencyMs == null ? JSONObject.NULL : latencyMs);
+                sample.put("activeAddress", activeAddress == null ? "" : activeAddress);
+                sample.put("networkId", networkKey == null ? "" : networkKey);
                 sample.put("ssh", sshState);
                 sample.put("agent", agentState);
                 samples.put(sample);
@@ -436,6 +452,15 @@ final class WidgetDeviceMonitor {
             JSONArray devices = current == null ? new JSONArray() : current.optJSONArray("devices");
             if (devices == null) devices = new JSONArray();
             JSONArray output = new JSONArray();
+            ConnectivityManager connectivity = (ConnectivityManager)
+                    context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            Network currentActiveNetwork = null;
+            try {
+                currentActiveNetwork = connectivity == null ? null : connectivity.getActiveNetwork();
+            } catch (SecurityException error) {
+                Log.w(TAG, "Cannot verify the current active network for dashboard status", error);
+            }
+            String currentNetworkKey = currentActiveNetwork == null ? "" : currentActiveNetwork.toString();
             synchronized (lock) {
                 JSONObject history = readHistoryLocked();
                 for (int i = 0; i < devices.length(); i++) {
@@ -445,9 +470,21 @@ final class WidgetDeviceMonitor {
                     JSONArray samples = history.optJSONArray(String.valueOf(item.optInt("id", -1)));
                     JSONObject latest = samples == null || samples.length() == 0
                             ? null : samples.optJSONObject(samples.length() - 1);
+                    long latestAt = latest == null ? 0L : latest.optLong("at", 0L);
+                    boolean fresh = latest != null && latestAt > 0L
+                            && System.currentTimeMillis() - latestAt <= PING_STALE_AFTER_MS;
                     String pingState = latest == null ? "not_checked" : latest.optString("state", "unknown");
-                    item.put("pingState", pingState);
-                    item.put("online", "ok".equals(pingState));
+                    boolean sameNetwork = latest != null && !currentNetworkKey.isEmpty()
+                            && currentNetworkKey.equals(latest.optString("networkId", ""));
+                    boolean online = fresh && sameNetwork && "ok".equals(pingState)
+                            && !latest.optString("activeAddress", "").isEmpty();
+                    item.put("pingState", fresh ? pingState : "stale");
+                    item.put("online", online);
+                    // The live IP is the exact endpoint that answered on the active network.
+                    // Never expose the saved/configured address as a current connection.
+                    item.put("ip", online ? latest.optString("activeAddress", "") : "");
+                    item.put("ipCurrent", online && !latest.optString("activeAddress", "").isEmpty());
+                    item.put("addressSource", online ? "active_ping" : "none");
                     item.put("pingMs", latest == null ? JSONObject.NULL : latest.opt("latencyMs"));
                     item.put("lastPingAt", latest == null ? JSONObject.NULL : latest.opt("at"));
                     item.put("ssh", latest == null ? -1 : latest.optInt("ssh", -1));
@@ -493,15 +530,19 @@ final class WidgetDeviceMonitor {
                     entry.put("measurements", new JSONArray(samples.toString()));
                     JSONArray samplesMs = new JSONArray();
                     String latestState = "unknown";
+                    long latestAt = 0L;
                     for (int sampleIndex = 0; sampleIndex < samples.length(); sampleIndex++) {
                         JSONObject sample = samples.optJSONObject(sampleIndex);
                         if (sample == null) continue;
                         latestState = sample.optString("state", "unknown");
+                        latestAt = sample.optLong("at", 0L);
                         if (!sample.isNull("latencyMs")) samplesMs.put(sample.optLong("latencyMs"));
                     }
                     entry.put("samplesMs", samplesMs);
-                    entry.put("state", "ok".equals(latestState) ? "online"
-                            : ("unknown".equals(latestState) ? "unknown" : "offline"));
+                    boolean fresh = latestAt > 0L
+                            && System.currentTimeMillis() - latestAt <= PING_STALE_AFTER_MS;
+                    entry.put("state", fresh && "ok".equals(latestState) ? "online"
+                            : ("unknown".equals(latestState) && !fresh ? "unknown" : "offline"));
                     deviceHistory.put(entry);
                     for (int n = 0; n < samples.length(); n++) {
                         JSONObject sample = samples.optJSONObject(n);
