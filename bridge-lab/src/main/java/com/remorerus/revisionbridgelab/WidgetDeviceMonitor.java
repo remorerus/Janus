@@ -299,6 +299,12 @@ final class WidgetDeviceMonitor {
         return new java.util.ArrayList<>(result);
     }
 
+    static boolean isCurrentAddressForNetwork(boolean providerCurrent, long measuredAt,
+            long networkChangedAt, String address, LinkProperties properties) {
+        return providerCurrent && measuredAt > networkChangedAt
+                && isAddressOnActiveNetwork(address, properties);
+    }
+
     static boolean isAddressOnActiveNetwork(String address, LinkProperties properties) {
         if (address == null || address.trim().isEmpty() || properties == null) return false;
         try {
@@ -497,9 +503,10 @@ final class WidgetDeviceMonitor {
                     String measuredAddress = item.optString("revisionDeviceIp", "").trim();
                     long addressMeasuredAt = item.optLong("revisionDeviceIpMeasuredAt", 0L);
                     boolean ipCurrent = "connected".equals(syncState)
-                            && item.optBoolean("revisionDeviceIpCurrent", false)
-                            && addressMeasuredAt > networkChangedAt
-                            && isAddressOnActiveNetwork(measuredAddress, activeLinkProperties());
+                            && isCurrentAddressForNetwork(
+                                    item.optBoolean("revisionDeviceIpCurrent", false),
+                                    addressMeasuredAt, networkChangedAt,
+                                    measuredAddress, activeLinkProperties());
                     String chosenAddress = ipCurrent ? measuredAddress : "";
                     String ipSource = ipCurrent ? item.optString("revisionDeviceIpSource",
                             "revision_device_status_board") : "unavailable";
