@@ -44,6 +44,15 @@ public final class LocalBridgeServiceTest {
                 WidgetDeviceMonitor.isAddressOnActiveNetwork("10.0.0.25", active));
         assertFalse("no active link must never validate a saved IP",
                 WidgetDeviceMonitor.isAddressOnActiveNetwork("192.168.137.42", new LinkProperties()));
+        assertFalse("same-subnet IP measured before Wi-Fi switch must be hidden",
+                WidgetDeviceMonitor.isCurrentAddressForNetwork(true, 900L, 1000L,
+                        "192.168.137.42", active));
+        assertTrue("fresh same-subnet IP measured after Wi-Fi switch may be shown",
+                WidgetDeviceMonitor.isCurrentAddressForNetwork(true, 1100L, 1000L,
+                        "192.168.137.42", active));
+        assertFalse("provider must not expose an address it marked non-current",
+                WidgetDeviceMonitor.isCurrentAddressForNetwork(false, 1100L, 1000L,
+                        "192.168.137.42", active));
     }
 
     @Test public void test00DashboardPresenceExpiresWhenMeasurementsBecomeStale() {
