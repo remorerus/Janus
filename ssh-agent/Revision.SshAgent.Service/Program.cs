@@ -1538,11 +1538,11 @@ function splitAliases(s){return [...new Set((s||'').split(/[,;\\n]+/).map(x=>x.t
 function updateFields(){
  const k=el('kind').value,media=k==='media',hotkey=k==='hotkey',win=k==='window',script=k==='script';
  el('scriptFields').style.display=script?'block':'none';el('mediaOptions').style.display=media?'block':'none';el('hotkeyOptions').style.display=hotkey?'block':'none';el('windowOptions').style.display=win?'block':'none';
- el('targetLabel').textContent=hotkey?'':win?'Имя процесса или часть заголовка окна':'Полный путь к файлу';
+ el('targetLabel').textContent=hotkey?'':win?'Имя процесса или часть заголовка окна':k==='close'?'Имя процесса или полный путь к EXE':'Полный путь к файлу';
  el('targetLabel').style.display=(media||hotkey)?'none':'block';el('target').style.display=(media||hotkey)?'none':'block';
  el('argumentsLabel').style.display=(media||hotkey||win||script)?'none':'block';el('arguments').style.display=(media||hotkey||win||script)?'none':'block';
  el('workingDirectoryOptions').style.display=['app','bat','restart'].includes(k)?'block':'none';
- const hints={app:'Укажи полный путь к EXE.',close:'Укажи полный путь к EXE, процесс которого нужно закрыть.',restart:'Укажи полный путь к EXE.',bat:'Укажи полный путь к BAT-файлу.',media:'Выбери системное мультимедиа-действие.',hotkey:'Примеры: CTRL+C, ALT+F4, WIN+D, CTRL+SHIFT+ESC.',window:'Укажи процесс/часть заголовка и выбери действие с окном.',script:'Старый формат сценария сохранён для совместимости.'};
+ const hints={app:'Укажи полный путь к EXE.',close:'Укажи имя процесса (например, aimp) или полный путь к EXE.',restart:'Укажи полный путь к EXE.',bat:'Укажи полный путь к BAT-файлу.',media:'Выбери системное мультимедиа-действие.',hotkey:'Примеры: CTRL+C, ALT+F4, WIN+D, CTRL+SHIFT+ESC.',window:'Укажи процесс/часть заголовка и выбери действие с окном.',script:'Старый формат сценария сохранён для совместимости.'};
  el('kindHint').textContent=hints[k]||'';
 }
 function clearEditor(){editingId=null;['name','phrase','aliases','target','arguments','workingDirectory','scriptCommand','hotkeyCombo'].forEach(x=>el(x).value='');el('scriptShell').value='powershell';el('kind').value='app';el('mediaAction').value='GLOBAL_PLAYPAUSE';el('windowAction').value='focus';el('formTitle').textContent='Добавить команду в каталог';updateFields()}
@@ -1555,7 +1555,7 @@ function saveEditor(){
  if(c.aliases.length>12){msg('Можно добавить не более 12 вариантов произнесения.');return}
  const all=new Set();for(const x of commands){if(x.id===editingId)continue;for(const p of [x.phrase,...(x.aliases||[])])all.add(p.trim().toLocaleLowerCase('ru'))}
  for(const p of [c.phrase,...c.aliases])if(all.has(p.toLocaleLowerCase('ru'))){msg('Эта фраза уже назначена другой команде: '+p);return}
- if(['app','bat','restart','close'].includes(kind)&&!target){msg('Укажи полный путь к файлу или EXE.');return}
+ if(['app','bat','restart','close'].includes(kind)&&!target){msg(kind==='close'?'Укажи имя процесса или полный путь к EXE.':'Укажи полный путь к файлу.');return}
  if(kind==='media'&&!args){msg('Выбери действие мультимедиа.');return}
  if(kind==='hotkey'&&!target){msg('Укажи сочетание клавиш.');return}
  if(kind==='window'&&!args){msg('Выбери действие с окном.');return}
