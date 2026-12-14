@@ -1,5 +1,7 @@
 name: Build RE:Vision Combined Windows + SSH Installer
 
+# Rebuild requested after fixing standard and URL-safe Base64 phrase handling.
+
 on:
   push:
     branches:
