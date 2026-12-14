@@ -769,9 +769,9 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 } catch (Exception ignored) { }
                 JsonObject response;
                 if ("lock".equals(action) || "restart".equals(action)) {
-                    Device target = resolveExactSshDevice(deviceName);
+                    Device selectedDevice = resolveExactSshDevice(deviceName);
                     response = JsonParser.parseString(
-                            WinSshAgentClient.executeSystemAction(this, target, action).toString()).getAsJsonObject();
+                            WinSshAgentClient.executeSystemAction(this, selectedDevice, action).toString()).getAsJsonObject();
                 } else {
                     response = JsonParser.parseString(
                             WindowsAgentClient.commandForDeviceName(this, deviceName, action).toString()).getAsJsonObject();
