@@ -5,6 +5,7 @@ on:
     branches:
       - revision-windows-agent-vnext-loopback-ci-2026-12-04
       - revision-ssh-bridgelab-widget-integration-2026-12-11
+      - feature/revision-ssh-full-windows-agent-migration-from-141
     paths:
       - 'windows-agent/**'
       - 'ssh-agent/run-ssh-command.ps1'
@@ -38,13 +39,25 @@ jobs:
           dotnet publish windows-agent/Revision.WindowsAgent/Revision.WindowsAgent.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o windows-agent/publish
           if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
 
-      - name: Add production SSH runner and installer scripts
+      - name: Publish independent SSH manager and executor
         shell: pwsh
         run: |
-          Copy-Item ssh-agent/run-ssh-command.ps1 windows-agent/publish/
+          dotnet publish ssh-agent/Revision.SshAgent/Revision.SshAgent.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o windows-agent/publish/ssh-agent
+          if ($LASTEXITCODE -ne 0) { throw "SSH manager publish failed: $LASTEXITCODE" }
+          dotnet publish ssh-agent/Revision.SshAgent.Service/Revision.SshAgent.Service.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o windows-agent/publish/ssh-agent
+          if ($LASTEXITCODE -ne 0) { throw "SSH executor publish failed: $LASTEXITCODE" }
+          & 'ssh-agent/Service-Smoke-Test.ps1' -ExePath 'windows-agent/publish/ssh-agent/Revision.SshAgent.Service.exe'
+          if (-not $?) { throw "Independent SSH service smoke test failed." }
+
+      - name: Add production Windows and SSH installer scripts
+        shell: pwsh
+        run: |
+          Copy-Item ssh-agent/run-ssh-command.ps1 windows-agent/publish/ssh-agent/
+          Copy-Item ssh-agent/install-ssh-agent.ps1 windows-agent/publish/ssh-agent/
           Copy-Item windows-agent/install-agent.ps1 windows-agent/publish/
           Copy-Item windows-agent/install-ssh-public-key.ps1 windows-agent/publish/
-          if (-not (Test-Path windows-agent/publish/run-ssh-command.ps1)) { throw "SSH runner is missing from the production payload." }
+          if (-not (Test-Path windows-agent/publish/ssh-agent/Revision.SshAgent.Service.exe)) { throw "Independent SSH executor is missing from the installer payload." }
+          if (-not (Test-Path windows-agent/publish/ssh-agent/install-ssh-agent.ps1)) { throw "SSH installer script is missing from the installer payload." }
 
       - name: Build production Windows Agent installer
         shell: pwsh
