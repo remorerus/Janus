@@ -130,14 +130,30 @@ public final class WinSshAgentClient {
             throw new IllegalStateException("Для выбранного компьютера не создан SSH-ключ.");
         int port = device.sshPort == null || device.sshPort < 1 ? 22 : device.sshPort;
 
-        String script = "$body = @{ action = '" + action + "' } | ConvertTo-Json -Compress; "
-                + "$result = Invoke-RestMethod -Uri 'http://127.0.0.1:47821/v1/ssh-manager/system-action' "
-                + "-Method Post -ContentType 'application/json' -Body $body -TimeoutSec 10; "
-                + "if ($result.accepted -ne $true) { throw ('RE:Vision did not accept " + action + ": ' + $result.error) }; "
-                + "$result | ConvertTo-Json -Compress";
+        // The Android app signs the exact body with the selected PC's paired Agent secret.
+        // Only the short-lived signature is sent through SSH; the secret is never exposed.
+        JSONObject authorization = WindowsAgentClient.sshSystemActionAuthorization(
+                context, device.name, action);
+        String path = authorization.getString("path");
+        String bodyBase64 = Base64.encodeToString(
+                authorization.getString("body").getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+        String timestamp = authorization.getString("timestamp");
+        String nonce = authorization.getString("nonce");
+        String signature = authorization.getString("signature");
+
+        String script = "$body = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('"
+                + bodyBase64 + "')); "
+                + "$headers = @{ 'X-Revision-Time' = '" + timestamp
+                + "'; 'X-Revision-Nonce' = '" + nonce
+                + "'; 'X-Revision-Signature' = '" + signature + "' }; "
+                + "$result = Invoke-RestMethod -Uri 'http://127.0.0.1:47821" + path
+                + "' -Method Post -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 10; "
+                + "if ($result.accepted -ne $true) { throw ('Windows Agent did not accept " + action
+                + ": ' + $result.error) }; $result | ConvertTo-Json -Compress";
         String encodedScript = Base64.encodeToString(
                 script.getBytes(StandardCharsets.UTF_16LE), Base64.NO_WRAP);
-        String remoteCommand = "powershell.exe -NoProfile -NonInteractive -EncodedCommand " + encodedScript;
+        String remoteCommand = "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand "
+                + encodedScript;
 
         TofuHostKeyVerifier verifier = new TofuHostKeyVerifier(context);
         DefaultConfig config = new DefaultConfig();
@@ -164,6 +180,7 @@ public final class WinSshAgentClient {
                 response.put("ok", true);
                 response.put("connectedHost", host.trim());
                 response.put("device", device.name == null ? "" : device.name);
+                response.put("deviceId", authorization.optString("deviceId", ""));
                 return response;
             }
         } catch (Exception error) {
