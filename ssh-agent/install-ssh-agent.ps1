@@ -88,7 +88,7 @@ function Read-CatalogEntries([string]$Path) {
         }
         $entries += [pscustomobject]$entry
     }
-    return ,$entries
+    return $entries
 }
 
 $canonicalHasData = (Test-Path -LiteralPath $catalogPath) -and ((Get-Item -LiteralPath $catalogPath).Length -gt 0)
@@ -99,7 +99,8 @@ if ($legacyHasData) {
     $legacyEntries = @(Read-CatalogEntries $legacyCatalog)
     $merged = @()
     $seen = @{}
-    foreach ($entry in @($canonicalEntries) + @($legacyEntries)) {
+    $allEntries = @($canonicalEntries) + @($legacyEntries)
+    foreach ($entry in $allEntries) {
         $fingerprintSource = @($entry.name, $entry.phrase, $entry.kind, $entry.target, $entry.arguments, $entry.shell, $entry.command, (@($entry.aliases) -join '|')) -join [char]31
         $bytes = [System.Text.Encoding]::UTF8.GetBytes($fingerprintSource)
         $fingerprint = [Convert]::ToBase64String([System.Security.Cryptography.SHA256]::Create().ComputeHash($bytes))
