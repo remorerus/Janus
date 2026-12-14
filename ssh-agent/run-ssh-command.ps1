@@ -14,7 +14,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $serviceBase = 'http://127.0.0.1:47831'
-$tokenPath = Join-Path $env:ProgramData 'REVisionSshAgent\service.token'
+$tokenPath = Join-Path $env:ProgramData 'WinSshAgent\service.token'
 if (-not (Test-Path -LiteralPath $tokenPath)) {
     throw 'RE:Vision SSH Agent service token is missing. Run the SSH Agent installer as Administrator.'
 }
