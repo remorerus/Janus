@@ -11,17 +11,125 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not set permissions on the SSH command c
 
 $catalogPath = Join-Path $dataDir 'commands.json'
 $legacyCatalog = Join-Path $legacyDataDir 'commands.json'
-$catalogHasData = (Test-Path -LiteralPath $catalogPath) -and ((Get-Item -LiteralPath $catalogPath).Length -gt 0)
-$legacyHasData = (Test-Path -LiteralPath $legacyCatalog) -and ((Get-Item -LiteralPath $legacyCatalog).Length -gt 0)
-if (-not $catalogHasData -and $legacyHasData) {
-    if (Test-Path -LiteralPath $catalogPath) {
-        $emptyBackup = $catalogPath + '.empty-backup-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
-        Copy-Item -LiteralPath $catalogPath -Destination $emptyBackup
+
+function Get-CatalogValue($Item, [string[]]$Names, $Default = '') {
+    foreach ($name in $Names) {
+        $property = $Item.PSObject.Properties[$name]
+        if ($null -ne $property -and $null -ne $property.Value) { return $property.Value }
     }
-    Copy-Item -LiteralPath $legacyCatalog -Destination $catalogPath -Force
-    Write-Host 'Imported the legacy REVisionSshAgent catalog into canonical WinSshAgent; the original file was preserved.' -ForegroundColor Green
-} elseif ($catalogHasData -and $legacyHasData) {
-    Write-Warning 'Both canonical WinSshAgent and legacy REVisionSshAgent catalogs contain data. Canonical WinSshAgent was preserved; legacy data was not overwritten.'
+    return $Default
+}
+
+function Expand-CatalogRows($Node) {
+    if ($null -eq $Node) { return }
+    if ($Node -is [System.Array]) {
+        foreach ($entry in $Node) { Expand-CatalogRows $entry }
+        return
+    }
+    $nested = Get-CatalogValue $Node @('commands', 'Commands') $null
+    $name = Get-CatalogValue $Node @('name', 'Name') ''
+    $phrase = Get-CatalogValue $Node @('phrase', 'Phrase') ''
+    if ($null -ne $nested -and [string]::IsNullOrWhiteSpace([string]$name) -and [string]::IsNullOrWhiteSpace([string]$phrase)) {
+        Expand-CatalogRows $nested
+        return
+    }
+    if ($Node -is [System.Management.Automation.PSCustomObject]) { Write-Output -NoEnumerate $Node }
+}
+
+function Read-CatalogEntries([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return @() }
+    $raw = [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8)
+    if ([string]::IsNullOrWhiteSpace($raw)) { return @() }
+    $parsed = ConvertFrom-Json -InputObject $raw -ErrorAction Stop
+    $rows = @(Expand-CatalogRows $parsed)
+    $entries = @()
+    foreach ($row in $rows) {
+        $name = [string](Get-CatalogValue $row @('name', 'Name') '')
+        $phrase = [string](Get-CatalogValue $row @('phrase', 'Phrase') '')
+        if ([string]::IsNullOrWhiteSpace($name) -or [string]::IsNullOrWhiteSpace($phrase)) {
+            throw "Catalog entry in '$Path' has no name or voice phrase. Original files were preserved."
+        }
+
+        $kind = ([string](Get-CatalogValue $row @('kind', 'Kind') '')).ToLowerInvariant()
+        if ([string]::IsNullOrWhiteSpace($kind)) {
+            $action = ([string](Get-CatalogValue $row @('action', 'Action') '')).ToLowerInvariant()
+            switch ($action) {
+                'launch' { $kind = 'app' }
+                'close' { $kind = 'close' }
+                'restart' { $kind = 'restart' }
+                'bat' { $kind = 'bat' }
+                'media' { $kind = 'media' }
+                'hotkey' { $kind = 'hotkey' }
+                'window' { $kind = 'window' }
+                'script' { $kind = 'script' }
+                default { throw "Unsupported legacy action '$action' for command '$name'. Original files were preserved." }
+            }
+        }
+
+        $target = [string](Get-CatalogValue $row @('target', 'Target') '')
+        if ([string]::IsNullOrWhiteSpace($target)) {
+            $target = [string](Get-CatalogValue $row @('executable', 'Executable', 'processName', 'ProcessName') '')
+        }
+        $aliasesValue = Get-CatalogValue $row @('aliases', 'Aliases') @()
+        $aliases = @()
+        if ($aliasesValue -is [System.Array]) { $aliases = @($aliasesValue | ForEach-Object { [string]$_ } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }) }
+        elseif ($aliasesValue -is [string] -and -not [string]::IsNullOrWhiteSpace($aliasesValue)) { $aliases = @($aliasesValue) }
+
+        $entry = [ordered]@{
+            id = [string](Get-CatalogValue $row @('id', 'Id') ([guid]::NewGuid().ToString('N')))
+            name = $name
+            phrase = $phrase
+            kind = $kind
+            target = $target
+            arguments = [string](Get-CatalogValue $row @('arguments', 'Arguments') '')
+            aliases = @($aliases)
+            shell = [string](Get-CatalogValue $row @('shell', 'Shell') 'powershell')
+            command = [string](Get-CatalogValue $row @('command', 'Command') '')
+        }
+        $entries += [pscustomobject]$entry
+    }
+    return ,$entries
+}
+
+$canonicalHasData = (Test-Path -LiteralPath $catalogPath) -and ((Get-Item -LiteralPath $catalogPath).Length -gt 0)
+$legacyHasData = (Test-Path -LiteralPath $legacyCatalog) -and ((Get-Item -LiteralPath $legacyCatalog).Length -gt 0)
+if ($legacyHasData) {
+    # Read and validate both sources before changing either one.
+    $canonicalEntries = @(Read-CatalogEntries $catalogPath)
+    $legacyEntries = @(Read-CatalogEntries $legacyCatalog)
+    $merged = @()
+    $seen = @{}
+    foreach ($entry in @($canonicalEntries) + @($legacyEntries)) {
+        $fingerprintSource = @($entry.name, $entry.phrase, $entry.kind, $entry.target, $entry.arguments, $entry.shell, $entry.command, (@($entry.aliases) -join '|')) -join [char]31
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($fingerprintSource)
+        $fingerprint = [Convert]::ToBase64String([System.Security.Cryptography.SHA256]::Create().ComputeHash($bytes))
+        if (-not $seen.ContainsKey($fingerprint)) {
+            $seen[$fingerprint] = $true
+            $merged += $entry
+        }
+    }
+
+    $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
+    if ($canonicalHasData) {
+        Copy-Item -LiteralPath $catalogPath -Destination ($catalogPath + '.pre-merge-' + $timestamp) -ErrorAction Stop
+    }
+    Copy-Item -LiteralPath $legacyCatalog -Destination ($legacyCatalog + '.pre-merge-' + $timestamp) -ErrorAction Stop
+
+    $json = ConvertTo-Json -InputObject @($merged) -Depth 12
+    $temporaryPath = $catalogPath + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
+    [System.IO.File]::WriteAllText($temporaryPath, $json, (New-Object System.Text.UTF8Encoding($false)))
+    try {
+        $verified = @(Read-CatalogEntries $temporaryPath)
+        if ($verified.Count -ne $merged.Count) {
+            throw 'Merged SSH catalog verification failed. Original catalog files were preserved.'
+        }
+        Move-Item -LiteralPath $temporaryPath -Destination $catalogPath -Force -ErrorAction Stop
+    } finally {
+        if (Test-Path -LiteralPath $temporaryPath) { Remove-Item -LiteralPath $temporaryPath -Force -ErrorAction SilentlyContinue }
+    }
+    Write-Host "Merged SSH catalogs: $($canonicalEntries.Count) canonical + $($legacyEntries.Count) legacy -> $($merged.Count) unique commands. Backups were created; the legacy source was preserved." -ForegroundColor Green
+} elseif (-not $canonicalHasData) {
+    Write-Host 'No existing SSH command catalog was found. A new empty catalog will be created when the manager saves its first command.' -ForegroundColor Yellow
 }
 
 $managerSource = Join-Path $PSScriptRoot 'Revision.SshAgent.exe'
