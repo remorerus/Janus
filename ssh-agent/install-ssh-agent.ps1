@@ -61,8 +61,17 @@ $wsh = New-Object -ComObject WScript.Shell
 $shortcut = $wsh.CreateShortcut($shortcutPath)
 $shortcut.TargetPath = Join-Path $installDir 'Revision.SshAgent.exe'
 $shortcut.WorkingDirectory = $installDir
-$shortcut.Description = 'RE:Vision SSH command manager'
+$shortcut.Description = 'Full RE:Vision SSH command manager'
+$shortcut.Arguments = ''
 $shortcut.Save()
+
+$legacyShortcutPath = Join-Path $startMenu 'RE-Vision SSH Legacy Editor.lnk'
+$legacyShortcut = $wsh.CreateShortcut($legacyShortcutPath)
+$legacyShortcut.TargetPath = Join-Path $installDir 'Revision.SshAgent.exe'
+$legacyShortcut.Arguments = '--legacy-manager'
+$legacyShortcut.WorkingDirectory = $installDir
+$legacyShortcut.Description = 'Legacy SSH editor for basic commands only'
+$legacyShortcut.Save()
 
 $webShortcutPath = Join-Path $startMenu 'RE-Vision SSH Commands.url'
 @('[InternetShortcut]', 'URL=http://127.0.0.1:47831/ssh-manager') |
