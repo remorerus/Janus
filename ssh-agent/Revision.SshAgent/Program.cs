@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Net.Http.Json;
+using System.Text;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -14,14 +16,18 @@ internal static class Program
     }
 }
 
-// Optional fields keep old command catalogs compatible.
+// Legacy local format is read-only during one-time migration; Windows Agent owns execution catalog.
 internal sealed record SshCommand(
     string Id, string Name, string Phrase, string Shell, string Command,
     string Action = "script", string Executable = "", string Arguments = "",
     string WorkingDirectory = "", string ProcessName = "");
 
+internal sealed record ApiSshCommand(string Id, string Name, string Phrase, string Kind, string Target, string Arguments, List<string>? Aliases = null, string Shell = "powershell", string Command = "");
+internal sealed record ApiSshCatalogRequest(List<ApiSshCommand> Commands);
+
 internal sealed class ManagerForm : Form
 {
+    private static readonly HttpClient Api = new() { BaseAddress = new Uri("http://127.0.0.1:47821/") };
     private readonly string _dataDirectory = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "REVisionSshAgent");
     private string CatalogPath => Path.Combine(_dataDirectory, "commands.json");
@@ -32,6 +38,7 @@ internal sealed class ManagerForm : Form
     private readonly ComboBox _shell = new(), _action = new();
     private readonly Label _status = new();
     private string? _editingId;
+    private bool _catalogLoaded;
 
     public ManagerForm()
     {
@@ -47,7 +54,7 @@ internal sealed class ManagerForm : Form
     {
         var header = new Panel { Dock = DockStyle.Top, Height = 72, Padding = new Padding(22, 10, 22, 8), BackColor = Color.FromArgb(31, 41, 55) };
         header.Controls.Add(new Label { Text = "RE:Vision SSH Agent", AutoSize = true, Font = new Font("Segoe UI Semibold", 19F), ForeColor = Color.White, Location = new Point(18, 6) });
-        header.Controls.Add(new Label { Text = "Самостоятельный SSH-исполнитель · каталог команд · без фоновой службы", AutoSize = true, ForeColor = Color.LightGray, Location = new Point(21, 42) });
+        header.Controls.Add(new Label { Text = "Редактор SSH-команд Windows Agent · выполнение через локальный API", AutoSize = true, ForeColor = Color.LightGray, Location = new Point(21, 42) });
         Controls.Add(header);
 
         var split = new SplitContainer { Dock = DockStyle.Fill, SplitterDistance = 560, BackColor = BackColor };
@@ -139,12 +146,86 @@ internal sealed class ManagerForm : Form
     {
         try
         {
-            Directory.CreateDirectory(_dataDirectory); _commands.Clear();
-            if (File.Exists(CatalogPath))
-                _commands.AddRange(JsonSerializer.Deserialize<List<SshCommand>>(File.ReadAllText(CatalogPath)) ?? new());
-            RefreshGrid(); SetStatus($"Загружено команд: {_commands.Count}");
+            Directory.CreateDirectory(_dataDirectory);
+            var remote = Api.GetFromJsonAsync<List<ApiSshCommand>>("v1/ssh-manager/commands")
+                .GetAwaiter().GetResult() ?? new List<ApiSshCommand>();
+
+            // Migrate the legacy standalone catalog only when the Windows Agent catalog is empty.
+            // The original local file and its backups are never deleted or modified.
+            if (remote.Count == 0 && File.Exists(CatalogPath))
+            {
+                List<SshCommand> legacy;
+                try { legacy = ReadCatalogFile(CatalogPath); }
+                catch (Exception original)
+                {
+                    var recovered = Directory.GetFiles(_dataDirectory, "commands.json.backup-*")
+                        .OrderByDescending(File.GetLastWriteTimeUtc)
+                        .Select(path => { try { return ReadCatalogFile(path); } catch { return null; } })
+                        .FirstOrDefault(value => value != null);
+                    if (recovered == null)
+                        throw new InvalidDataException("Старый каталог повреждён. Исходный файл оставлен без изменений.", original);
+                    legacy = recovered;
+                    SetStatus("Старый каталог повреждён; импортирована корректная резервная копия.");
+                }
+
+                var import = new ApiSshCatalogRequest(legacy.Select(ToApiCommand).ToList());
+                var response = Api.PutAsJsonAsync("v1/ssh-manager/commands", import).GetAwaiter().GetResult();
+                if (!response.IsSuccessStatusCode)
+                    throw new InvalidOperationException("Импорт отклонён Windows Agent: " +
+                        response.Content.ReadAsStringAsync().GetAwaiter().GetResult());
+                remote = Api.GetFromJsonAsync<List<ApiSshCommand>>("v1/ssh-manager/commands")
+                    .GetAwaiter().GetResult() ?? new List<ApiSshCommand>();
+                SetStatus("Старый каталог импортирован в Windows Agent; исходный файл сохранён.");
+            }
+
+            _commands.Clear();
+            _commands.AddRange(remote.Select(FromApiCommand));
+            _catalogLoaded = true;
+            RefreshGrid();
+            if (string.IsNullOrWhiteSpace(_status.Text) ||
+                (!_status.Text.StartsWith("Старый каталог импортирован") &&
+                 !_status.Text.StartsWith("Старый каталог повреждён")))
+                SetStatus($"Подключено к Windows Agent. Команд: {_commands.Count}");
         }
-        catch (Exception ex) { SetStatus("Ошибка чтения каталога: " + ex.Message); }
+        catch (Exception ex)
+        {
+            _catalogLoaded = false;
+            SetStatus("Windows Agent недоступен или каталог не прочитан. Сохранение заблокировано: " + ex.Message);
+        }
+    }
+
+    private static ApiSshCommand ToApiCommand(SshCommand item)
+    {
+        var action = item.Action ?? "script";
+        var kind = action switch { "launch" => "app", "close" => "close", "restart" => "restart", _ => "script" };
+        var target = kind switch
+        {
+            "app" => item.Executable ?? "",
+            "close" or "restart" => item.ProcessName ?? "",
+            _ => ""
+        };
+        var arguments = kind == "app" ? item.Arguments ?? "" : "";
+        return new ApiSshCommand(item.Id, item.Name, item.Phrase, kind, target, arguments,
+            new List<string>(), item.Shell ?? "powershell", item.Command ?? "");
+    }
+
+    private static SshCommand FromApiCommand(ApiSshCommand item)
+    {
+        var action = item.Kind switch { "app" => "launch", "close" => "close", "restart" => "restart", _ => "script" };
+        return new SshCommand(item.Id, item.Name, item.Phrase, item.Shell ?? "powershell",
+            item.Command ?? "", action, action == "launch" ? item.Target ?? "" : "",
+            action == "launch" ? item.Arguments ?? "" : "", "",
+            action is "close" or "restart" ? item.Target ?? "" : "");
+    }
+
+    private static List<SshCommand> ReadCatalogFile(string path)
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+        if (document.RootElement.ValueKind != System.Text.Json.JsonValueKind.Array)
+            throw new InvalidDataException("Корень каталога должен быть массивом команд.");
+        return JsonSerializer.Deserialize<List<SshCommand>>(document.RootElement.GetRawText(),
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+            ?? throw new InvalidDataException("Каталог пуст или имеет неверный формат.");
     }
 
     private void RefreshGrid()
@@ -171,6 +252,7 @@ internal sealed class ManagerForm : Form
 
     private void SaveCurrent()
     {
+        if (!_catalogLoaded) { SetStatus("Сохранение заблокировано: сначала нужно успешно загрузить каталог или восстановить резервную копию."); return; }
         var name = _name.Text.Trim(); var phrase = _phrase.Text.Trim();
         var action = (_action.SelectedItem is KeyValuePair<string,string> selected ? selected.Key : "script");
         var command = _command.Text; var executable = _executable.Text.Trim();
@@ -181,7 +263,7 @@ internal sealed class ManagerForm : Form
         { SetStatus("Такая голосовая фраза уже существует."); return; }
         if (action == "script" && string.IsNullOrWhiteSpace(command))
         { SetStatus("Для сценария добавь текст PowerShell или CMD."); return; }
-        if (action != "script" && string.IsNullOrWhiteSpace(executable))
+        if (action == "launch" && string.IsNullOrWhiteSpace(executable))
         { SetStatus("Укажи полный путь к исполняемому файлу."); return; }
         if ((action == "close" || action == "restart") && string.IsNullOrWhiteSpace(processName))
         { SetStatus("Укажи имя процесса без .exe для закрытия/перезапуска."); return; }
@@ -195,6 +277,7 @@ internal sealed class ManagerForm : Form
 
     private void DeleteSelected()
     {
+        if (!_catalogLoaded) { SetStatus("Удаление заблокировано: каталог не загружен."); return; }
         if (_editingId is null) { SetStatus("Сначала выбери команду из списка."); return; }
         var item = _commands.FirstOrDefault(x => x.Id == _editingId); if (item is null) return;
         if (MessageBox.Show($"Удалить команду «{item.Name}»?", "Подтверждение", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
@@ -205,11 +288,25 @@ internal sealed class ManagerForm : Form
     {
         try
         {
-            Directory.CreateDirectory(_dataDirectory); var temp = CatalogPath + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(_commands, new JsonSerializerOptions { WriteIndented = true }));
-            File.Move(temp, CatalogPath, true); SetStatus($"Сохранено. Команд: {_commands.Count}");
+            var payload = new ApiSshCatalogRequest(_commands.Select(ToApiCommand).ToList());
+            var response = Api.PutAsJsonAsync("v1/ssh-manager/commands", payload).GetAwaiter().GetResult();
+            var body = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            if (!response.IsSuccessStatusCode)
+                throw new InvalidOperationException("Windows Agent отклонил каталог (" +
+                    (int)response.StatusCode + "): " + body);
+
+            var persisted = Api.GetFromJsonAsync<List<ApiSshCommand>>("v1/ssh-manager/commands")
+                .GetAwaiter().GetResult() ?? new List<ApiSshCommand>();
+            if (persisted.Count != payload.Commands.Count ||
+                persisted.Where((item, index) => item.Id != payload.Commands[index].Id ||
+                    item.Phrase != payload.Commands[index].Phrase).Any())
+                throw new IOException("Контрольное чтение каталога Windows Agent не совпало с отправленным списком.");
+
+            _commands.Clear();
+            _commands.AddRange(persisted.Select(FromApiCommand));
+            SetStatus($"Сохранено и проверено в Windows Agent. Команд: {_commands.Count}");
         }
-        catch (Exception ex) { SetStatus("Ошибка сохранения: " + ex.Message); }
+        catch (Exception ex) { SetStatus("Ошибка сохранения в Windows Agent: " + ex.Message); }
     }
 
     private void ClearEditor()
