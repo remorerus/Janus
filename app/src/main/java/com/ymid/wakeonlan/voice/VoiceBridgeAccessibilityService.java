@@ -821,10 +821,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         List<Device> devices = DeviceRepository.getInstance(this).getAll();
         String wanted = normalizeDeviceLookupName(deviceName == null || deviceName.trim().isEmpty() ? "STUDIO" : deviceName);
         Device selected = null;
-        List<Device> sshCandidates = new java.util.ArrayList<>();
         for (Device device : devices) {
             if (device.name == null || device.sshKeyAlias == null || device.sshKeyAlias.isEmpty()) continue;
-            sshCandidates.add(device);
             String stored = normalizeDeviceLookupName(device.name);
             if (stored.equalsIgnoreCase(wanted)) {
                 selected = device;
