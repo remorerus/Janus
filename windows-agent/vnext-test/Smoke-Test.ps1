@@ -38,16 +38,21 @@ try {
     }
 
     $managerPage = Invoke-WebRequest -Uri "http://127.0.0.1:$port/manager" -UseBasicParsing
-    foreach ($requiredText in @('Мои команды', 'Сохранённые SSH-команды', 'Управление SSH-соединением', 'Запросы на SSH-подключение')) {
+    foreach ($requiredText in @('Мои команды', 'href="/ssh-manager"', '/v1/manager/commands')) {
         if ($managerPage.Content -notmatch [regex]::Escape($requiredText)) {
-            throw "Unified manager page is missing section: $requiredText"
+            throw "Windows Agent page is missing its own command catalog or SSH navigation: $requiredText"
+        }
+    }
+    foreach ($forbiddenText in @('Сохранённые SSH-команды', 'Управление SSH-соединением', 'Запросы на SSH-подключение', 'sshLoadCommands();')) {
+        if ($managerPage.Content -match [regex]::Escape($forbiddenText)) {
+            throw "Windows Agent page still contains SSH-only UI or initialization: $forbiddenText"
         }
     }
 
     $sshManagerPage = Invoke-WebRequest -Uri "http://127.0.0.1:$port/ssh-manager" -UseBasicParsing
-    foreach ($requiredText in @('Каталог голосовых SSH-команд', 'Сохранённые SSH-команды', 'Имя выбранного компьютера RE:Vision добавляет автоматически.', 'href="/manager"', '/v1/ssh-manager/commands')) {
+    foreach ($requiredText in @('Каталог голосовых SSH-команд', 'Мои команды', 'Имя выбранного компьютера RE:Vision добавляет автоматически.', 'href="/manager"', '/v1/ssh-manager/commands', 'loadCommands();')) {
         if ($sshManagerPage.Content -notmatch [regex]::Escape($requiredText)) {
-            throw "SSH Agent page is missing section or route: $requiredText"
+            throw "SSH Agent page is missing its own saved command catalog or route: $requiredText"
         }
     }
 
