@@ -41,6 +41,7 @@ jobs:
           Copy-Item 'ssh-agent/install-ssh-agent.ps1' $package
           Copy-Item 'ssh-agent/uninstall-ssh-agent.ps1' $package
           Copy-Item 'ssh-agent/README.md' $package
+          Copy-Item 'VERSION' $package
           @(
             'RE:Vision independent Win SSH Agent'
             ('Source commit: ' + $env:GITHUB_SHA)
