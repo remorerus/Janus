@@ -767,8 +767,15 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                     JsonObject requestBody = JsonParser.parseString(new String(body, StandardCharsets.UTF_8)).getAsJsonObject();
                     if (requestBody.has("deviceName")) deviceName = requestBody.get("deviceName").getAsString();
                 } catch (Exception ignored) { }
-                JsonObject response = JsonParser.parseString(
-                        WindowsAgentClient.commandForDeviceName(this, deviceName, action).toString()).getAsJsonObject();
+                JsonObject response;
+                if ("lock".equals(action) || "restart".equals(action)) {
+                    Device target = resolveExactSshDevice(deviceName);
+                    response = JsonParser.parseString(
+                            WinSshAgentClient.executeSystemAction(this, target, action).toString()).getAsJsonObject();
+                } else {
+                    response = JsonParser.parseString(
+                            WindowsAgentClient.commandForDeviceName(this, deviceName, action).toString()).getAsJsonObject();
+                }
                 response.addProperty("ok", true);
                 writeResponse(socket.getOutputStream(), 200, response);
             } catch (Exception e) {
@@ -779,6 +786,34 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         } else {
             writeResponse(socket.getOutputStream(), 404, error("not_found"));
         }
+    }
+
+    /**
+     * Resolve a spoken Windows target to exactly one saved RE:Vision SSH device.
+     * No partial-name or single-device fallback is allowed for system actions.
+     */
+    private Device resolveExactSshDevice(String deviceName) {
+        String wanted = normalizeDeviceLookupName(deviceName);
+        if (wanted.isEmpty())
+            throw new IllegalArgumentException("Не указано имя компьютера для SSH-действия.");
+
+        List<Device> matches = new java.util.ArrayList<>();
+        for (Device device : DeviceRepository.getInstance(this).getAll()) {
+            if (device == null || device.name == null) continue;
+            if (wanted.equalsIgnoreCase(normalizeDeviceLookupName(device.name)))
+                matches.add(device);
+        }
+        if (matches.isEmpty())
+            throw new IllegalStateException("Компьютер «" + deviceName
+                    + "» не найден в сохранённых устройствах RE:Vision. Другой компьютер не выбран.");
+        if (matches.size() > 1)
+            throw new IllegalStateException("Имя компьютера «" + deviceName
+                    + "» неоднозначно. SSH-команда не отправлена.");
+
+        Device selected = matches.get(0);
+        if (selected.sshKeyAlias == null || selected.sshKeyAlias.trim().isEmpty())
+            throw new IllegalStateException("Для компьютера «" + selected.name + "» не настроен SSH-ключ.");
+        return selected;
     }
 
     private JsonObject executeWinSshAgentPhrase(String deviceName, String phrase) throws Exception {
