@@ -323,8 +323,9 @@ final class WidgetDeviceMonitor {
                     if (localBytes[i] != targetBytes[i]) { matches = false; break; }
                 }
                 if (matches && remainingBits > 0) {
-                    int mask = 0xff << (8 - remainingBits);
-                    matches = (localBytes[fullBytes] & mask) == (targetBytes[fullBytes] & mask);
+                    int mask = (0xff << (8 - remainingBits)) & 0xff;
+                    matches = ((localBytes[fullBytes] & 0xff) & mask)
+                            == ((targetBytes[fullBytes] & 0xff) & mask);
                 }
                 if (matches) return true;
             }
