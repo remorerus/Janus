@@ -71,9 +71,8 @@ internal sealed class ManagerForm : Form
             new KeyValuePair<string,string>("restart","Перезапустить приложение")
         }, ref y);
         _action.SelectedIndexChanged += (_, _) => UpdateEditorVisibility();
-        AddField(left, "Путь к EXE / программе", _executable, ref y, 32);
+        AddField(left, "Путь к EXE для запуска / закрытия / перезапуска", _executable, ref y, 32);
         AddField(left, "Аргументы запуска (необязательно)", _arguments, ref y, 32);
-        AddField(left, "Имя процесса для закрытия без .exe", _processName, ref y, 32);
         AddLabel(left, "Оболочка сценария", 8, y); y += 26;
         _shell.SetBounds(8, y, 500, 30); _shell.DropDownStyle = ComboBoxStyle.DropDownList;
         _shell.Items.AddRange(new object[] { "PowerShell", "CMD" }); _shell.SelectedIndex = 0; left.Controls.Add(_shell); y += 44;
@@ -86,7 +85,7 @@ internal sealed class ManagerForm : Form
         clear.Click += (_, _) => ClearEditor(); left.Controls.Add(clear);
         var delete = MakeButton("Удалить", 288, y, 100, 38, Color.FromArgb(153, 27, 27));
         delete.Click += (_, _) => DeleteSelected(); left.Controls.Add(delete);
-        var hint = new Label { Text = "Действия выполняются Windows Agent от имени пользователя Windows. Для запуска указывай полный путь к EXE; рабочая папка берётся из папки приложения. Для закрытия/перезапуска — имя процесса. Используй только доверенные команды.", AutoSize = false, ForeColor = Color.Khaki };
+        var hint = new Label { Text = "Действия выполняются Windows Agent от имени пользователя Windows. Для запуска, закрытия и перезапуска указывай полный путь к EXE; рабочая папка берётся из папки приложения. Используй только доверенные команды.", AutoSize = false, ForeColor = Color.Khaki };
         hint.SetBounds(8, y + 50, 500, 65); left.Controls.Add(hint);
 
         var right = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12) }; split.Panel2.Controls.Add(right);
@@ -127,9 +126,9 @@ internal sealed class ManagerForm : Form
         bool script = _action.SelectedItem is KeyValuePair<string,string> kv && kv.Key == "script";
         _shell.Enabled = script; _command.Enabled = script;
         _executable.Enabled = !script;
-        _arguments.Enabled = _action.SelectedItem is KeyValuePair<string,string> a && a.Key == "launch";
+        _arguments.Enabled = _action.SelectedItem is KeyValuePair<string,string> a && (a.Key == "launch" || a.Key == "restart");
         _workingDirectory.Enabled = _arguments.Enabled;
-        _processName.Enabled = _action.SelectedItem is KeyValuePair<string,string> p && (p.Key == "close" || p.Key == "restart");
+        _processName.Enabled = false;
     }
 
     private static void AddLabel(Control parent, string text, int x, int y) =>
@@ -200,7 +199,7 @@ internal sealed class ManagerForm : Form
         var target = kind switch
         {
             "app" => item.Executable ?? "",
-            "close" or "restart" => item.ProcessName ?? "",
+            "close" or "restart" => item.Executable ?? "",
             _ => ""
         };
         var arguments = kind == "app" ? item.Arguments ?? "" : "";
@@ -212,9 +211,8 @@ internal sealed class ManagerForm : Form
     {
         var action = item.Kind switch { "app" => "launch", "close" => "close", "restart" => "restart", _ => "script" };
         return new SshCommand(item.Id, item.Name, item.Phrase, item.Shell ?? "powershell",
-            item.Command ?? "", action, action == "launch" ? item.Target ?? "" : "",
-            action == "launch" ? item.Arguments ?? "" : "", "",
-            action is "close" or "restart" ? item.Target ?? "" : "");
+            item.Command ?? "", action, action != "script" ? item.Target ?? "" : "",
+            action is "launch" or "restart" ? item.Arguments ?? "" : "", "", "");
     }
 
     private static List<SshCommand> ReadCatalogFile(string path)
@@ -262,13 +260,11 @@ internal sealed class ManagerForm : Form
         { SetStatus("Такая голосовая фраза уже существует."); return; }
         if (action == "script" && string.IsNullOrWhiteSpace(command))
         { SetStatus("Для сценария добавь текст PowerShell или CMD."); return; }
-        if (action == "launch" && string.IsNullOrWhiteSpace(executable))
-        { SetStatus("Укажи полный путь к исполняемому файлу."); return; }
-        if ((action == "close" || action == "restart") && string.IsNullOrWhiteSpace(processName))
-        { SetStatus("Укажи имя процесса без .exe для закрытия/перезапуска."); return; }
+        if (action != "script" && string.IsNullOrWhiteSpace(executable))
+        { SetStatus("Укажи полный путь к EXE для выбранного действия."); return; }
         var updated = new SshCommand(_editingId ?? Guid.NewGuid().ToString("N"), name, phrase,
             _shell.SelectedIndex == 1 ? "cmd" : "powershell", command,
-            action, executable, _arguments.Text.Trim(), _workingDirectory.Text.Trim(), processName);
+            action, executable, _arguments.Text.Trim(), "", "");
         if (_editingId is null) _commands.Add(updated);
         else { var index = _commands.FindIndex(x => x.Id == _editingId); if (index >= 0) _commands[index] = updated; }
         if (!Persist()) { LoadCatalog(); return; } RefreshGrid(); ClearEditor();
