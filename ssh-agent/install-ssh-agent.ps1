@@ -68,7 +68,15 @@ $webShortcutPath = Join-Path $startMenu 'RE-Vision SSH Commands.url'
 @('[InternetShortcut]', 'URL=http://127.0.0.1:47831/ssh-manager') |
     Set-Content -LiteralPath $webShortcutPath -Encoding ASCII
 
-$health = Invoke-RestMethod -Uri 'http://127.0.0.1:47831/v1/ssh-manager/commands' -Method Get -TimeoutSec 10
+$health = $null
+for ($attempt = 0; $attempt -lt 10 -and $null -eq $health; $attempt++) {
+    try {
+        $health = Invoke-RestMethod -Uri 'http://127.0.0.1:47831/v1/ssh-manager/commands' -Method Get -TimeoutSec 3
+    } catch {
+        if ($attempt -eq 9) { throw 'RE:Vision SSH Agent service did not become ready on 127.0.0.1:47831.' }
+        Start-Sleep -Seconds 1
+    }
+}
 Write-Host 'RE:Vision SSH Agent service installed and responding.' -ForegroundColor Green
 Write-Host "Service: $serviceName"
 Write-Host "Service API: http://127.0.0.1:47831"
