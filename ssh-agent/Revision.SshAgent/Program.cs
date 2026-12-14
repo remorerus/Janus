@@ -202,7 +202,7 @@ internal sealed class ManagerForm : Form
             "close" or "restart" => item.Executable ?? "",
             _ => ""
         };
-        var arguments = kind == "app" ? item.Arguments ?? "" : "";
+        var arguments = kind is "app" or "restart" ? item.Arguments ?? "" : "";
         return new ApiSshCommand(item.Id, item.Name, item.Phrase, kind, target, arguments,
             new List<string>(), item.Shell ?? "powershell", item.Command ?? "");
     }
@@ -253,7 +253,6 @@ internal sealed class ManagerForm : Form
         var name = _name.Text.Trim(); var phrase = _phrase.Text.Trim();
         var action = (_action.SelectedItem is KeyValuePair<string,string> selected ? selected.Key : "script");
         var command = _command.Text; var executable = _executable.Text.Trim();
-        var processName = _processName.Text.Trim();
         if (name.Length is < 1 or > 80 || phrase.Length is < 1 or > 160)
         { SetStatus("Заполни название и точную голосовую фразу."); return; }
         if (_commands.Any(x => x.Id != _editingId && x.Phrase.Equals(phrase, StringComparison.OrdinalIgnoreCase)))
