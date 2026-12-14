@@ -120,10 +120,6 @@ public final class WinSshAgentClient {
         if (!"lock".equals(action) && !"restart".equals(action))
             throw new IllegalArgumentException("Недопустимое системное действие Windows.");
 
-        String host = device.sshAddress == null || device.sshAddress.trim().isEmpty()
-                ? device.statusIp : device.sshAddress;
-        if (host == null || host.trim().isEmpty())
-            throw new IllegalStateException("Для выбранного компьютера не указан SSH-адрес.");
         if (device.sshUsername == null || device.sshUsername.trim().isEmpty())
             throw new IllegalStateException("Для выбранного компьютера не указано имя SSH-пользователя.");
         if (device.sshKeyAlias == null || device.sshKeyAlias.trim().isEmpty())
@@ -134,6 +130,26 @@ public final class WinSshAgentClient {
         // Only the short-lived signature is sent through SSH; the secret is never exposed.
         JSONObject authorization = WindowsAgentClient.sshSystemActionAuthorization(
                 context, device.name, action);
+
+        // Prefer the current address advertised by this exact paired Agent ID. Never
+        // use a similarly named PC's discovery result as an SSH fallback.
+        String host = "";
+        String pairedDeviceId = authorization.optString("deviceId", "");
+        try {
+            for (JSONObject discovered : WindowsAgentClient.discover(context)) {
+                if (pairedDeviceId.equals(discovered.optString("deviceId", ""))) {
+                    host = discovered.optString("address", "").trim();
+                    if (!host.isEmpty()) break;
+                }
+            }
+        } catch (Exception ignored) { }
+        if (host.isEmpty()) {
+            host = device.sshAddress == null || device.sshAddress.trim().isEmpty()
+                    ? device.statusIp : device.sshAddress;
+        }
+        if (host == null || host.trim().isEmpty())
+            throw new IllegalStateException("Для выбранного компьютера не найден SSH-адрес.");
+
         String path = authorization.getString("path");
         String bodyBase64 = Base64.encodeToString(
                 authorization.getString("body").getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
