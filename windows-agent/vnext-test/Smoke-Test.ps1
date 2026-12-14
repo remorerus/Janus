@@ -37,9 +37,8 @@ try {
         throw ("Agent failed to start. " + $logs)
     }
 
-    # The SSH system-action endpoint is loopback-only and must reject actions
-    # outside its two-item allowlist. Use "shutdown" here to prove rejection
-    # without triggering a real system action in CI.
+    # The SSH system-action endpoint requires the same paired-device HMAC as
+    # the regular Windows command API. An unsigned request must be rejected.
     $systemActionRejected = $false
     try {
         $null = Invoke-RestMethod -Uri "http://127.0.0.1:$port/v1/ssh-manager/system-action" -Method Post -ContentType 'application/json' -Body '{"action":"shutdown"}'
@@ -47,10 +46,10 @@ try {
     catch {
         $statusCode = 0
         if ($_.Exception.Response) { $statusCode = [int]$_.Exception.Response.StatusCode }
-        if ($statusCode -eq 400) { $systemActionRejected = $true } else { throw }
+        if ($statusCode -eq 401) { $systemActionRejected = $true } else { throw }
     }
     if (-not $systemActionRejected) {
-        throw 'SSH system-action endpoint did not reject an unsupported action.'
+        throw 'SSH system-action endpoint accepted an unsigned request.'
     }
 
     $commands = @(
@@ -230,7 +229,7 @@ try {
         throw 'SSH catalog did not recover after restoring its original test file.'
     }
 
-    Write-Host 'PASS: HTTP startup, Windows catalog safety, SSH save/reload for script/window/legacy-empty-script commands, explicit malformed-catalog errors, and SSH system-action allowlist validation.' -ForegroundColor Green
+    Write-Host 'PASS: HTTP startup, Windows catalog safety, SSH save/reload for script/window/legacy-empty-script commands, explicit malformed-catalog errors, and SSH system-action HMAC enforcement.' -ForegroundColor Green
 }
 finally {
     if ($process -and -not $process.HasExited) {
