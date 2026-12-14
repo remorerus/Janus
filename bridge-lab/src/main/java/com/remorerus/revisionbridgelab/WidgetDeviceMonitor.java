@@ -5,6 +5,7 @@ import android.content.Context;
 import android.database.ContentObserver;
 import android.net.ConnectivityManager;
 import android.net.LinkProperties;
+import android.net.LinkAddress;
 import android.net.Network;
 import android.net.RouteInfo;
 import android.net.Uri;
@@ -55,6 +56,7 @@ final class WidgetDeviceMonitor {
     private volatile JSONObject snapshot;
     private volatile String syncState = "unavailable";
     private volatile long lastSyncAt;
+    private volatile long networkChangedAt;
     private ContentObserver observer;
     private ConnectivityManager connectivityManager;
     private ConnectivityManager.NetworkCallback networkCallback;
@@ -86,6 +88,8 @@ final class WidgetDeviceMonitor {
 
     void start() {
         if (!started.compareAndSet(false, true)) return;
+        networkChangedAt = System.currentTimeMillis();
+        synchronized (this) { invalidateMeasurementsForNetworkChange(); }
         observer = new ContentObserver(new Handler(Looper.getMainLooper())) {
             @Override public void onChange(boolean selfChange, Uri uri) {
                 worker.execute(WidgetDeviceMonitor.this::refreshFromJanus);
@@ -146,9 +150,25 @@ final class WidgetDeviceMonitor {
         if (!started.get()) return;
         worker.execute(() -> {
             if (!started.get()) return;
-            BridgeDiag.log("DEVICE_MIRROR_NETWORK_CHANGE", "event=" + reason);
-            refreshFromJanus();
+            synchronized (WidgetDeviceMonitor.this) {
+                networkChangedAt = System.currentTimeMillis();
+                invalidateMeasurementsForNetworkChange();
+                BridgeDiag.log("DEVICE_MIRROR_NETWORK_CHANGE", "event=" + reason);
+                refreshFromJanus();
+            }
         });
+    }
+
+    /** Expire every previous-network presence result immediately, preserving older history. */
+    private void invalidateMeasurementsForNetworkChange() {
+        JSONObject current = snapshot;
+        JSONArray devices = current == null ? null : current.optJSONArray("devices");
+        if (devices == null) return;
+        for (int i = 0; i < devices.length(); i++) {
+            JSONObject device = devices.optJSONObject(i);
+            if (device == null) continue;
+            appendMeasurement(device.optInt("id", -1), "network_changed", null, -1, -1, "");
+        }
     }
 
     // Network callbacks, ContentObserver notifications and the periodic refresh can
@@ -201,7 +221,7 @@ final class WidgetDeviceMonitor {
         prefs.edit().putString(KEY_HISTORY, history.toString()).apply();
     }
 
-    private void pingCurrentDevices() {
+    private synchronized void pingCurrentDevices() {
         if (!started.get()) return;
         JSONObject current = snapshot;
         if (current == null) return;
@@ -216,18 +236,21 @@ final class WidgetDeviceMonitor {
             activeLinks = activeNetwork == null || connectivity == null
                     ? null : connectivity.getLinkProperties(activeNetwork);
         } catch (SecurityException error) {
-            Log.w(TAG, "Cannot inspect active network routes; using configured profile order", error);
+            Log.w(TAG, "Cannot inspect active network; devices remain offline", error);
         }
         for (int i = 0; i < devices.length() && started.get(); i++) {
             JSONObject device = devices.optJSONObject(i);
             if (device == null) continue;
             int id = device.optInt("id", -1);
-            java.util.List<String> candidates = profileAddresses(device);
-            candidates = prioritizeForActiveRoutes(candidates, activeLinks);
+            if (activeNetwork == null || activeLinks == null) {
+                appendMeasurement(id, "offline", null, -1, -1, "");
+                continue;
+            }
+            java.util.List<String> candidates =
+                    addressesOnActiveNetwork(profileAddresses(device), activeLinks);
             if (id < 0 || candidates.isEmpty()) {
-                AgentProbe agent = probeAgent(device, candidates);
-                appendMeasurement(id, "no_target", null, -1, agent.status,
-                        agent.status == 1 ? agent.address : "");
+                // Never probe saved endpoints belonging to a different Wi-Fi/LAN.
+                appendMeasurement(id, "offline", null, 0, 0, "");
                 continue;
             }
             probe(device, candidates, activeNetwork, activeLinks);
@@ -236,13 +259,11 @@ final class WidgetDeviceMonitor {
 
     private java.util.List<String> profileAddresses(JSONObject device) {
         java.util.LinkedHashSet<String> addresses = new java.util.LinkedHashSet<>();
-        // The IP currently shown above this device name in RE:Vision is the first
-        // live probe target. Use it only when RE:Vision marks that address current.
         if (device.optBoolean("revisionDeviceIpCurrent", false)) {
             addAddress(addresses, device.optString("revisionDeviceIp", ""));
         }
         addAddress(addresses, device.optString("statusIp", ""));
-        if (addresses.isEmpty()) addAddress(addresses, device.optString("broadcastAddress", ""));
+        addAddress(addresses, device.optString("broadcastAddress", ""));
         JSONArray profiles = device.optJSONArray("networkProfiles");
         if (profiles == null) {
             String raw = device.optString("networkProfilesJson", "");
@@ -253,13 +274,11 @@ final class WidgetDeviceMonitor {
             for (int i = 0; i < profiles.length(); i++) {
                 JSONObject profile = profiles.optJSONObject(i);
                 if (profile == null) continue;
-                String status = profile.optString("statusIp", "");
-                String broadcast = profile.optString("broadcastAddress", "");
-                addAddress(addresses, status.isEmpty() ? broadcast : status);
+                addAddress(addresses, profile.optString("statusIp", ""));
+                addAddress(addresses, profile.optString("broadcastAddress", ""));
             }
         }
-        // Keep the original snapshot field as a backward-compatible last resort.
-        if (addresses.isEmpty()) addAddress(addresses, device.optString("monitorAddress", ""));
+        addAddress(addresses, device.optString("monitorAddress", ""));
         return new java.util.ArrayList<>(addresses);
     }
 
@@ -269,43 +288,42 @@ final class WidgetDeviceMonitor {
         if (!value.isEmpty()) values.add(value);
     }
 
-    /** Prefer addresses matching the most-specific route of the currently active network. */
-    private java.util.List<String> prioritizeForActiveRoutes(
+    /** Keep only endpoints inside a directly attached subnet of the active network. */
+    private java.util.List<String> addressesOnActiveNetwork(
             java.util.List<String> candidates, LinkProperties properties) {
-        if (candidates == null || candidates.size() < 2 || properties == null) {
-            return candidates == null ? new java.util.ArrayList<>() : new java.util.ArrayList<>(candidates);
+        java.util.LinkedHashSet<String> result = new java.util.LinkedHashSet<>();
+        if (candidates == null || properties == null) return new java.util.ArrayList<>(result);
+        for (String candidate : candidates) {
+            if (isAddressOnActiveNetwork(candidate, properties)) result.add(candidate);
         }
-        final class Scored {
-            final String host;
-            final int prefix;
-            final int index;
-            Scored(String host, int prefix, int index) {
-                this.host = host; this.prefix = prefix; this.index = index;
-            }
-        }
-        java.util.List<Scored> scored = new java.util.ArrayList<>();
-        for (int i = 0; i < candidates.size(); i++) {
-            String host = candidates.get(i);
-            int bestPrefix = -1;
-            try {
-                InetAddress target = InetAddress.getByName(host);
-                for (RouteInfo route : properties.getRoutes()) {
-                    if (route != null && route.getDestination() != null
-                            && route.getDestination().contains(target)) {
-                        bestPrefix = Math.max(bestPrefix,
-                                route.getDestination().getPrefixLength());
-                    }
+        return new java.util.ArrayList<>(result);
+    }
+
+    static boolean isAddressOnActiveNetwork(String address, LinkProperties properties) {
+        if (address == null || address.trim().isEmpty() || properties == null) return false;
+        try {
+            InetAddress target = InetAddress.getByName(address.trim());
+            byte[] targetBytes = target.getAddress();
+            for (LinkAddress local : properties.getLinkAddresses()) {
+                if (local == null || local.getAddress() == null) continue;
+                int prefix = local.getPrefixLength();
+                byte[] localBytes = local.getAddress().getAddress();
+                if (prefix <= 0 || localBytes.length != targetBytes.length
+                        || prefix > localBytes.length * 8) continue;
+                int fullBytes = prefix / 8;
+                int remainingBits = prefix % 8;
+                boolean matches = true;
+                for (int i = 0; i < fullBytes; i++) {
+                    if (localBytes[i] != targetBytes[i]) { matches = false; break; }
                 }
-            } catch (Exception ignored) { }
-            scored.add(new Scored(host, bestPrefix, i));
-        }
-        scored.sort((left, right) -> {
-            int routeOrder = Integer.compare(right.prefix, left.prefix);
-            return routeOrder != 0 ? routeOrder : Integer.compare(left.index, right.index);
-        });
-        java.util.List<String> ordered = new java.util.ArrayList<>();
-        for (Scored item : scored) ordered.add(item.host);
-        return ordered;
+                if (matches && remainingBits > 0) {
+                    int mask = 0xff << (8 - remainingBits);
+                    matches = (localBytes[fullBytes] & mask) == (targetBytes[fullBytes] & mask);
+                }
+                if (matches) return true;
+            }
+        } catch (Exception ignored) { }
+        return false;
     }
 
     private void probe(JSONObject device, java.util.List<String> candidates,
@@ -313,7 +331,10 @@ final class WidgetDeviceMonitor {
         int deviceId = device.optInt("id", -1);
         AtomicReference<String> state = new AtomicReference<>("error");
         AtomicReference<Long> latency = new AtomicReference<>(null);
-        AgentProbe agent = probeAgent(device, candidates);
+        AgentProbe discoveredAgent = probeAgent(device, candidates);
+        AgentProbe agent = discoveredAgent.status == 1
+                && isAddressOnActiveNetwork(discoveredAgent.address, activeLinks)
+                ? discoveredAgent : new AgentProbe(0, "");
         // A verified live Agent IP takes priority over old saved profiles. The provider
         // returns it only after stable device-ID and HMAC verification by RE:Vision.
         java.util.LinkedHashSet<String> ordered = new java.util.LinkedHashSet<>();
@@ -467,15 +488,21 @@ final class WidgetDeviceMonitor {
                     long now = System.currentTimeMillis();
                     long statusAgeMs = latestAt <= 0L || latestAt > now
                             ? Long.MAX_VALUE : now - latestAt;
-                    boolean statusFresh = latest != null && isStatusFresh(latestAt, now);
+                    boolean statusFresh = "connected".equals(syncState)
+                            && latest != null && latestAt > networkChangedAt
+                            && isStatusFresh(latestAt, now);
 
                     // Display only the IP mirrored from RE:Vision's Device page.
                     // Ping candidates and Windows Agent identity checks remain separate.
-                    String chosenAddress = item.optString("revisionDeviceIp", "").trim();
-                    boolean ipCurrent = item.optBoolean("revisionDeviceIpCurrent", false)
-                            && !chosenAddress.isEmpty();
-                    String ipSource = item.optString("revisionDeviceIpSource",
-                            chosenAddress.isEmpty() ? "unavailable" : "revision_device_status_board");
+                    String measuredAddress = item.optString("revisionDeviceIp", "").trim();
+                    long addressMeasuredAt = item.optLong("revisionDeviceIpMeasuredAt", 0L);
+                    boolean ipCurrent = "connected".equals(syncState)
+                            && item.optBoolean("revisionDeviceIpCurrent", false)
+                            && addressMeasuredAt > networkChangedAt
+                            && isAddressOnActiveNetwork(measuredAddress, activeLinkProperties());
+                    String chosenAddress = ipCurrent ? measuredAddress : "";
+                    String ipSource = ipCurrent ? item.optString("revisionDeviceIpSource",
+                            "revision_device_status_board") : "unavailable";
                     item.put("revisionDeviceIp", chosenAddress);
                     item.put("revisionDeviceIpCurrent", ipCurrent);
                     item.put("revisionDeviceIpSource", ipSource);
@@ -559,6 +586,17 @@ final class WidgetDeviceMonitor {
             return error("ping_history_serialization_failed");
         }
         return result;
+    }
+
+    private LinkProperties activeLinkProperties() {
+        try {
+            ConnectivityManager manager = (ConnectivityManager)
+                    context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            Network network = manager == null ? null : manager.getActiveNetwork();
+            return network == null || manager == null ? null : manager.getLinkProperties(network);
+        } catch (RuntimeException error) {
+            return null;
+        }
     }
 
     private JSONObject error(String code) {
