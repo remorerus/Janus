@@ -54,7 +54,7 @@ jobs:
           test -s app/build/outputs/apk/debug/app-debug.apk
           test -s bridge-lab/build/outputs/apk/debug/bridge-lab-debug.apk
 
-      # Preserve installable diagnostic builds even when emulator instrumentation fails.
+      # Keep Debug artifacts for emulator diagnostics only; these are not update APKs for a Release install.
       - name: Upload paired Debug APKs
         uses: actions/upload-artifact@v4
         with:
@@ -65,30 +65,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Run loopback instrumentation tests with Janus installed
-        env:
-          ANDROID_I_WANT_MY_TCG: "yes"
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 32
-          arch: x86_64
-          profile: pixel_2
-          emulator-boot-timeout: 300
-          script: |
-            bash -c 'set -u; adb install -r app/build/outputs/apk/debug/app-debug.apk || exit $?; adb shell pm path com.ymid.wakeonlan || exit $?; ./gradlew --no-daemon :bridge-lab:connectedDebugAndroidTest; test_status=$?; adb logcat -b all -d -v threadtime > bridge-lab-logcat.txt 2>&1 || true; adb shell dumpsys activity processes > bridge-lab-activity-processes.txt 2>&1 || true; adb shell dumpsys dropbox --print > bridge-lab-dropbox.txt 2>&1 || true; mkdir -p bridge-lab-test-reports; if [ -d bridge-lab/build/reports/androidTests/connected/debug ]; then cp -R bridge-lab/build/reports/androidTests/connected/debug/. bridge-lab-test-reports/; fi; exit "$test_status"'
-
-      - name: Upload instrumentation failure diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: Bridge-Lab-Instrumentation-Diagnostics
-          path: |
-            bridge-lab-logcat.txt
-            bridge-lab-activity-processes.txt
-            bridge-lab-test-reports/**
-          if-no-files-found: warn
-          retention-days: 7
-
+      # Build and publish signed Release APKs BEFORE instrumentation tests.
+      # A failing emulator test must never suppress the installable Release artifact.
       - name: Prepare signing key for paired Release APKs
         env:
           SIGNING_BUNDLE: ${{ secrets.REVISION_SIGNING_BUNDLE }}
@@ -145,3 +123,28 @@ jobs:
             bridge-lab/build/outputs/apk/release/bridge-lab-release.apk
           if-no-files-found: error
           retention-days: 14
+
+      # Instrumentation remains mandatory and is deliberately not weakened or skipped.
+      - name: Run loopback instrumentation tests with Janus installed
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 32
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 300
+          script: |
+            bash -c 'set -u; adb install -r app/build/outputs/apk/debug/app-debug.apk || exit $?; adb shell pm path com.ymid.wakeonlan || exit $?; ./gradlew --no-daemon :bridge-lab:connectedDebugAndroidTest; test_status=$?; adb logcat -b all -d -v threadtime > bridge-lab-logcat.txt 2>&1 || true; adb shell dumpsys activity processes > bridge-lab-activity-processes.txt 2>&1 || true; adb shell dumpsys dropbox --print > bridge-lab-dropbox.txt 2>&1 || true; mkdir -p bridge-lab-test-reports; if [ -d bridge-lab/build/reports/androidTests/connected/debug ]; then cp -R bridge-lab/build/reports/androidTests/connected/debug/. bridge-lab-test-reports/; fi; exit "$test_status"'
+
+      - name: Upload instrumentation failure diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bridge-Lab-Instrumentation-Diagnostics
+          path: |
+            bridge-lab-logcat.txt
+            bridge-lab-activity-processes.txt
+            bridge-lab-test-reports/**
+          if-no-files-found: warn
+          retention-days: 7
