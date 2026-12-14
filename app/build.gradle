@@ -12,7 +12,7 @@ if (firebaseConfigured) {
 
 android {
     defaultConfig {
-        versionCode 135 // Persistent Rokid glasses home-screen device widget
+        versionCode 142 // Must upgrade installed RE:Vision 1.9.30 (versionCode 141) without uninstalling // Persistent Rokid glasses home-screen device widget
         buildConfigField 'boolean', 'FIREBASE_CONFIGURED', firebaseConfigured.toString()
     }
     buildFeatures {
