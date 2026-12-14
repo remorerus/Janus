@@ -1,4 +1,4 @@
-#define ProductVersion "1.1.1-ssh.20261214"
+#define ProductVersion "1.1.2-ssh.20261215"
 [Setup]
 AppId={{7F19E3B2-43E7-4C11-9D0D-8A6C3E4A7214}
 AppName=RE:Vision Windows Agent + SSH Agent
@@ -21,8 +21,8 @@ RestartApplications=no
 SetupLogging=yes
 
 [Files]
-; This is the exact, previously built Windows Agent #206 installer. It is not rebuilt here.
-Source: "payload\RE-Vision-Windows-Agent-vNext-Setup-win-x64.exe"; DestDir: "{tmp}"; Flags: ignoreversion
+; Windows Agent installer is built from the same branch as this combined package.
+Source: "..\artifacts\RE-Vision-Windows-Agent-vNext-Setup-win-x64.exe"; DestDir: "{tmp}"; Flags: ignoreversion
 Source: "..\..\ssh-agent\publish\Revision.SshAgent.exe"; DestDir: "{tmp}"; Flags: ignoreversion
 Source: "..\..\ssh-agent\publish\run-ssh-command.ps1"; DestDir: "{tmp}"; Flags: ignoreversion
 Source: "..\..\ssh-agent\publish\install-ssh-agent.ps1"; DestDir: "{tmp}"; Flags: ignoreversion
