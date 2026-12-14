@@ -10,10 +10,18 @@ $installUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 if ($LASTEXITCODE -ne 0) { throw 'Could not set permissions on the SSH command catalog.' }
 
 $catalogPath = Join-Path $dataDir 'commands.json'
-$legacyCatalog = Join-Path $env:ProgramData 'WinSshAgent\commands.json'
-if (-not (Test-Path -LiteralPath $catalogPath) -and (Test-Path -LiteralPath $legacyCatalog)) {
-    Copy-Item -LiteralPath $legacyCatalog -Destination $catalogPath
-    Write-Host 'Imported the existing Win SSH Agent command catalog; the original file was preserved.' -ForegroundColor Green
+$legacyCatalog = Join-Path $legacyDataDir 'commands.json'
+$catalogHasData = (Test-Path -LiteralPath $catalogPath) -and ((Get-Item -LiteralPath $catalogPath).Length -gt 0)
+$legacyHasData = (Test-Path -LiteralPath $legacyCatalog) -and ((Get-Item -LiteralPath $legacyCatalog).Length -gt 0)
+if (-not $catalogHasData -and $legacyHasData) {
+    if (Test-Path -LiteralPath $catalogPath) {
+        $emptyBackup = $catalogPath + '.empty-backup-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
+        Copy-Item -LiteralPath $catalogPath -Destination $emptyBackup
+    }
+    Copy-Item -LiteralPath $legacyCatalog -Destination $catalogPath -Force
+    Write-Host 'Imported the legacy REVisionSshAgent catalog into canonical WinSshAgent; the original file was preserved.' -ForegroundColor Green
+} elseif ($catalogHasData -and $legacyHasData) {
+    Write-Warning 'Both canonical WinSshAgent and legacy REVisionSshAgent catalogs contain data. Canonical WinSshAgent was preserved; legacy data was not overwritten.'
 }
 
 $managerSource = Join-Path $PSScriptRoot 'Revision.SshAgent.exe'
