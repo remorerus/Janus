@@ -133,7 +133,7 @@ final class DeviceMirrorSnapshotReader {
                 // never substitute a configured profile or saved endpoint for display.
                 com.ymid.wakeonlan.ui.list.status.DeviceStatusBoard statusBoard =
                         com.ymid.wakeonlan.ui.list.status.DeviceStatusBoard.getInstance();
-                String revisionDeviceIp = safe(statusBoard.getLastActiveAddress(row.id));
+                String measuredRevisionDeviceIp = safe(statusBoard.getLastActiveAddress(row.id));
                 com.ymid.wakeonlan.persistence.models.DeviceStatus revisionDeviceStatus =
                         statusBoard.getStatus(row.id);
                 long revisionDeviceIpMeasuredAt = statusBoard.getLastActiveAddressMeasuredAt(row.id);
@@ -141,9 +141,11 @@ final class DeviceMirrorSnapshotReader {
                         ? System.currentTimeMillis() - revisionDeviceIpMeasuredAt : Long.MAX_VALUE;
                 boolean revisionDeviceIpFresh = revisionDeviceIpAgeMs >= 0L
                         && revisionDeviceIpAgeMs <= ACTIVE_ADDRESS_FRESHNESS_MS;
-                boolean revisionDeviceIpCurrent = !revisionDeviceIp.isEmpty()
+                boolean revisionDeviceIpCurrent = !measuredRevisionDeviceIp.isEmpty()
                         && revisionDeviceStatus == DeviceStatus.ONLINE
                         && revisionDeviceIpFresh;
+                // Never export the DeviceStatusBoard's retained last-known address as current data.
+                String revisionDeviceIp = revisionDeviceIpCurrent ? measuredRevisionDeviceIp : "";
                 item.put("revisionDeviceIp", revisionDeviceIp);
                 item.put("revisionDeviceIpCurrent", revisionDeviceIpCurrent);
                 item.put("revisionDeviceIpFresh", revisionDeviceIpFresh);
