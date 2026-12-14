@@ -11,8 +11,10 @@ if ($service) {
 }
 $installDir = Join-Path $env:ProgramFiles 'REVision SSH Agent'
 $shortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\RE-Vision SSH Agent.lnk'
+$webShortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\RE-Vision SSH Commands.url'
 Remove-Item -LiteralPath $installDir -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $shortcut -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $webShortcut -Force -ErrorAction SilentlyContinue
 if ($PurgeData) {
     Remove-Item -LiteralPath (Join-Path $env:ProgramData 'REVisionSshAgent') -Recurse -Force -ErrorAction SilentlyContinue
 }
