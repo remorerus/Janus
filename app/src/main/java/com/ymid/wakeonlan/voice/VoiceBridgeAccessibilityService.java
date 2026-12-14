@@ -711,8 +711,13 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                     JsonObject requestBody = JsonParser.parseString(new String(body, StandardCharsets.UTF_8)).getAsJsonObject();
                     if (requestBody.has("deviceName")) deviceName = requestBody.get("deviceName").getAsString();
                 } catch (Exception ignored) { }
+                if (!java.util.Arrays.asList("lock", "shutdown", "restart", "cancel-shutdown").contains(action)) {
+                    writeResponse(socket.getOutputStream(), 400, error("unsupported_ssh_system_action"));
+                    return;
+                }
+                Device selectedDevice = resolveExactSshDevice(deviceName);
                 JsonObject response = JsonParser.parseString(
-                        WindowsAgentClient.commandForDeviceName(this, deviceName, action).toString()).getAsJsonObject();
+                        WinSshAgentClient.executeSystemAction(this, selectedDevice, action).toString()).getAsJsonObject();
                 response.addProperty("ok", true);
                 writeResponse(socket.getOutputStream(), 200, response);
             } catch (Exception e) {
@@ -723,6 +728,35 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         } else {
             writeResponse(socket.getOutputStream(), 404, error("not_found"));
         }
+    }
+
+    /**
+     * Resolve a system-action target without partial-name or wrong-device fallback.
+     * If no spoken target is supplied, a single SSH-configured device is allowed.
+     */
+    private Device resolveExactSshDevice(String deviceName) {
+        String wanted = normalizeDeviceLookupName(deviceName);
+        List<Device> candidates = new java.util.ArrayList<>();
+        for (Device device : DeviceRepository.getInstance(this).getAll()) {
+            if (device == null || device.sshKeyAlias == null || device.sshKeyAlias.trim().isEmpty()) continue;
+            candidates.add(device);
+        }
+        if (wanted.isEmpty()) {
+            if (candidates.size() == 1) return candidates.get(0);
+            throw new IllegalStateException(candidates.isEmpty()
+                    ? "Нет сохранённого SSH-устройства."
+                    : "Не указано имя компьютера, а SSH-устройств несколько.");
+        }
+        List<Device> matches = new java.util.ArrayList<>();
+        for (Device device : candidates) {
+            if (wanted.equals(normalizeDeviceLookupName(device.name))) matches.add(device);
+        }
+        if (matches.size() == 1) return matches.get(0);
+        if (matches.isEmpty())
+            throw new IllegalStateException("Компьютер «" + deviceName
+                    + "» не найден среди сохранённых SSH-устройств. Другой компьютер не выбран.");
+        throw new IllegalStateException("Имя компьютера «" + deviceName
+                + "» неоднозначно. SSH-действие не отправлено.");
     }
 
     private JsonObject executeWinSshAgentPhrase(String deviceName, String phrase) throws Exception {
