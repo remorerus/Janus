@@ -79,8 +79,10 @@ public final class WinSshAgentClient {
         String commandPhrase = appendDeviceNameToPhrase(phrase, targetName);
         String encodedPhrase = Base64.encodeToString(commandPhrase.getBytes(StandardCharsets.UTF_8),
                 Base64.NO_WRAP | Base64.URL_SAFE);
+        String encodedDeviceName = Base64.encodeToString(targetName.getBytes(StandardCharsets.UTF_8),
+                Base64.NO_WRAP | Base64.URL_SAFE);
         String remoteCommand = "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \""
-                + RUNNER + "\" -PhraseBase64 " + encodedPhrase;
+                + RUNNER + "\" -PhraseBase64 " + encodedPhrase + " -DeviceNameBase64 " + encodedDeviceName;
 
         Exception lastError = null;
         for (String candidateHost : hosts) {
