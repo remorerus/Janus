@@ -7,7 +7,7 @@ The SSH command path is independent of the Windows Agent executor:
 1. RE:Vision connects to the paired PC using Windows OpenSSH (TCP 22), the saved SSH username, Android Keystore key and pinned host key.
 2. The SSH session launches `C:\Program Files\REVision SSH Agent\run-ssh-command.ps1`.
 3. The runner sends the phrase to the loopback-only `REVisionSshAgent` Windows service at `127.0.0.1:47831`, authenticated with the protected local service token.
-4. The SSH service reads `%ProgramData%\REVisionSshAgent\commands.json` and executes the action itself in the active Windows console session.
+4. The SSH service reads the canonical `%ProgramData%\WinSshAgent\commands.json` and executes the action itself in the active Windows console session.
 5. The service returns explicit `REVISION_SSH_EXECUTOR=REVisionSshAgent` and command/action result markers.
 
 Windows Agent remains installed for existing pairing and discovery functions. SSH phrase execution and SSH system actions do not call the Windows Agent execution API.
@@ -31,7 +31,7 @@ Window, keyboard, media and application actions are launched in the active conso
 ## Data and safety
 
 - Canonical SSH catalog: `%ProgramData%\WinSshAgent\commands.json`.
-- Existing `%ProgramData%\WinSshAgent\commands.json` is imported only when the canonical catalog does not exist. The original is preserved.
+- Legacy `%ProgramData%\REVisionSshAgent\commands.json` is imported only when the canonical WinSshAgent catalog is missing or empty. The legacy source and any empty-destination backup are preserved.
 - Catalog writes retain a verified backup.
 - The service listens only on loopback TCP 47831.
 - The runner authenticates using `%ProgramData%\WinSshAgent\service.token`; the installer protects it with Windows ACLs.
