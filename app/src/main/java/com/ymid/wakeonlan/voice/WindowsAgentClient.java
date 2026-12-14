@@ -1069,7 +1069,8 @@ public final class WindowsAgentClient {
         String path = "/v1/ssh-manager/system-action";
         String body = new JSONObject().put("action", action).toString();
         long timestamp = System.currentTimeMillis() / 1000L;
-        byte[] nonceBytes = new SecureRandom().generateSeed(16);
+        byte[] nonceBytes = new byte[16];
+        new SecureRandom().nextBytes(nonceBytes);
         String nonce = Base64.encodeToString(nonceBytes, Base64.NO_WRAP | Base64.URL_SAFE);
         String payload = "POST\n" + path + "\n" + timestamp + "\n" + nonce + "\n" + body;
         Mac mac = Mac.getInstance("HmacSHA256");
