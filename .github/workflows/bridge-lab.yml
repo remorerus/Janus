@@ -143,8 +143,14 @@ jobs:
           # widgets_enable -> /widgets/mode -> Bridge Lab start -> fresh Provider mirror
           # -> stable widget endpoints -> widgets_disable -> complete service shutdown.
           chmod +x ./gradlew
-          # Run the end-to-end voice lifecycle test in isolation. UiAutomation is
-          # explicitly disconnected by the test before Android binds the AccessibilityService.
+          # Enable the test AccessibilityService before instrumentation starts. Do not
+          # mutate secure settings through UiAutomation: connecting UiAutomation can
+          # replace/suppress the normal Accessibility binding even with test flags.
+          adb shell settings put secure enabled_accessibility_services \
+            com.ymid.wakeonlan/com.ymid.wakeonlan.voice.VoiceBridgeAccessibilityService
+          adb shell settings put secure accessibility_enabled 1
+          adb shell settings get secure enabled_accessibility_services
+          adb shell settings get secure accessibility_enabled
           set +e
           ./gradlew --no-daemon :app:connectedDebugAndroidTest \
             -Pandroid.testInstrumentationRunnerArguments.class=com.ymid.wakeonlan.voice.VoiceBridgeWidgetModeIntegrationTest
