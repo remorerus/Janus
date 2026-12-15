@@ -38,7 +38,7 @@ export default {
   data: {
     title: 'PING HISTORY',
     devices: [],
-    emptyText: 'Подключаюсь к Bridge Lab…',
+    emptyText: 'Подключаюсь к RE:Vision…',
     updated: '',
     state: 'loading'
   },
@@ -83,7 +83,7 @@ export default {
         return;
       }
       if (message && message.type === 'widget_data' && message.topic === 'ping-history') this.applyPayload(message.payload);
-      else if (message && message.type === 'widget_error') this.setData({ devices: [], emptyText: 'Bridge Lab: ошибка', state: 'offline' });
+      else if (message && message.type === 'widget_error') this.setData({ devices: [], emptyText: 'RE:Vision: ошибка', state: 'offline' });
     });
     socket.onClose((event) => {
       if (this.socket === socket) this.socket = null;
@@ -92,13 +92,13 @@ export default {
         this.widgetModeEnabled = false;
         this.setData({ devices: [], emptyText: 'Виджеты выключены · опрос остановлен', state: 'disabled' });
       } else {
-        this.setData({ devices: [], emptyText: 'Bridge Lab недоступен · опрос не выполняется', state: 'offline' });
+        this.setData({ devices: [], emptyText: 'RE:Vision недоступен · опрос не выполняется', state: 'offline' });
       }
     });
     socket.onError(() => {
       if (this.socket === socket) this.socket = null;
       this.socketConnecting = false;
-      this.setData({ devices: [], emptyText: 'Bridge Lab недоступен · опрос не выполняется', state: 'offline' });
+      this.setData({ devices: [], emptyText: 'RE:Vision недоступен · опрос не выполняется', state: 'offline' });
     });
   },
 
