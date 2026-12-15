@@ -39,6 +39,10 @@ public final class VoiceBridgeWidgetModeIntegrationTest {
             assertTrue("Voice Bridge did not bind to Android Accessibility: " + voiceHealth,
                     voiceHealth.optBoolean("accessibilityConnected"));
 
+            assertEquals("widget mode endpoint must reject requests without the RE:Vision token",
+                    401, postWidgetModeWithoutToken(true));
+            assertFalse("unauthorized widget request must not start Bridge Lab", isPortOpen(38764));
+
             JSONObject enabled = postWidgetMode(token, true);
             assertTrue("Voice Bridge did not confirm widgets_enable: " + enabled,
                     enabled.optBoolean("ok"));
@@ -89,6 +93,25 @@ public final class VoiceBridgeWidgetModeIntegrationTest {
             // Accessibility binding running on the emulator.
             try { postWidgetMode(token, false); } catch (Exception ignored) {}
             setAccessibilityEnabled("");
+        }
+    }
+
+    private static int postWidgetModeWithoutToken(boolean enabled) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection)
+                new URL(VOICE_BASE + "/widgets/mode").openConnection();
+        connection.setRequestMethod("POST");
+        connection.setConnectTimeout(2000);
+        connection.setReadTimeout(3000);
+        connection.setDoOutput(true);
+        connection.setRequestProperty("Content-Type", "application/json");
+        byte[] body = new JSONObject().put("enabled", enabled).toString()
+                .getBytes(StandardCharsets.UTF_8);
+        connection.setFixedLengthStreamingMode(body.length);
+        try {
+            try (OutputStream output = connection.getOutputStream()) { output.write(body); }
+            return connection.getResponseCode();
+        } finally {
+            connection.disconnect();
         }
     }
 
