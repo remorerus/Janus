@@ -657,7 +657,7 @@ export default {
 
       if (action === 'widgets_enable' || action === 'widgets_disable') {
         const enabled = action === 'widgets_enable';
-        const result = await request('/widgets/mode', 'POST', token, { enabled });
+        const result = await request('/widgets/mode', 'POST', token, { enabled }, 25000);
         if (!result || result.ok !== true || result.enabled !== enabled) {
           throw new Error(result && result.error ? result.error : 'Bridge Lab не подтвердил смену режима виджетов');
         }
