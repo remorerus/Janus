@@ -11,6 +11,7 @@ on:
       - feat/bridge-lab-sqlcipher-device-mirror-ping-history-2026-12-08
       - fix/revision-widget-use-device-screen-active-ip-2026-12-13
       - feature/revision-ssh-full-windows-agent-migration-from-141
+      - build/revision-agents-2026-12-15
     paths:
       - "aiui/revision-widget/**"
       - ".github/workflows/re-widget-aix.yml"
