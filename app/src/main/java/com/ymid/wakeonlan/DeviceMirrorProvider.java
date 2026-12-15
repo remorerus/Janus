@@ -45,7 +45,11 @@ public final class DeviceMirrorProvider extends ContentProvider {
             result.putString("error", "provider_unavailable");
             return result;
         }
-        context.enforceCallingPermission(PERMISSION, "Janus device mirror permission required");
+        // This provider and MirrorConnectorService share :device_mirror. For an in-process
+// ContentProvider.call(), enforceCallingPermission() rejects the self-call because
+// there is no external Binder caller. Keep the permission check, including the
+// caller-or-self path, while allowing the app's own same-process runtime.
+        context.enforceCallingOrSelfPermission(PERMISSION, "Janus device mirror permission required");
 
         if ("get_widget_monitoring".equals(methodName)) {
             Bundle result = new Bundle();
