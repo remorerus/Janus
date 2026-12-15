@@ -201,7 +201,8 @@ public final class VoiceBridgeWidgetModeIntegrationTest {
         String command = "settings put secure enabled_accessibility_services "
                 + (value.isEmpty() ? "''" : value)
                 + " && settings put secure accessibility_enabled " + (value.isEmpty() ? "0" : "1");
-        UiAutomation automation = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+        UiAutomation automation = InstrumentationRegistry.getInstrumentation().getUiAutomation(
+                UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
         ParcelFileDescriptor descriptor = automation.executeShellCommand(command);
         if (descriptor != null) {
             // Drain stdout so the shell command has actually completed before we
@@ -213,10 +214,9 @@ public final class VoiceBridgeWidgetModeIntegrationTest {
                 descriptor.close();
             }
         }
-        // UiAutomation registers its own accessibility connection and suppresses
-        // ordinary AccessibilityServices. Disconnect it so Android can bind the
-        // real VoiceBridgeAccessibilityService that owns port 38761.
-        automation.disconnect();
+        // Keep UiAutomation connected, but explicitly tell Android not to suppress
+        // ordinary AccessibilityServices. This lets the real VoiceBridge service
+        // bind while the instrumentation test remains active.
         Thread.sleep(3000L);
     }
 }
