@@ -7,6 +7,8 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Process;
+import android.os.IBinder;
+import android.os.RemoteException;
 import android.util.Log;
 import com.ymid.wakeonlan.monitoring.DeviceMirrorBackgroundMonitor;
 import androidx.annotation.NonNull;
@@ -24,6 +26,8 @@ public final class DeviceMirrorProvider extends ContentProvider {
 
     private volatile Object reader;
     private volatile java.lang.reflect.Method readerCall;
+    private volatile IBinder widgetOwnerLease;
+    private volatile IBinder.DeathRecipient widgetOwnerDeathRecipient;
 
     @Override public boolean onCreate() {
         Log.i(TAG, "PROVIDER_ONCREATE_BEGIN pid=" + Process.myPid()
@@ -43,30 +47,52 @@ public final class DeviceMirrorProvider extends ContentProvider {
         }
         context.enforceCallingPermission(PERMISSION, "Janus device mirror permission required");
 
+        if ("get_widget_monitoring".equals(methodName)) {
+            Bundle result = new Bundle();
+            result.putBoolean("ok", true);
+            result.putBoolean("enabled", context.getSharedPreferences(
+                    "revision_widget_mode", Context.MODE_PRIVATE).getBoolean("enabled", false));
+            return result;
+        }
+
         if ("set_widget_monitoring".equals(methodName)) {
             boolean enabled = extras != null && extras.getBoolean("enabled", false);
-            boolean saved = context.getSharedPreferences("revision_widget_mode", Context.MODE_PRIVATE)
-                    .edit().putBoolean("enabled", enabled).commit();
-            if (enabled) {
-                DeviceMirrorBackgroundMonitor.start(context);
-            } else {
-                DeviceMirrorBackgroundMonitor.stop(context);
-                Object existingReader = reader;
-                if (existingReader != null) {
+            synchronized (this) {
+                if (enabled) {
+                    IBinder owner = extras == null ? null : extras.getBinder("owner");
+                    if (owner == null) return widgetModeError("widget_owner_lease_required");
+                    unlinkWidgetOwnerLocked();
+                    IBinder.DeathRecipient death = () -> stopWidgetMonitoringAfterOwnerDeath(context, owner);
                     try {
-                        java.lang.reflect.Method stopObservers =
-                                existingReader.getClass().getDeclaredMethod("stopObservers");
-                        stopObservers.setAccessible(true);
-                        stopObservers.invoke(existingReader);
-                    } catch (Throwable failure) {
-                        Log.w(TAG, "Could not detach snapshot observers", failure);
+                        owner.linkToDeath(death, 0);
+                    } catch (RemoteException alreadyDead) {
+                        return widgetModeError("widget_owner_already_dead");
                     }
+                    widgetOwnerLease = owner;
+                    widgetOwnerDeathRecipient = death;
+                    boolean saved = context.getSharedPreferences("revision_widget_mode", Context.MODE_PRIVATE)
+                            .edit().putBoolean("enabled", true).commit();
+                    if (!saved) {
+                        unlinkWidgetOwnerLocked();
+                        return widgetModeError("widget_mode_persist_failed");
+                    }
+                    DeviceMirrorBackgroundMonitor.start(context);
+                    Bundle result = new Bundle();
+                    result.putBoolean("ok", true);
+                    result.putBoolean("enabled", true);
+                    return result;
                 }
+
+                unlinkWidgetOwnerLocked();
+                boolean saved = context.getSharedPreferences("revision_widget_mode", Context.MODE_PRIVATE)
+                        .edit().putBoolean("enabled", false).commit();
+                DeviceMirrorBackgroundMonitor.stop(context);
+                detachSnapshotObservers();
+                Bundle result = new Bundle();
+                result.putBoolean("ok", saved);
+                result.putBoolean("enabled", false);
+                return result;
             }
-            Bundle result = new Bundle();
-            result.putBoolean("ok", saved);
-            result.putBoolean("enabled", enabled);
-            return result;
         }
 
         if ("read_devices_snapshot".equals(methodName)
@@ -113,6 +139,49 @@ public final class DeviceMirrorProvider extends ContentProvider {
             result.putString("error", "provider_initialization_failed");
             result.putString("detail", cause.getClass().getSimpleName());
             return result;
+        }
+    }
+
+    private Bundle widgetModeError(String code) {
+        Bundle result = new Bundle();
+        result.putBoolean("ok", false);
+        result.putString("error", code);
+        return result;
+    }
+
+    private void unlinkWidgetOwnerLocked() {
+        IBinder owner = widgetOwnerLease;
+        IBinder.DeathRecipient death = widgetOwnerDeathRecipient;
+        widgetOwnerLease = null;
+        widgetOwnerDeathRecipient = null;
+        if (owner != null && death != null) {
+            try { owner.unlinkToDeath(death, 0); } catch (RuntimeException ignored) { }
+        }
+    }
+
+    private void stopWidgetMonitoringAfterOwnerDeath(Context context, IBinder deadOwner) {
+        synchronized (this) {
+            if (widgetOwnerLease != deadOwner) return;
+            widgetOwnerLease = null;
+            widgetOwnerDeathRecipient = null;
+            context.getSharedPreferences("revision_widget_mode", Context.MODE_PRIVATE)
+                    .edit().putBoolean("enabled", false).commit();
+            DeviceMirrorBackgroundMonitor.stop(context);
+            detachSnapshotObservers();
+            Log.w(TAG, "Widget owner process died; mirror monitoring forced OFF");
+        }
+    }
+
+    private void detachSnapshotObservers() {
+        Object existingReader = reader;
+        if (existingReader == null) return;
+        try {
+            java.lang.reflect.Method stopObservers =
+                    existingReader.getClass().getDeclaredMethod("stopObservers");
+            stopObservers.setAccessible(true);
+            stopObservers.invoke(existingReader);
+        } catch (Throwable failure) {
+            Log.w(TAG, "Could not detach snapshot observers", failure);
         }
     }
 
