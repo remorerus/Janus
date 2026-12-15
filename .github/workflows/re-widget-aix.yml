@@ -35,7 +35,7 @@ jobs:
       - name: Install Rokid AIX CLI
         run: npm install --global @yodaos-pkg/aix-cli
 
-      - name: Verify Bridge Lab widget contract
+      - name: Verify RE:Vision widget runtime contract
         run: |
           python - <<'PY'
           import json
@@ -51,7 +51,7 @@ jobs:
           assert not (voice_root / "widgets").exists(), "Legacy widgets must not remain in Voice AIX source"
           assert '"/dashboard/status"' not in voice_service and "dashboardStatus()" not in voice_service
           assert "TYPE_ACCESSIBILITY_OVERLAY" not in voice_service and "WindowManager.LayoutParams" not in voice_service
-          assert ".WifiHudAccessibilityService" in bridge_manifest, "Wi-Fi HUD belongs to Bridge Lab"
+          assert ".WifiHudAccessibilityService" in bridge_manifest, "legacy Wi-Fi HUD remains isolated from Voice AIX"
           service = Path("bridge-lab/src/main/java/com/remorerus/revisionbridgelab/LocalBridgeService.java").read_text(encoding="utf-8")
           provider = Path("app/src/main/java/com/ymid/wakeonlan/DeviceMirrorProvider.java").read_text(encoding="utf-8")
           snapshot_reader = Path("app/src/main/java/com/ymid/wakeonlan/DeviceMirrorSnapshotReader.java").read_text(encoding="utf-8")
@@ -88,7 +88,8 @@ jobs:
               assert "topic: '" + topic + "'" in source, widget
               assert "widget_subscribe" in source, widget
               assert "message.type === 'widget_mode'" in source, widget
-              assert "if (enabled && !wasEnabled" in source, widget
+              assert "if (enabled && !this.socketSubscribed" in source, widget
+              assert "this.socketSubscribed = false" in source, widget
               assert "this.scheduleReconnect();" in source, widget
               assert "Виджеты выключены" not in source, widget
 
