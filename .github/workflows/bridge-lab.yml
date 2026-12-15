@@ -61,6 +61,9 @@ jobs:
               Path("aiui/revision-widget/widgets/ping-history/index.ink"),
           ]
           widget_test = Path("bridge-lab/src/androidTest/java/com/remorerus/revisionbridgelab/LocalBridgeServiceTest.java").read_text(encoding="utf-8")
+          voice_actions = Path("aiui/revision-voice/pages/device-action/index.ink").read_text(encoding="utf-8")
+          voice_bridge = Path("app/src/main/java/com/ymid/wakeonlan/voice/VoiceBridgeAccessibilityService.java").read_text(encoding="utf-8")
+          voice_lifecycle_test = Path("app/src/androidTest/java/com/ymid/wakeonlan/voice/VoiceBridgeWidgetModeIntegrationTest.java").read_text(encoding="utf-8")
 
           assert voice_manifest.get("widgets", []) == [], "Voice Assistant must not declare widgets"
           assert not (voice / "widgets").exists(), "Voice Assistant source must not contain widget files"
@@ -81,7 +84,11 @@ jobs:
               assert "ws://127.0.0.1:38765/bridge" not in content, f"{source} still uses the legacy WebSocket path"
           assert "ws://127.0.0.1:38765/?token=" in widget_test, "Widget integration test must use the Bridge Lab root WebSocket"
           assert "ws://127.0.0.1:38765/bridge?token=" not in widget_test, "Widget integration test still uses the legacy WebSocket path"
-          print("PASS: voice-only Voice Bridge; HUD in Bridge Lab; all visual widgets and tests use Bridge Lab.")
+          assert "request('/widgets/mode', 'POST', token, { enabled }" in voice_actions, "AIUI widgets_enable/widgets_disable must call Voice Bridge /widgets/mode"
+          assert '"/widgets/mode".equals(path)' in voice_bridge and "setWidgetMode(requestBody.get(\"enabled\").getAsBoolean())" in voice_bridge, "Voice Bridge must route widget mode requests to Bridge Lab"
+          assert "postWidgetMode(token, true)" in voice_lifecycle_test and "postWidgetMode(token, false)" in voice_lifecycle_test, "Voice lifecycle test must cover enable and disable"
+          assert "waitForPortsClosed" in voice_lifecycle_test, "Voice lifecycle test must verify service shutdown"
+          print("PASS: AIUI widget intents route through Voice Bridge; lifecycle test covers start, readiness, stability and shutdown; HUD and widgets remain isolated.")
           PY
 
       - name: Set up JDK 17
@@ -131,9 +138,13 @@ jobs:
           trap capture_diagnostics EXIT
           adb logcat -c
           adb install -r app/build/outputs/apk/debug/app-debug.apk
-          # Do not launch the RE:Vision Activity here. The first Provider access in
-          # instrumentation must cold-start Janus and its application-level monitor.
+          adb install -r bridge-lab/build/outputs/apk/debug/bridge-lab-debug.apk
+          # First exercise the actual Voice Bridge HTTP route used by the AIUI agent:
+          # widgets_enable -> /widgets/mode -> Bridge Lab start -> fresh Provider mirror
+          # -> stable widget endpoints -> widgets_disable -> complete service shutdown.
           chmod +x ./gradlew
+          ./gradlew --no-daemon :app:connectedDebugAndroidTest
+          # Then run the lower-level Bridge Lab transport, cold-provider and recovery suite.
           ./gradlew --no-daemon :bridge-lab:connectedDebugAndroidTest
           SH
 
