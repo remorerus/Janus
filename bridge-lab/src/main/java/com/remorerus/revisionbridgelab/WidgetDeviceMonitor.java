@@ -55,6 +55,7 @@ final class WidgetDeviceMonitor {
     private volatile JSONObject snapshot;
     private volatile String syncState = "unavailable";
     private volatile long lastSyncAt;
+    private final AtomicBoolean initialRetryPending = new AtomicBoolean(false);
     private ContentObserver observer;
     private ConnectivityManager connectivityManager;
     private ConnectivityManager.NetworkCallback networkCallback;
@@ -105,7 +106,7 @@ final class WidgetDeviceMonitor {
     }
 
     boolean isReady() {
-        return started.get() && snapshot != null;
+        return started.get() && "connected".equals(syncState) && snapshot != null;
     }
 
     /** Trigger an immediate provider read when the unified widget mode is enabled. */
@@ -192,6 +193,12 @@ final class WidgetDeviceMonitor {
             BridgeDiag.log("DEVICE_MIRROR_SYNC_ERROR", error.getClass().getSimpleName()
                     + " message=" + String.valueOf(error.getMessage()));
             Log.e(TAG, "Janus device mirror unavailable; retaining last snapshot", error);
+            if (started.get() && snapshot == null && initialRetryPending.compareAndSet(false, true)) {
+                worker.schedule(() -> {
+                    initialRetryPending.set(false);
+                    refreshFromJanus();
+                }, 5L, TimeUnit.SECONDS);
+            }
         }
     }
 
