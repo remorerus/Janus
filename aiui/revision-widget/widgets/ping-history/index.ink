@@ -98,7 +98,6 @@ export default {
     socket.onError(() => {
       if (this.socket === socket) this.socket = null;
       this.socketConnecting = false;
-      this.setData({ devices: [], emptyText: 'Виджеты выключены · опрос остановлен', state: 'disabled' });
       this.setData({ devices: [], emptyText: 'Bridge Lab недоступен · опрос не выполняется', state: 'offline' });
     });
   },
