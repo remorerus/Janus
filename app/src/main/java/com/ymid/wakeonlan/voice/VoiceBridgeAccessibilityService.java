@@ -857,7 +857,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                     response.addProperty("mirrorReady", true);
                     return response;
                 }
-            } else if (isBridgeLabHttpStopped()) {
+            } else if (isBridgeLabStopped()) {
                 response.addProperty("ok", true);
                 response.addProperty("enabled", false);
                 response.addProperty("bridgeLabStopped", true);
@@ -920,9 +920,13 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 && health.has("mirrorReady") && health.get("mirrorReady").getAsBoolean();
     }
 
-    private boolean isBridgeLabHttpStopped() {
+    private boolean isBridgeLabStopped() {
+        return isTcpPortClosed(38764) && isTcpPortClosed(38765);
+    }
+
+    private boolean isTcpPortClosed(int port) {
         try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress("127.0.0.1", 38764), 250);
+            socket.connect(new InetSocketAddress("127.0.0.1", port), 250);
             return false;
         } catch (Exception stopped) {
             return true;
