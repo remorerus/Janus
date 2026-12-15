@@ -46,6 +46,7 @@ public class DatabaseInstanceManager {
 
             CrashReporter.setOperation("database.create_room_builder");
             INSTANCE = Room.databaseBuilder(context.getApplicationContext(), AppDatabase.class, DB_NAME)
+                    .enableMultiInstanceInvalidation()
                     .openHelperFactory(factory)
                     .addMigrations(
                             new MigrationFrom1To2(),
