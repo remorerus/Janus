@@ -1,10 +1,6 @@
 package com.ymid.wakeonlan.voice;
 
 import android.content.Context;
-import android.os.ParcelFileDescriptor;
-import android.app.UiAutomation;
-
-import java.io.FileInputStream;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -36,7 +32,6 @@ public final class VoiceBridgeWidgetModeIntegrationTest {
     @Test public void testVoiceBridgeEnablesStableWidgetChainAndFullyStopsIt() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         String token = VoiceBridgeAccessibilityService.getOrCreateAccessToken(context);
-        setAccessibilityEnabled(ACCESSIBILITY_COMPONENT);
         try {
             JSONObject voiceHealth = waitForJson(VOICE_BASE + "/health", 15000L);
             assertTrue("Voice Bridge did not bind to Android Accessibility: " + voiceHealth,
@@ -95,9 +90,7 @@ public final class VoiceBridgeWidgetModeIntegrationTest {
             // Ensure a failed assertion cannot leave a foreground service or test-only
             // Accessibility binding running on the emulator.
             try { postWidgetMode(token, false); } catch (Exception ignored) {}
-            // Accessibility is reset by the outer CI shell after this instrumentation
-            // process exits. Reconnecting UiAutomation here would disable the service
-            // before Android has completed the lifecycle assertions.
+            // Accessibility is reset by the outer CI shell after instrumentation exits.
         }
     }
 
@@ -196,27 +189,4 @@ public final class VoiceBridgeWidgetModeIntegrationTest {
         }
     }
 
-    private static void setAccessibilityEnabled(String component) throws Exception {
-        String value = component == null || component.isEmpty() ? "" : component;
-        String command = "settings put secure enabled_accessibility_services "
-                + (value.isEmpty() ? "''" : value)
-                + " && settings put secure accessibility_enabled " + (value.isEmpty() ? "0" : "1");
-        UiAutomation automation = InstrumentationRegistry.getInstrumentation().getUiAutomation(
-                UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
-        ParcelFileDescriptor descriptor = automation.executeShellCommand(command);
-        if (descriptor != null) {
-            // Drain stdout so the shell command has actually completed before we
-            // release UiAutomation's accessibility override.
-            try (FileInputStream output = new FileInputStream(descriptor.getFileDescriptor())) {
-                byte[] buffer = new byte[1024];
-                while (output.read(buffer) != -1) { /* drain */ }
-            } finally {
-                descriptor.close();
-            }
-        }
-        // Keep UiAutomation connected, but explicitly tell Android not to suppress
-        // ordinary AccessibilityServices. This lets the real VoiceBridge service
-        // bind while the instrumentation test remains active.
-        Thread.sleep(3000L);
-    }
 }
