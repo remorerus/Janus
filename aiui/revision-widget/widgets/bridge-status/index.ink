@@ -153,6 +153,7 @@ export default {
     socket.onClose(() => {
       if (this.socket === socket) this.socket = null;
       this.socketConnecting = false;
+      this.socketSubscribed = false;
       this.scheduleReconnect();
     });
     socket.onError(() => {
