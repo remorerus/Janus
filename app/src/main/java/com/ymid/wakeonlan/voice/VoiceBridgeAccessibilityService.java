@@ -816,14 +816,9 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     }
 
     private JsonObject setWidgetMode(boolean enabled) {
-        final String bridgePackage = "com.remorerus.revisionbridgelab.experimental";
-        final String bridgeService = "com.remorerus.revisionbridgelab.LocalBridgeService";
-        final String startAction = "com.remorerus.revisionbridgelab.START";
-        final String stopAction = "com.remorerus.revisionbridgelab.STOP";
         JsonObject response = new JsonObject();
-
         if (enabled) {
-            JsonObject current = readBridgeLabHealth();
+            JsonObject current = readWidgetRuntimeHealth();
             if (isWidgetModeReady(current)) {
                 response.addProperty("ok", true);
                 response.addProperty("enabled", true);
@@ -834,14 +829,15 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             }
         }
 
-        Intent command = new Intent();
-        command.setClassName(bridgePackage, bridgeService);
-        command.setAction(enabled ? startAction : stopAction);
+        Intent command = new Intent(this, com.ymid.wakeonlan.RevisionWidgetRuntimeService.class);
+        command.setAction(enabled
+                ? com.ymid.wakeonlan.RevisionWidgetRuntimeService.ACTION_START
+                : com.ymid.wakeonlan.RevisionWidgetRuntimeService.ACTION_STOP);
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(command);
             else startService(command);
         } catch (Exception failure) {
-            JsonObject failed = error(enabled ? "bridge_lab_start_failed" : "bridge_lab_stop_failed");
+            JsonObject failed = error(enabled ? "widget_runtime_start_failed" : "widget_runtime_stop_failed");
             failed.addProperty("detail", safeError(failure));
             return failed;
         }
@@ -849,7 +845,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         long timeoutAt = SystemClock.elapsedRealtime() + (enabled ? 20_000L : 8_000L);
         while (SystemClock.elapsedRealtime() < timeoutAt) {
             if (enabled) {
-                JsonObject health = readBridgeLabHealth();
+                JsonObject health = readWidgetRuntimeHealth();
                 if (isWidgetModeReady(health)) {
                     response.addProperty("ok", true);
                     response.addProperty("enabled", true);
@@ -857,10 +853,10 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                     response.addProperty("mirrorReady", true);
                     return response;
                 }
-            } else if (isBridgeLabStopped()) {
+            } else if (isWidgetRuntimeStopped()) {
                 response.addProperty("ok", true);
                 response.addProperty("enabled", false);
-                response.addProperty("bridgeLabStopped", true);
+                response.addProperty("widgetRuntimeStopped", true);
                 response.addProperty("widgetPollingStopped", true);
                 return response;
             }
@@ -872,25 +868,22 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         }
 
         if (enabled) {
-            // Roll back a partial start; never report ON unless both the WS server
-            // and a fresh RE:Vision mirror snapshot are ready.
-            Intent rollback = new Intent();
-            rollback.setClassName(bridgePackage, bridgeService);
-            rollback.setAction(stopAction);
+            Intent rollback = new Intent(this, com.ymid.wakeonlan.RevisionWidgetRuntimeService.class);
+            rollback.setAction(com.ymid.wakeonlan.RevisionWidgetRuntimeService.ACTION_STOP);
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(rollback);
                 else startService(rollback);
             } catch (Exception ignored) { }
-            JsonObject failed = error("widget_mode_start_timeout");
-            failed.addProperty("bridgeLabResponded", readBridgeLabHealth() != null);
+            JsonObject failed = error("widget_runtime_start_timeout");
+            failed.addProperty("runtimeResponded", readWidgetRuntimeHealth() != null);
             failed.addProperty("webSocketReady", false);
             failed.addProperty("mirrorReady", false);
             return failed;
         }
-        return error("widget_mode_stop_timeout");
+        return error("widget_runtime_stop_timeout");
     }
 
-    private JsonObject readBridgeLabHealth() {
+    private JsonObject readWidgetRuntimeHealth() {
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection) new URL("http://127.0.0.1:38764/health").openConnection();
@@ -920,7 +913,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 && health.has("mirrorReady") && health.get("mirrorReady").getAsBoolean();
     }
 
-    private boolean isBridgeLabStopped() {
+    private boolean isWidgetRuntimeStopped() {
         return isTcpPortClosed(38764) && isTcpPortClosed(38765);
     }
 
