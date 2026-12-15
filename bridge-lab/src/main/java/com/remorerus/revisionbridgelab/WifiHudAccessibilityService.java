@@ -223,6 +223,10 @@ public final class WifiHudAccessibilityService extends AccessibilityService {
                     URI.create("ws://127.0.0.1:38765/?token=revision-lab-only&client=runtime-wifi-hud")) {
                 @Override public void onOpen(ServerHandshake handshake) {
                     connecting = false;
+                    if (!serviceActive || wifiSocket != this) {
+                        close();
+                        return;
+                    }
                     reconnectDelayMs = 3000L;
                     try {
                         JSONObject request = new JSONObject();
@@ -235,6 +239,7 @@ public final class WifiHudAccessibilityService extends AccessibilityService {
                     }
                 }
                 @Override public void onMessage(String message) {
+                    if (!serviceActive) return;
                     try {
                         JSONObject envelope = new JSONObject(message);
                         String type = envelope.optString("type", "");
