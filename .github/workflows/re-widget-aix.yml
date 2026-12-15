@@ -63,6 +63,11 @@ jobs:
           assert 'android:name=".RevisionWidgetRuntimeService"' in app_manifest
           assert 'android:process=":device_mirror"' in app_manifest
           assert "HTTP_PORT = 38764" in runtime and "WS_PORT = 38765" in runtime
+          assert "controlChannel=true" in runtime
+          assert "mirrorStopped" in runtime
+          assert "notifyWidgetClientsEnabled();" in runtime
+          assert "notifyWidgetClientsDisabled();" in runtime
+          assert "connection.close(4001" not in runtime
           assert 'LAB_TOKEN = "revision-lab-only"' in runtime
 
           assert "WS_PORT = 38765" in service
@@ -82,6 +87,10 @@ jobs:
               assert "ws://127.0.0.1:38765" in source and "revision-lab-only" in source, widget
               assert "topic: '" + topic + "'" in source, widget
               assert "widget_subscribe" in source, widget
+              assert "message.type === 'widget_mode'" in source, widget
+              assert "if (enabled && !wasEnabled" in source, widget
+              assert "this.scheduleReconnect();" in source, widget
+              assert "Виджеты выключены" not in source, widget
 
           dashboard = (root / "widgets/bridge-status/index.ink").read_text(encoding="utf-8")
           assert "device.revisionDeviceIp" in dashboard and "device.revisionDeviceIpCurrent" in dashboard
@@ -90,7 +99,7 @@ jobs:
           assert "font-size: 18px;" in dashboard and "line-height: 1.0;" in dashboard
           history = (root / "widgets/ping-history/index.ink").read_text(encoding="utf-8")
           assert "device.samplesMs" in history and "state === 'offline' ? 'OFFLINE'" in history
-          print("RE:Widget protocol, persistent layout and Janus snapshot fields match the RE:Vision-owned runtime.")
+          print("RE:Widget persistent layout, frozen display, pause/resume channel and RE:Vision-owned runtime validated.")
           PY
 
       - name: Validate RE:Widget agent
