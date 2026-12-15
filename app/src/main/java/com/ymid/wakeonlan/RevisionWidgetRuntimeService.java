@@ -145,11 +145,14 @@ public final class RevisionWidgetRuntimeService extends Service {
         String action = intent == null ? null : intent.getAction();
         BridgeDiag.log("SERVICE_START_INTENT", "action=" + action + " flags=" + flags
                 + " startId=" + startId + " active=" + subsystemStarted);
-        if (ACTION_STOP.equals(action) || action == null) {
-            sendWidgetModeChanged(false);
-            requestMirrorMonitoringStop();
-            stopSelfResult(startId);
-            return START_NOT_STICKY;
+        if (ACTION_STOP.equals(action)) {
+            pauseWidgetSubsystem();
+            return START_STICKY;
+        }
+        if (action == null) {
+            // START_STICKY recovery: restore only the low-activity control plane.
+            startControlPlane();
+            return START_STICKY;
         }
         if (!ACTION_START.equals(action)) {
             BridgeDiag.log("SERVICE_START_REJECTED", "unknown action=" + action);
@@ -165,6 +168,64 @@ public final class RevisionWidgetRuntimeService extends Service {
             stopSelfResult(startId);
         }
         return START_NOT_STICKY;
+    }
+
+    private synchronized void startControlPlane() {
+        destroyed = false;
+        startServer();
+        startHttpServer();
+    }
+
+    /**
+     * Keep the tiny local control channel alive so persistent AIX widgets can
+     * resume without relying on another onAttach() callback. All polling,
+     * monitoring, subscriptions, observers and periodic pushes are stopped.
+     */
+    private synchronized void pauseWidgetSubsystem() {
+        startControlPlane();
+        if (!subsystemStarted) {
+            widgetClientsEnabled = false;
+            BridgeDiag.log("WIDGET_MODE_PAUSED", "already idle; control channel retained");
+            return;
+        }
+
+        sendWidgetModeChanged(false);
+        notifyWidgetClientsDisabled();
+        widgetClientsEnabled = false;
+        for (ScheduledFuture<?> task : widgetSubscriptions.values()) {
+            if (task != null) task.cancel(false);
+        }
+        widgetSubscriptions.clear();
+
+        recoveryHandler.removeCallbacks(watchdogRunnable);
+        recoveryHandler.removeCallbacks(enableWidgetClientsRunnable);
+        recoveryHandler.removeCallbacks(mirrorRetryRunnable);
+        recoveryHandler.removeCallbacks(restartServerRunnable);
+
+        Thread gatewayProbe = gatewayPingThread;
+        gatewayPingThread = null;
+        if (gatewayProbe != null) gatewayProbe.interrupt();
+        gatewayPingRunning.set(false);
+
+        if (widgetDeviceMonitor != null) {
+            widgetDeviceMonitor.stop();
+            widgetDeviceMonitor = null;
+        }
+        requestMirrorMonitoringStop();
+
+        if (screenReceiver != null) {
+            try { unregisterReceiver(screenReceiver); } catch (RuntimeException ignored) {}
+            screenReceiver = null;
+        }
+        BridgeDiag.setServiceAlive(false);
+        BridgeDiag.stopHeartbeat();
+        BridgeDiag.unregisterSystemObservers();
+
+        subsystemStarted = false;
+        mirrorMonitoringRequested = false;
+        mirrorMonitoringReady = false;
+        BridgeDiag.log("WIDGET_MODE_PAUSED",
+                "monitoring=false ping=false subscriptions=0 observers=false controlChannel=true");
     }
 
     private synchronized void startWidgetSubsystem() {
@@ -284,6 +345,7 @@ public final class RevisionWidgetRuntimeService extends Service {
         if (transportsReady && sourceReady) {
             widgetClientsEnabled = true;
             sendWidgetModeChanged(true);
+            notifyWidgetClientsEnabled();
             BridgeDiag.log("WIDGET_CLIENTS_ENABLED",
                     "HTTP=true WS=true deviceMirror=true snapshot=true");
             return;
@@ -337,15 +399,29 @@ public final class RevisionWidgetRuntimeService extends Service {
         try {
             notice.put("type", "widget_mode");
             notice.put("enabled", false);
-            notice.put("reason", "widgets_disabled");
+            notice.put("reason", "power_saving");
         } catch (Exception ignored) { }
         for (WebSocket connection : current.getConnections()) {
             if (connection == null || !connection.isOpen()
                     || !"client".equals(connection.getAttachment())) continue;
-            try {
-                connection.send(notice.toString());
-                connection.close(4001, "widgets_disabled");
-            } catch (RuntimeException ignored) { }
+            try { connection.send(notice.toString()); }
+            catch (RuntimeException ignored) { }
+        }
+    }
+
+    private void notifyWidgetClientsEnabled() {
+        WebSocketServer current = server;
+        if (current == null) return;
+        JSONObject notice = new JSONObject();
+        try {
+            notice.put("type", "widget_mode");
+            notice.put("enabled", true);
+        } catch (Exception ignored) { }
+        for (WebSocket connection : current.getConnections()) {
+            if (connection == null || !connection.isOpen()
+                    || !"client".equals(connection.getAttachment())) continue;
+            try { connection.send(notice.toString()); }
+            catch (RuntimeException ignored) { }
         }
     }
 
@@ -389,6 +465,10 @@ public final class RevisionWidgetRuntimeService extends Service {
                             + " rblClient=[" + clientTag(handshake) + "]");
                     if (!tokenOk) { conn.close(1008, "invalid lab token"); return; }
                     conn.setAttachment("client");
+                    JSONObject mode = new JSONObject();
+                    mode.put("type", "widget_mode");
+                    mode.put("enabled", widgetClientsEnabled);
+                    conn.send(mode.toString());
                 }
                 @Override public void onClose(WebSocket conn, int code, String reason, boolean remote) {
                     ScheduledFuture<?> subscription = widgetSubscriptions.remove(conn);
@@ -487,6 +567,13 @@ public final class RevisionWidgetRuntimeService extends Service {
      */
     private void subscribeWidget(WebSocket conn, JSONObject request) throws Exception {
         String topic = request.optString("topic", "").trim();
+        if (!widgetClientsEnabled || !subsystemStarted) {
+            JSONObject mode = new JSONObject();
+            mode.put("type", "widget_mode");
+            mode.put("enabled", false);
+            conn.send(mode.toString());
+            return;
+        }
         final long intervalMs;
         if ("dashboard".equals(topic)) intervalMs = 5_000L;
         else if ("wifi".equals(topic) || "ping-history".equals(topic)) intervalMs = 5_000L;
