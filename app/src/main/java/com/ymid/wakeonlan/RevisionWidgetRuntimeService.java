@@ -465,10 +465,12 @@ public final class RevisionWidgetRuntimeService extends Service {
                             + " rblClient=[" + clientTag(handshake) + "]");
                     if (!tokenOk) { conn.close(1008, "invalid lab token"); return; }
                     conn.setAttachment("client");
-                    JSONObject mode = new JSONObject();
-                    mode.put("type", "widget_mode");
-                    mode.put("enabled", widgetClientsEnabled);
-                    conn.send(mode.toString());
+                    try {
+                        JSONObject mode = new JSONObject();
+                        mode.put("type", "widget_mode");
+                        mode.put("enabled", widgetClientsEnabled);
+                        conn.send(mode.toString());
+                    } catch (Exception ignored) { }
                 }
                 @Override public void onClose(WebSocket conn, int code, String reason, boolean remote) {
                     ScheduledFuture<?> subscription = widgetSubscriptions.remove(conn);
