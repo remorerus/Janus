@@ -369,7 +369,8 @@ public final class LocalBridgeServiceTest {
                                 new String(output.toByteArray(), StandardCharsets.UTF_8));
                         if (health.optBoolean("webSocketReady")
                                 && health.optBoolean("providerLeaseReady")
-                                && health.optBoolean("mirrorReady")) return true;
+                                && health.optBoolean("mirrorReady")
+                                && health.optBoolean("widgetClientsEnabled")) return true;
                     }
                 }
             } catch (Exception ignored) {
