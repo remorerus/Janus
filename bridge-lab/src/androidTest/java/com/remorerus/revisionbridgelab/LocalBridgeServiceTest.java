@@ -191,6 +191,7 @@ public final class LocalBridgeServiceTest {
         context.startForegroundService(service);
         try {
             assertTrue("Bridge Lab HTTP listener did not start", waitForHttpHealth());
+            assertTrue("Janus device mirror did not become ready", waitForMirrorReady());
             for (String path : new String[]{"/dashboard/status", "/ping/history"}) {
                 HttpURLConnection connection = (HttpURLConnection)
                         new URL("http://127.0.0.1:38764" + path).openConnection();
