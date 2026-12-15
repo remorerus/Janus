@@ -224,7 +224,7 @@ public final class LocalBridgeService extends Service {
             notice.put("enabled", false);
             notice.put("reason", "widgets_disabled");
         } catch (Exception ignored) { }
-        for (WebSocket connection : current.connections()) {
+        for (WebSocket connection : current.getConnections()) {
             if (connection == null || !connection.isOpen()
                     || !"client".equals(connection.getAttachment())) continue;
             try {
