@@ -161,10 +161,6 @@ export default {
     });
   },
 
-  scheduleReconnect() {
-    // No background retry loop: the next widget attachment makes one fresh connection attempt.
-  },
-
   onAttach() {
     this.widgetAttached = true;
     this.widgetModeEnabled = true;
