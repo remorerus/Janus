@@ -292,10 +292,17 @@ public final class RevisionWidgetRuntimeService extends Service {
             recoveryHandler.post(() -> {
                 mirrorCallInFlight.set(false);
                 if (destroyed || !subsystemStarted || !mirrorMonitoringRequested) {
-                    if (providerAccepted && mirrorProviderClient != null) {
+                    mirrorLeaseMayExist = providerAccepted;
+                    if (!destroyed) {
+                        // A start call may finish after the user already requested OFF.
+                        // Confirm a matching stop only after that start call has completed.
+                        requestMirrorMonitoringStop();
+                    } else if (providerAccepted && mirrorProviderClient != null) {
                         Bundle off = new Bundle();
                         off.putBoolean("enabled", false);
                         mirrorProviderClient.sendNoWait("set_widget_monitoring", null, off);
+                    } else {
+                        mirrorMonitoringStopped = true;
                     }
                     return;
                 }
