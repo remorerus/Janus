@@ -207,6 +207,7 @@ public final class DeviceMirrorBackgroundMonitor {
             try { manager.unregisterNetworkCallback(callback); }
             catch (RuntimeException ignored) { }
         }
+        NETWORK_CALLBACK_REGISTERED.set(false);
         LiveData<List<Device>> source = devicesLiveData;
         Observer<List<Device>> observer = devicesObserver;
         devicesLiveData = null;
