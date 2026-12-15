@@ -114,7 +114,7 @@ export default {
   },
 
   connectWidgetSocket() {
-    if (this.socket || this.socketConnecting || !this.widgetAttached || this.widgetModeEnabled === false) return;
+    if (this.socket || this.socketConnecting || !this.widgetAttached) return;
     if (typeof wx === 'undefined' || typeof wx.connectSocket !== 'function') {
       this.setData({ emptyText: 'AIUI: WebSocket API недоступен', state: 'offline' });
       return;
@@ -125,17 +125,21 @@ export default {
     socket.onOpen(() => {
       if (this.socket !== socket) return;
       this.socketConnecting = false;
-      socket.send(JSON.stringify({ type: 'widget_subscribe', topic: 'dashboard' }));
+      this.reconnectDelay = 5000;
     });
     socket.onMessage((event) => {
       if (this.socket !== socket) return;
       let message;
       try { message = JSON.parse(event && event.data); } catch (e) { return; }
-      if (message && message.type === 'widget_mode' && message.enabled === false) {
-        this.widgetModeEnabled = false;
-        if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-        this.reconnectTimer = null;
-        this.setData({ emptyText: 'Виджеты выключены · опрос остановлен', state: 'disabled' });
+      if (message && message.type === 'widget_mode') {
+        const enabled = message.enabled === true;
+        const wasEnabled = this.widgetModeEnabled === true;
+        this.widgetModeEnabled = enabled;
+        if (enabled && !wasEnabled && this.socket === socket) {
+          socket.send(JSON.stringify({ type: 'widget_subscribe', topic: 'dashboard' }));
+        }
+        if (!enabled && this.reconnectTimer) clearTimeout(this.reconnectTimer);
+        if (!enabled) this.reconnectTimer = null;
         return;
       }
       if (message && message.type === 'widget_data' && message.topic === 'dashboard') {
@@ -144,26 +148,32 @@ export default {
         this.setData({ emptyText: 'RE:Vision: ' + String(message.error || 'ошибка'), state: 'offline' });
       }
     });
-    socket.onClose((event) => {
+    socket.onClose(() => {
       if (this.socket === socket) this.socket = null;
       this.socketConnecting = false;
-      if (event && (event.code === 4001 || event.reason === 'widgets_disabled')) {
-        this.widgetModeEnabled = false;
-        this.setData({ emptyText: 'Виджеты выключены · опрос остановлен', state: 'disabled' });
-      } else {
-        this.setData({ emptyText: 'RE:Vision недоступен · опрос не выполняется', state: 'offline' });
-      }
+      if (this.widgetModeEnabled !== false) this.scheduleReconnect();
     });
     socket.onError(() => {
       if (this.socket === socket) this.socket = null;
       this.socketConnecting = false;
-      this.setData({ emptyText: 'RE:Vision недоступен · опрос не выполняется', state: 'offline' });
+      if (this.widgetModeEnabled !== false) this.scheduleReconnect();
     });
+  },
+
+  scheduleReconnect() {
+    if (!this.widgetAttached || this.widgetModeEnabled === false || this.reconnectTimer) return;
+    const delay = this.reconnectDelay || 5000;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (this.widgetAttached && this.widgetModeEnabled !== false) this.connectWidgetSocket();
+    }, delay);
+    this.reconnectDelay = Math.min(delay * 2, 30000);
   },
 
   onAttach() {
     this.widgetAttached = true;
-    this.widgetModeEnabled = true;
+    this.widgetModeEnabled = null;
+    this.reconnectDelay = 5000;
     this.connectWidgetSocket();
   },
 
