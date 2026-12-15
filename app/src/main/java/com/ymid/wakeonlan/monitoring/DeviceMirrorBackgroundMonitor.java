@@ -34,7 +34,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Keeps the DeviceStatusBoard feed alive for Device Mirror widgets without
  * depending on Voice Bridge Accessibility or a visible RE:Vision Activity.
  *
- * Janus is started by Bridge Lab's signature-protected ContentProvider request.
+ * Janus monitoring is owned by RE:Vision's internal foreground widget runtime.
  * Once SQLCipher is ready, this observer subscribes to the existing shared ping
  * pool and records the route-aware snapshots used by the Device screen.
  */
