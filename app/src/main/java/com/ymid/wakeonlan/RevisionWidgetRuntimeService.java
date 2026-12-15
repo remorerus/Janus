@@ -85,6 +85,7 @@ public final class RevisionWidgetRuntimeService extends Service {
     private static final long[] MIRROR_RETRY_DELAYS_MS = {1000L, 2000L, 5000L, 10000L, 30000L};
     private final Object mirrorOperationLock = new Object();
     private final AtomicBoolean mirrorCallInFlight = new AtomicBoolean(false);
+    private final AtomicBoolean mirrorStopRequestedAfterStart = new AtomicBoolean(false);
     private final AtomicBoolean mirrorStopInFlight = new AtomicBoolean(false);
     private volatile boolean mirrorMonitoringRequested;
     private volatile boolean mirrorMonitoringReady;
@@ -291,13 +292,20 @@ public final class RevisionWidgetRuntimeService extends Service {
             final String providerFailure = failureText;
             recoveryHandler.post(() -> {
                 mirrorCallInFlight.set(false);
-                if (destroyed || !subsystemStarted || !mirrorMonitoringRequested) {
+                if (mirrorStopRequestedAfterStart.getAndSet(false)) {
                     mirrorLeaseMayExist = providerAccepted;
                     if (!destroyed) {
-                        // A start call may finish after the user already requested OFF.
-                        // Confirm a matching stop only after that start call has completed.
                         requestMirrorMonitoringStop();
                     } else if (providerAccepted && mirrorProviderClient != null) {
+                        Bundle off = new Bundle();
+                        off.putBoolean("enabled", false);
+                        mirrorProviderClient.sendNoWait("set_widget_monitoring", null, off);
+                    }
+                    return;
+                }
+                if (destroyed || !subsystemStarted || !mirrorMonitoringRequested) {
+                    mirrorLeaseMayExist = providerAccepted;
+                    if (providerAccepted && mirrorProviderClient != null) {
                         Bundle off = new Bundle();
                         off.putBoolean("enabled", false);
                         mirrorProviderClient.sendNoWait("set_widget_monitoring", null, off);
@@ -367,9 +375,13 @@ public final class RevisionWidgetRuntimeService extends Service {
         mirrorMonitoringRequested = false;
         mirrorMonitoringReady = false;
         recoveryHandler.removeCallbacks(mirrorRetryRunnable);
-        // Do not cold-start Janus merely because an inactive RE:Vision Widget Runtime service
-        // is being destroyed. Release only a lease that may actually exist.
-        if (!mirrorLeaseMayExist && !mirrorCallInFlight.get()) {
+        // Serialize OFF behind an in-flight ON call so a late start cannot re-enable monitoring.
+        if (mirrorCallInFlight.get()) {
+            mirrorStopRequestedAfterStart.set(true);
+            mirrorMonitoringStopped = false;
+            return;
+        }
+        if (!mirrorLeaseMayExist) {
             mirrorMonitoringStopped = true;
             return;
         }
