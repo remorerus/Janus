@@ -197,6 +197,8 @@ public final class LocalBridgeService extends Service {
     }
 
     private void sendWidgetModeChanged(boolean enabled) {
+        getSharedPreferences("revision_widget_mode", MODE_PRIVATE).edit()
+                .putBoolean("enabled", enabled).apply();
         Intent changed = new Intent(ACTION_WIDGET_MODE_CHANGED);
         changed.setPackage(getPackageName());
         changed.putExtra(EXTRA_WIDGET_MODE_ENABLED, enabled);
@@ -502,9 +504,13 @@ public final class LocalBridgeService extends Service {
             switch (path) {
                 case "/health":
                     body = new JSONObject();
-                    body.put("ok", true);
+                    boolean mirrorReady = widgetDeviceMonitor != null && widgetDeviceMonitor.isReady();
+                    body.put("ok", listening && mirrorReady);
                     body.put("service", "RevisionBridgeLab");
                     body.put("transport", "widget-http");
+                    body.put("widgetMode", subsystemStarted);
+                    body.put("webSocketReady", listening);
+                    body.put("mirrorReady", mirrorReady);
                     body.put("httpPort", HTTP_PORT);
                     body.put("webSocketPort", WS_PORT);
                     break;
