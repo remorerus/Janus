@@ -38,6 +38,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URLDecoder;
@@ -605,7 +607,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 ("POST".equals(method) && ("/command".equals(path) || "/wifi".equals(path) || "/wifi/toggle".equals(path))) ||
                 ("GET".equals(method) && ("/wifi/status".equals(path) || "/wifi/networks".equals(path) || "/wifi/trusted".equals(path) || "/wifi/command-names".equals(path) || "/windows/status".equals(path))) ||
                 ("PUT".equals(method) && "/wifi/command-names".equals(path)) ||
-                ("POST".equals(method) && ("/app/open".equals(path) || "/wifi".equals(path) || "/wifi/connect".equals(path) || "/wifi/toggle".equals(path))) ||
+                ("POST".equals(method) && ("/app/open".equals(path) || "/widgets/mode".equals(path) || "/wifi".equals(path) || "/wifi/connect".equals(path) || "/wifi/toggle".equals(path))) ||
                 ("POST".equals(method) && (path.startsWith("/windows/command/") || "/windows/execute".equals(path) || "/windows/ssh/execute".equals(path)));
         if (protectedEndpoint && !isAuthorized(suppliedToken)) {
             Log.w(TAG, "HTTP 401 for " + path);
@@ -627,6 +629,22 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             writeResponse(socket.getOutputStream(), 200, openAccessibilitySettings());
         } else if ("POST".equals(method) && "/app/open".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, openCompanionApplication());
+        } else if ("POST".equals(method) && "/widgets/mode".equals(path)) {
+            try {
+                JsonObject requestBody = JsonParser.parseString(
+                        new String(body, StandardCharsets.UTF_8)).getAsJsonObject();
+                if (!requestBody.has("enabled") || !requestBody.get("enabled").isJsonPrimitive()
+                        || !requestBody.get("enabled").getAsJsonPrimitive().isBoolean()) {
+                    writeResponse(socket.getOutputStream(), 400, error("widget_mode_enabled_required"));
+                    return;
+                }
+                writeResponse(socket.getOutputStream(), 200,
+                        setWidgetMode(requestBody.get("enabled").getAsBoolean()));
+            } catch (Exception failure) {
+                JsonObject response = error("widget_mode_request_failed");
+                response.addProperty("detail", safeError(failure));
+                writeResponse(socket.getOutputStream(), 502, response);
+            }
         } else if ("GET".equals(method) && "/commands/registry".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, readCommandRegistry());
         } else if ("PUT".equals(method) && "/commands/registry".equals(path)) {
@@ -794,6 +812,120 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         String message = error == null ? "unknown_error" : error.getMessage();
         if (message == null) message = error.getClass().getSimpleName();
         return message.length() > 180 ? message.substring(0, 180) : message;
+    }
+
+    private JsonObject setWidgetMode(boolean enabled) {
+        final String bridgePackage = "com.remorerus.revisionbridgelab.experimental";
+        final String bridgeService = "com.remorerus.revisionbridgelab.LocalBridgeService";
+        final String startAction = "com.remorerus.revisionbridgelab.START";
+        final String stopAction = "com.remorerus.revisionbridgelab.STOP";
+        JsonObject response = new JsonObject();
+
+        if (enabled) {
+            JsonObject current = readBridgeLabHealth();
+            if (isWidgetModeReady(current)) {
+                response.addProperty("ok", true);
+                response.addProperty("enabled", true);
+                response.addProperty("alreadyActive", true);
+                response.addProperty("webSocketReady", true);
+                response.addProperty("mirrorReady", true);
+                return response;
+            }
+        }
+
+        Intent command = new Intent();
+        command.setClassName(bridgePackage, bridgeService);
+        command.setAction(enabled ? startAction : stopAction);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(command);
+            else startService(command);
+        } catch (Exception failure) {
+            JsonObject failed = error(enabled ? "bridge_lab_start_failed" : "bridge_lab_stop_failed");
+            failed.addProperty("detail", safeError(failure));
+            return failed;
+        }
+
+        long timeoutAt = SystemClock.elapsedRealtime() + (enabled ? 20_000L : 8_000L);
+        while (SystemClock.elapsedRealtime() < timeoutAt) {
+            if (enabled) {
+                JsonObject health = readBridgeLabHealth();
+                if (isWidgetModeReady(health)) {
+                    response.addProperty("ok", true);
+                    response.addProperty("enabled", true);
+                    response.addProperty("webSocketReady", true);
+                    response.addProperty("mirrorReady", true);
+                    return response;
+                }
+            } else if (isBridgeLabHttpStopped()) {
+                response.addProperty("ok", true);
+                response.addProperty("enabled", false);
+                response.addProperty("bridgeLabStopped", true);
+                response.addProperty("widgetPollingStopped", true);
+                return response;
+            }
+            try { Thread.sleep(300L); }
+            catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return error("widget_mode_wait_interrupted");
+            }
+        }
+
+        if (enabled) {
+            // Roll back a partial start; never report ON unless both the WS server
+            // and a fresh RE:Vision mirror snapshot are ready.
+            Intent rollback = new Intent();
+            rollback.setClassName(bridgePackage, bridgeService);
+            rollback.setAction(stopAction);
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(rollback);
+                else startService(rollback);
+            } catch (Exception ignored) { }
+            JsonObject failed = error("widget_mode_start_timeout");
+            failed.addProperty("bridgeLabResponded", readBridgeLabHealth() != null);
+            failed.addProperty("webSocketReady", false);
+            failed.addProperty("mirrorReady", false);
+            return failed;
+        }
+        return error("widget_mode_stop_timeout");
+    }
+
+    private JsonObject readBridgeLabHealth() {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL("http://127.0.0.1:38764/health").openConnection();
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(450);
+            connection.setReadTimeout(450);
+            if (connection.getResponseCode() != 200) return null;
+            try (java.io.InputStream input = connection.getInputStream();
+                 ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[1024];
+                int count;
+                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                return JsonParser.parseString(new String(output.toByteArray(), StandardCharsets.UTF_8))
+                        .getAsJsonObject();
+            }
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private boolean isWidgetModeReady(JsonObject health) {
+        return health != null
+                && health.has("widgetMode") && health.get("widgetMode").getAsBoolean()
+                && health.has("webSocketReady") && health.get("webSocketReady").getAsBoolean()
+                && health.has("mirrorReady") && health.get("mirrorReady").getAsBoolean();
+    }
+
+    private boolean isBridgeLabHttpStopped() {
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress("127.0.0.1", 38764), 250);
+            return false;
+        } catch (Exception stopped) {
+            return true;
+        }
     }
 
     private JsonObject listDevices() {
