@@ -70,7 +70,7 @@ export default {
     title: 'RE:Vision',
     wifi: 'Wi-Fi: подключение…',
     devices: [],
-    emptyText: 'Подключаюсь к Bridge Lab…',
+    emptyText: 'Подключаюсь к RE:Vision…',
     moreText: '',
     updated: 'WebSocket · 30 сек.',
     state: 'loading',
@@ -83,11 +83,11 @@ export default {
       const errorCode = body && body.error ? String(body.error) : '';
       const detail = body && body.detail ? String(body.detail) : '';
       const message = unauthorized
-        ? 'Bridge Lab: токен не принят'
+        ? 'RE:Vision: токен не принят'
         : errorCode === 'janus_unavailable_no_cached_snapshot'
           ? 'RE:Vision пока не передал список устройств'
-          : errorCode ? 'Bridge Lab: ' + errorCode + (detail ? ' · ' + detail : '')
-          : 'Bridge Lab не получил состояние устройств';
+          : errorCode ? 'RE:Vision: ' + errorCode + (detail ? ' · ' + detail : '')
+          : 'RE:Vision не получил состояние устройств';
       this.setData({
         wifi: 'RE:Vision · нет ответа',
         devices: [],
@@ -141,7 +141,7 @@ export default {
       if (message && message.type === 'widget_data' && message.topic === 'dashboard') {
         this.applyPayload(message.payload);
       } else if (message && message.type === 'widget_error') {
-        this.setData({ emptyText: 'Bridge Lab: ' + String(message.error || 'ошибка'), state: 'offline' });
+        this.setData({ emptyText: 'RE:Vision: ' + String(message.error || 'ошибка'), state: 'offline' });
       }
     });
     socket.onClose((event) => {
@@ -151,13 +151,13 @@ export default {
         this.widgetModeEnabled = false;
         this.setData({ emptyText: 'Виджеты выключены · опрос остановлен', state: 'disabled' });
       } else {
-        this.setData({ emptyText: 'Bridge Lab недоступен · опрос не выполняется', state: 'offline' });
+        this.setData({ emptyText: 'RE:Vision недоступен · опрос не выполняется', state: 'offline' });
       }
     });
     socket.onError(() => {
       if (this.socket === socket) this.socket = null;
       this.socketConnecting = false;
-      this.setData({ emptyText: 'Bridge Lab недоступен · опрос не выполняется', state: 'offline' });
+      this.setData({ emptyText: 'RE:Vision недоступен · опрос не выполняется', state: 'offline' });
     });
   },
 
