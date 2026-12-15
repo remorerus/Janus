@@ -12,7 +12,7 @@ if (firebaseConfigured) {
 
 android {
     defaultConfig {
-        versionCode 143 // CONTROL_WIDGETS permission request; in-place upgrade from installed 1.9.30/142
+        versionCode 144 // RE:Vision-owned widget runtime; in-place upgrade from 1.9.31/143
         buildConfigField 'boolean', 'FIREBASE_CONFIGURED', firebaseConfigured.toString()
     }
     buildFeatures {
@@ -40,6 +40,7 @@ kotlin {
 dependencies {
     implementation 'androidx.appcompat:appcompat:1.7.1'
     implementation 'com.google.android.material:material:1.13.0'
+    implementation 'org.java-websocket:Java-WebSocket:1.5.7'
     implementation 'androidx.constraintlayout:constraintlayout:2.2.1'
     implementation 'androidx.navigation:navigation-fragment:2.9.8'
     implementation 'androidx.navigation:navigation-ui:2.9.8'
