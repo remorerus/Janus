@@ -81,6 +81,14 @@ public final class LocalBridgeService extends Service {
     private final Handler recoveryHandler = new Handler(Looper.getMainLooper());
     private final Binder widgetModeLease = new Binder();
     private static final long[] RESTART_DELAYS_MS = {1000L, 2000L, 5000L, 10000L, 30000L};
+    private static final long[] MIRROR_RETRY_DELAYS_MS = {1000L, 2000L, 5000L, 10000L, 30000L};
+    private final Object mirrorOperationLock = new Object();
+    private final AtomicBoolean mirrorCallInFlight = new AtomicBoolean(false);
+    private final AtomicBoolean mirrorStopInFlight = new AtomicBoolean(false);
+    private volatile boolean mirrorMonitoringRequested;
+    private volatile boolean mirrorMonitoringReady;
+    private volatile int mirrorRetryAttempt;
+    private final Runnable mirrorRetryRunnable = this::requestMirrorMonitoringStart;
     private final Runnable restartServerRunnable = this::startServer;
     private static final long WATCHDOG_INTERVAL_MS = 15000L;
     private final Runnable watchdogRunnable = new Runnable() {
@@ -132,7 +140,7 @@ public final class LocalBridgeService extends Service {
                 + " startId=" + startId + " active=" + subsystemStarted);
         if (ACTION_STOP.equals(action) || action == null) {
             sendWidgetModeChanged(false);
-            setMirrorMonitoring(false);
+            requestMirrorMonitoringStop();
             stopSelfResult(startId);
             return START_NOT_STICKY;
         }
@@ -154,57 +162,137 @@ public final class LocalBridgeService extends Service {
 
     private synchronized void startWidgetSubsystem() {
         if (subsystemStarted) {
-            // Reacquire the Provider lease if Android recreated the isolated mirror
-            // process while Bridge Lab remained alive. Existing workers stay unique.
-            setMirrorMonitoring(true);
+            requestMirrorMonitoringStart();
             if (widgetDeviceMonitor != null) widgetDeviceMonitor.refreshNow();
-            BridgeDiag.log("WIDGET_MODE_START_IGNORED", "already active; lease revalidated without duplicate workers");
+            BridgeDiag.log("WIDGET_MODE_START_IGNORED",
+                    "already active; mirror reconnection requested without duplicate workers");
             return;
         }
         destroyed = false;
         startedAt = System.currentTimeMillis();
+        mirrorMonitoringRequested = true;
+        mirrorMonitoringReady = false;
+        mirrorRetryAttempt = 0;
         BridgeDiag.registerSystemObservers(this);
         BridgeDiag.startHeartbeat();
         BridgeDiag.setServiceAlive(true);
         try { screenReceiver = BridgeDiag.registerScreen(this); }
         catch (RuntimeException e) { BridgeDiag.log("SCREEN_RECEIVER_ERROR", String.valueOf(e)); }
 
-        Bundle mode = new Bundle();
-        mode.putBoolean("enabled", true);
-        mode.putBinder("owner", widgetModeLease);
-        Bundle mirror = getContentResolver().call(
-                Uri.parse("content://com.ymid.wakeonlan.devicemirror/devices"),
-                "set_widget_monitoring", null, mode);
-        if (mirror == null || !mirror.getBoolean("ok", false)
-                || !mirror.getBoolean("enabled", false)) {
-            throw new IllegalStateException("RE:Vision device mirror did not accept widget monitoring start");
-        }
-
+        // The local widget transports must not wait for Janus' ContentProvider to
+        // cold-start. Provider calls can block while Android creates the host process.
+        // Start HTTP/WebSocket first; mirror acquisition runs on a dedicated thread.
         subsystemStarted = true;
         widgetDeviceMonitor = new WidgetDeviceMonitor(this);
-        widgetDeviceMonitor.start();
         startServer();
         startHttpServer();
         recoveryHandler.removeCallbacks(watchdogRunnable);
         recoveryHandler.postDelayed(watchdogRunnable, WATCHDOG_INTERVAL_MS);
         sendWidgetModeChanged(true);
-        BridgeDiag.log("WIDGET_MODE_ON", "HTTP=" + HTTP_PORT + " WS=" + WS_PORT);
+        BridgeDiag.log("WIDGET_MODE_ON", "HTTP=" + HTTP_PORT + " WS=" + WS_PORT
+                + " deviceMirror=connecting");
+        requestMirrorMonitoringStart();
     }
 
-    private void setMirrorMonitoring(boolean enabled) {
-        try {
-            Bundle mode = new Bundle();
-            mode.putBoolean("enabled", enabled);
-            if (enabled) mode.putBinder("owner", widgetModeLease);
-            Bundle result = getContentResolver().call(
-                    Uri.parse("content://com.ymid.wakeonlan.devicemirror/devices"),
-                    "set_widget_monitoring", null, mode);
-            BridgeDiag.log("DEVICE_MIRROR_MODE", "enabled=" + enabled
-                    + " accepted=" + (result != null && result.getBoolean("ok", false)));
-        } catch (Throwable failure) {
-            BridgeDiag.log("DEVICE_MIRROR_MODE_ERROR", "enabled=" + enabled
-                    + " type=" + failure.getClass().getSimpleName());
-        }
+    private void requestMirrorMonitoringStart() {
+        if (destroyed || !subsystemStarted || !mirrorMonitoringRequested
+                || mirrorMonitoringReady || !mirrorCallInFlight.compareAndSet(false, true)) return;
+
+        Thread attempt = new Thread(() -> {
+            boolean accepted = false;
+            String failureText = "";
+            synchronized (mirrorOperationLock) {
+                if (destroyed || !subsystemStarted || !mirrorMonitoringRequested) {
+                    mirrorCallInFlight.set(false);
+                    return;
+                }
+                try {
+                    Bundle mode = new Bundle();
+                    mode.putBoolean("enabled", true);
+                    mode.putBinder("owner", widgetModeLease);
+                    Bundle result = getContentResolver().call(
+                            Uri.parse("content://com.ymid.wakeonlan.devicemirror/devices"),
+                            "set_widget_monitoring", null, mode);
+                    accepted = result != null && result.getBoolean("ok", false)
+                            && result.getBoolean("enabled", false);
+                    if (!accepted) failureText = "provider_rejected_or_empty_response";
+                } catch (Throwable failure) {
+                    failureText = failure.getClass().getSimpleName() + ":"
+                            + String.valueOf(failure.getMessage());
+                }
+            }
+
+            final boolean providerAccepted = accepted;
+            final String providerFailure = failureText;
+            recoveryHandler.post(() -> {
+                mirrorCallInFlight.set(false);
+                if (destroyed || !subsystemStarted || !mirrorMonitoringRequested) {
+                    if (providerAccepted) requestMirrorMonitoringStop();
+                    return;
+                }
+                if (providerAccepted) {
+                    mirrorMonitoringReady = true;
+                    mirrorRetryAttempt = 0;
+                    if (widgetDeviceMonitor != null) {
+                        widgetDeviceMonitor.start();
+                        widgetDeviceMonitor.refreshNow();
+                    }
+                    BridgeDiag.log("DEVICE_MIRROR_MODE", "enabled=true accepted=true");
+                    BridgeDiag.log("DEVICE_MIRROR_READY", "monitoring lease acquired");
+                } else {
+                    mirrorMonitoringReady = false;
+                    BridgeDiag.log("DEVICE_MIRROR_MODE_ERROR", providerFailure);
+                    scheduleMirrorRetry();
+                }
+            });
+        }, "revision-lab-device-mirror-start");
+        attempt.setDaemon(true);
+        attempt.start();
+
+        recoveryHandler.postDelayed(() -> {
+            if (mirrorCallInFlight.get() && mirrorMonitoringRequested && !destroyed) {
+                BridgeDiag.log("DEVICE_MIRROR_START_PENDING",
+                        "provider call still running; HTTP/WebSocket remain available");
+            }
+        }, 8000L);
+    }
+
+    private void scheduleMirrorRetry() {
+        if (destroyed || !subsystemStarted || !mirrorMonitoringRequested) return;
+        int index = Math.min(mirrorRetryAttempt, MIRROR_RETRY_DELAYS_MS.length - 1);
+        long delay = MIRROR_RETRY_DELAYS_MS[index];
+        mirrorRetryAttempt++;
+        recoveryHandler.removeCallbacks(mirrorRetryRunnable);
+        recoveryHandler.postDelayed(mirrorRetryRunnable, delay);
+        BridgeDiag.log("DEVICE_MIRROR_RETRY_SCHEDULED",
+                "delayMs=" + delay + " attempt=" + mirrorRetryAttempt);
+    }
+
+    private void requestMirrorMonitoringStop() {
+        mirrorMonitoringRequested = false;
+        mirrorMonitoringReady = false;
+        recoveryHandler.removeCallbacks(mirrorRetryRunnable);
+        if (!mirrorStopInFlight.compareAndSet(false, true)) return;
+        Thread stop = new Thread(() -> {
+            synchronized (mirrorOperationLock) {
+                try {
+                    Bundle mode = new Bundle();
+                    mode.putBoolean("enabled", false);
+                    Bundle result = getContentResolver().call(
+                            Uri.parse("content://com.ymid.wakeonlan.devicemirror/devices"),
+                            "set_widget_monitoring", null, mode);
+                    BridgeDiag.log("DEVICE_MIRROR_MODE", "enabled=false accepted="
+                            + (result != null && result.getBoolean("ok", false)));
+                } catch (Throwable failure) {
+                    BridgeDiag.log("DEVICE_MIRROR_MODE_ERROR", "enabled=false type="
+                            + failure.getClass().getSimpleName());
+                } finally {
+                    mirrorStopInFlight.set(false);
+                }
+            }
+        }, "revision-lab-device-mirror-stop");
+        stop.setDaemon(true);
+        stop.start();
     }
 
     private void sendWidgetModeChanged(boolean enabled) {
@@ -515,18 +603,9 @@ public final class LocalBridgeService extends Service {
             switch (path) {
                 case "/health":
                     body = new JSONObject();
-                    boolean providerLeaseReady = false;
-                    try {
-                        Bundle providerMode = getContentResolver().call(
-                                Uri.parse("content://com.ymid.wakeonlan.devicemirror/devices"),
-                                "get_widget_monitoring", null, null);
-                        providerLeaseReady = providerMode != null
-                                && providerMode.getBoolean("ok", false)
-                                && providerMode.getBoolean("enabled", false);
-                    } catch (RuntimeException providerFailure) {
-                        BridgeDiag.log("HEALTH_PROVIDER_LEASE_ERROR",
-                                providerFailure.getClass().getSimpleName());
-                    }
+                    // Health must never synchronously cold-start Janus. It reports the
+                    // last confirmed lease state while the asynchronous mirror worker retries.
+                    boolean providerLeaseReady = mirrorMonitoringReady;
                     boolean mirrorReady = providerLeaseReady
                             && widgetDeviceMonitor != null && widgetDeviceMonitor.isReady();
                     body.put("ok", listening && mirrorReady);
@@ -843,7 +922,7 @@ public final class LocalBridgeService extends Service {
         gatewayPingRunning.set(false);
         sendWidgetModeChanged(false);
         if (subsystemStarted) notifyWidgetClientsDisabled();
-        setMirrorMonitoring(false);
+        requestMirrorMonitoringStop();
         BridgeDiag.setServiceAlive(false);
         if (screenReceiver != null) {
             try { unregisterReceiver(screenReceiver); } catch (RuntimeException ignored) {}
