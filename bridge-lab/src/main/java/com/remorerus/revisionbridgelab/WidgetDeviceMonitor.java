@@ -48,6 +48,7 @@ final class WidgetDeviceMonitor {
 
     private final Context context;
     private final ContentResolver resolver;
+    private final MirrorProviderClient mirrorProviderClient;
     private final android.content.SharedPreferences prefs;
     private final ScheduledExecutorService worker = Executors.newScheduledThreadPool(2);
     private final AtomicBoolean started = new AtomicBoolean(false);
@@ -69,9 +70,10 @@ final class WidgetDeviceMonitor {
         }
     }
 
-    WidgetDeviceMonitor(Context context) {
+    WidgetDeviceMonitor(Context context, MirrorProviderClient mirrorProviderClient) {
         this.context = context.getApplicationContext();
         this.resolver = this.context.getContentResolver();
+        this.mirrorProviderClient = mirrorProviderClient;
         this.prefs = this.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         this.lastSyncAt = prefs.getLong(KEY_LAST_SYNC, 0L);
         String cached = prefs.getString(KEY_SNAPSHOT, null);
@@ -167,7 +169,8 @@ final class WidgetDeviceMonitor {
     private synchronized void refreshFromJanus() {
         if (!started.get()) return;
         try {
-            Bundle response = resolver.call(DEVICES_URI, "read_devices_snapshot", null, null);
+            Bundle response = mirrorProviderClient.call(
+                    "read_devices_snapshot", null, null, 10000L);
             String raw = response == null ? null : response.getString("json");
             if (raw == null || raw.isEmpty()) {
                 String error = response == null ? "empty_provider_response" : response.getString("error", "empty_snapshot");
@@ -384,8 +387,8 @@ final class WidgetDeviceMonitor {
             Bundle extras = new Bundle();
             extras.putString("activeAddress",
                     candidates == null || candidates.isEmpty() ? "" : candidates.get(0));
-            Bundle response = resolver.call(DEVICES_URI, "probe_ssh",
-                    String.valueOf(deviceId), extras);
+            Bundle response = mirrorProviderClient.call(
+                    "probe_ssh", String.valueOf(deviceId), extras, 8000L);
             if (response == null) return 0;
             return response.getInt("ssh", 0);
         } catch (Exception error) {
@@ -404,8 +407,8 @@ final class WidgetDeviceMonitor {
             Bundle extras = new Bundle();
             extras.putString("activeAddress",
                     candidates == null || candidates.isEmpty() ? "" : candidates.get(0));
-            Bundle response = resolver.call(DEVICES_URI, "probe_windows_agent",
-                    String.valueOf(deviceId), extras);
+            Bundle response = mirrorProviderClient.call(
+                    "probe_windows_agent", String.valueOf(deviceId), extras, 8000L);
             if (response == null) return new AgentProbe(0, "");
             int state = response.getInt("agent", 0);
             String address = response.getBoolean("addressVerified", false)
