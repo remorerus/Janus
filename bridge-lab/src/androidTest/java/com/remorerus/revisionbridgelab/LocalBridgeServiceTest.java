@@ -121,6 +121,54 @@ public final class LocalBridgeServiceTest {
                 recovered);
     }
 
+    @Test public void test05FullWidgetSubsystemStartStabilityStopAndRestartCycle() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        Activity activity = launchForegroundHost(context);
+        Intent service = new Intent(context, LocalBridgeService.class)
+                .setAction(LocalBridgeService.ACTION_START);
+        try {
+            assertTrue("Activity launch must not implicitly enable widget mode",
+                    waitForListenersStopped(3000L));
+
+            for (int cycle = 1; cycle <= 2; cycle++) {
+                context.startForegroundService(service);
+                assertTrue("cycle " + cycle + ": HTTP gateway did not start", waitForHttpHealth());
+
+                org.json.JSONObject initial = new org.json.JSONObject(readWidgetEndpoint("/health"));
+                assertTrue("cycle " + cycle + ": WebSocket listener not ready: " + initial,
+                        initial.optBoolean("webSocketReady"));
+                assertEquals(38764, initial.optInt("httpPort"));
+                assertEquals(38765, initial.optInt("webSocketPort"));
+
+                org.json.JSONObject wifi = new org.json.JSONObject(readWidgetEndpoint("/wifi/status"));
+                assertTrue("cycle " + cycle + ": Wi-Fi status endpoint failed: " + wifi,
+                        wifi.optBoolean("ok"));
+                assertTrue(wifi.has("enabled"));
+                assertTrue(wifi.has("connected"));
+
+                // Keep the complete local transport alive across a sustained observation
+                // window. Provider readiness is asserted separately by the cold-start test;
+                // this test verifies that the widget gateway itself remains stable.
+                long stableUntil = System.currentTimeMillis() + 12000L;
+                while (System.currentTimeMillis() < stableUntil) {
+                    org.json.JSONObject health = new org.json.JSONObject(readWidgetEndpoint("/health"));
+                    assertTrue("cycle " + cycle + ": HTTP/WebSocket lost readiness: " + health,
+                            health.optBoolean("webSocketReady"));
+                    Thread.sleep(1000L);
+                }
+
+                stopBridgeServiceAndWait(context, service);
+                assertFalse("cycle " + cycle + ": HTTP listener remained after stop",
+                        isAcceptingConnections(38764));
+                assertFalse("cycle " + cycle + ": WebSocket listener remained after stop",
+                        isAcceptingConnections(38765));
+            }
+        } finally {
+            context.stopService(service);
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(activity::finish);
+        }
+    }
+
     private static void stopBridgeServiceAndWait(Context context, Intent service) throws Exception {
         context.stopService(service);
         assertTrue("Bridge Lab listeners still accepted connections after service stop",
