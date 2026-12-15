@@ -2,6 +2,9 @@ package com.ymid.wakeonlan.voice;
 
 import android.content.Context;
 import android.os.ParcelFileDescriptor;
+import android.app.UiAutomation;
+
+import java.io.FileInputStream;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -92,7 +95,9 @@ public final class VoiceBridgeWidgetModeIntegrationTest {
             // Ensure a failed assertion cannot leave a foreground service or test-only
             // Accessibility binding running on the emulator.
             try { postWidgetMode(token, false); } catch (Exception ignored) {}
-            setAccessibilityEnabled("");
+            // Accessibility is reset by the outer CI shell after this instrumentation
+            // process exits. Reconnecting UiAutomation here would disable the service
+            // before Android has completed the lifecycle assertions.
         }
     }
 
@@ -196,9 +201,22 @@ public final class VoiceBridgeWidgetModeIntegrationTest {
         String command = "settings put secure enabled_accessibility_services "
                 + (value.isEmpty() ? "''" : value)
                 + " && settings put secure accessibility_enabled " + (value.isEmpty() ? "0" : "1");
-        ParcelFileDescriptor descriptor = InstrumentationRegistry.getInstrumentation()
-                .getUiAutomation().executeShellCommand(command);
-        if (descriptor != null) descriptor.close();
-        Thread.sleep(1200L);
+        UiAutomation automation = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+        ParcelFileDescriptor descriptor = automation.executeShellCommand(command);
+        if (descriptor != null) {
+            // Drain stdout so the shell command has actually completed before we
+            // release UiAutomation's accessibility override.
+            try (FileInputStream output = new FileInputStream(descriptor.getFileDescriptor())) {
+                byte[] buffer = new byte[1024];
+                while (output.read(buffer) != -1) { /* drain */ }
+            } finally {
+                descriptor.close();
+            }
+        }
+        // UiAutomation registers its own accessibility connection and suppresses
+        // ordinary AccessibilityServices. Disconnect it so Android can bind the
+        // real VoiceBridgeAccessibilityService that owns port 38761.
+        automation.disconnect();
+        Thread.sleep(3000L);
     }
 }
