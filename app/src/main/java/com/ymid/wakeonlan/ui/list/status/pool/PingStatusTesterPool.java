@@ -20,7 +20,24 @@ import com.ymid.wakeonlan.ui.list.status.PingDeviceStatusTesterBuilder;
 
 public class PingStatusTesterPool implements StatusTesterPool {
 
-    private static final ScheduledExecutorService EXECUTOR = Executors.newScheduledThreadPool(15);
+    private static ScheduledExecutorService EXECUTOR = newExecutor();
+    private static ScheduledExecutorService newExecutor() {
+        return Executors.newScheduledThreadPool(15);
+    }
+
+    /**
+     * The :device_mirror process owns only MIRROR probes. After its last probe
+     * is cancelled, release its otherwise-idle 15-thread scheduler completely.
+     * The main Janus process has a separate classloader/process and is untouched.
+     */
+    public static synchronized void shutdownIfIdle() {
+        synchronized (STATUS_LOCK) {
+            if (!statusCheckMap.isEmpty()) return;
+            EXECUTOR.shutdownNow();
+            EXECUTOR = newExecutor();
+        }
+    }
+
     private static final int STATUS_CHECK_DELAY_SECONDS = 1;
 
     private static final Object STATUS_LOCK = new Object();
