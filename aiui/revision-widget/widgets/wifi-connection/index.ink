@@ -28,7 +28,7 @@ export default {
 
   applyPayload(body) {
     if (!body || body.ok !== true) {
-      this.setData({ network: 'IP недоступен', gateway: 'ШЛЮЗ —', ping: 'Bridge Lab недоступен', state: 'offline' });
+      this.setData({ network: 'IP недоступен', gateway: 'ШЛЮЗ —', ping: 'RE:Vision недоступен', state: 'offline' });
       return;
     }
     if (body.enabled !== true) {
@@ -75,7 +75,7 @@ export default {
         return;
       }
       if (message && message.type === 'widget_data' && message.topic === 'wifi') this.applyPayload(message.payload);
-      else if (message && message.type === 'widget_error') this.setData({ network: 'Bridge Lab: ошибка', gateway: 'ШЛЮЗ —', ping: 'PING —', state: 'offline' });
+      else if (message && message.type === 'widget_error') this.setData({ network: 'RE:Vision: ошибка', gateway: 'ШЛЮЗ —', ping: 'PING —', state: 'offline' });
     });
     socket.onClose((event) => {
       if (this.socket === socket) this.socket = null;
@@ -84,13 +84,13 @@ export default {
         this.widgetModeEnabled = false;
         this.setData({ network: 'Виджеты выключены', gateway: 'ШЛЮЗ —', ping: 'ОПРОС ОСТАНОВЛЕН', state: 'disabled' });
       } else {
-        this.setData({ network: 'Bridge Lab недоступен', gateway: 'ШЛЮЗ —', ping: 'ОПРОС НЕ ВЫПОЛНЯЕТСЯ', state: 'offline' });
+        this.setData({ network: 'RE:Vision недоступен', gateway: 'ШЛЮЗ —', ping: 'ОПРОС НЕ ВЫПОЛНЯЕТСЯ', state: 'offline' });
       }
     });
     socket.onError(() => {
       if (this.socket === socket) this.socket = null;
       this.socketConnecting = false;
-      this.setData({ network: 'Bridge Lab недоступен', gateway: 'ШЛЮЗ —', ping: 'ОПРОС НЕ ВЫПОЛНЯЕТСЯ', state: 'offline' });
+      this.setData({ network: 'RE:Vision недоступен', gateway: 'ШЛЮЗ —', ping: 'ОПРОС НЕ ВЫПОЛНЯЕТСЯ', state: 'offline' });
     });
   },
 
