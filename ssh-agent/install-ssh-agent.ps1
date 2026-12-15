@@ -22,18 +22,28 @@ function Get-CatalogValue($Item, [string[]]$Names, $Default = '') {
 
 function Expand-CatalogRows($Node) {
     if ($null -eq $Node) { return }
+
+    # Older editors accidentally serialized arrays as objects containing
+    # Count/Length/SyncRoot. Walk both normal catalog wrappers and SyncRoot,
+    # while still collecting each actual command object encountered.
     if ($Node -is [System.Array]) {
         foreach ($entry in $Node) { Expand-CatalogRows $entry }
         return
     }
-    $nested = Get-CatalogValue $Node @('commands', 'Commands') $null
-    $name = Get-CatalogValue $Node @('name', 'Name') ''
-    $phrase = Get-CatalogValue $Node @('phrase', 'Phrase') ''
-    if ($null -ne $nested -and [string]::IsNullOrWhiteSpace([string]$name) -and [string]::IsNullOrWhiteSpace([string]$phrase)) {
-        Expand-CatalogRows $nested
-        return
+
+    if ($Node -isnot [System.Management.Automation.PSCustomObject]) { return }
+
+    $name = [string](Get-CatalogValue $Node @('name', 'Name') '')
+    $phrase = [string](Get-CatalogValue $Node @('phrase', 'Phrase') '')
+    if (-not [string]::IsNullOrWhiteSpace($name) -and -not [string]::IsNullOrWhiteSpace($phrase)) {
+        Write-Output -NoEnumerate $Node
     }
-    if ($Node -is [System.Management.Automation.PSCustomObject]) { Write-Output -NoEnumerate $Node }
+
+    $commands = Get-CatalogValue $Node @('commands', 'Commands') $null
+    if ($null -ne $commands) { Expand-CatalogRows $commands }
+
+    $syncRoot = Get-CatalogValue $Node @('SyncRoot') $null
+    if ($null -ne $syncRoot) { Expand-CatalogRows $syncRoot }
 }
 
 function Read-CatalogEntries([string]$Path) {
