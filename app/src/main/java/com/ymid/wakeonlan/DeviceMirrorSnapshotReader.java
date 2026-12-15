@@ -21,6 +21,8 @@ import java.util.Set;
 import java.util.HashSet;
 import java.util.Locale;
 import java.net.URL;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Loaded only after DeviceMirrorProvider has been published by Android.
@@ -252,7 +254,7 @@ final class DeviceMirrorSnapshotReader {
     }
 
     void stopObservers() {
-        mainHandler.post(() -> {
+        Runnable detach = () -> {
             if (deviceLiveData != null && deviceObserver != null) {
                 deviceLiveData.removeObserver(deviceObserver);
             }
@@ -264,7 +266,18 @@ final class DeviceMirrorSnapshotReader {
             statusBoardLiveData = null;
             statusBoardObserver = null;
             observerStarted = false;
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            detach.run();
+            return;
+        }
+        CountDownLatch completed = new CountDownLatch(1);
+        mainHandler.post(() -> {
+            try { detach.run(); }
+            finally { completed.countDown(); }
         });
+        try { completed.await(2L, TimeUnit.SECONDS); }
+        catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
     }
 
     private void ensureObserverOnMain() {
