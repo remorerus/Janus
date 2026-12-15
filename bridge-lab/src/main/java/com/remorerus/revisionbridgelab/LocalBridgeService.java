@@ -22,6 +22,7 @@ import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Binder;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -77,6 +78,7 @@ public final class LocalBridgeService extends Service {
     private volatile long gatewayPingMeasuredAtMs;
     private BroadcastReceiver screenReceiver;
     private final Handler recoveryHandler = new Handler(Looper.getMainLooper());
+    private final Binder widgetModeLease = new Binder();
     private static final long[] RESTART_DELAYS_MS = {1000L, 2000L, 5000L, 10000L, 30000L};
     private final Runnable restartServerRunnable = this::startServer;
     private static final long WATCHDOG_INTERVAL_MS = 15000L;
@@ -164,6 +166,7 @@ public final class LocalBridgeService extends Service {
 
         Bundle mode = new Bundle();
         mode.putBoolean("enabled", true);
+        mode.putBinder("owner", widgetModeLease);
         Bundle mirror = getContentResolver().call(
                 Uri.parse("content://com.ymid.wakeonlan.devicemirror/devices"),
                 "set_widget_monitoring", null, mode);
@@ -187,6 +190,7 @@ public final class LocalBridgeService extends Service {
         try {
             Bundle mode = new Bundle();
             mode.putBoolean("enabled", enabled);
+            if (enabled) mode.putBinder("owner", widgetModeLease);
             Bundle result = getContentResolver().call(
                     Uri.parse("content://com.ymid.wakeonlan.devicemirror/devices"),
                     "set_widget_monitoring", null, mode);
