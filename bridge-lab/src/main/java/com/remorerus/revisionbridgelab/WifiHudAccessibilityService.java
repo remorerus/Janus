@@ -1,6 +1,7 @@
 package com.remorerus.revisionbridgelab;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.content.Context;
 import android.content.Intent;
 import android.content.BroadcastReceiver;
@@ -74,6 +75,12 @@ public final class WifiHudAccessibilityService extends AccessibilityService {
 
     private void startHud() {
         if (serviceActive) return;
+        AccessibilityServiceInfo info = getServiceInfo();
+        if (info != null) {
+            info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                    | AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED;
+            setServiceInfo(info);
+        }
         serviceActive = true;
         resolveHomePackage();
         createHud();
@@ -296,6 +303,11 @@ public final class WifiHudAccessibilityService extends AccessibilityService {
 
     private void stopHud() {
         serviceActive = false;
+        AccessibilityServiceInfo info = getServiceInfo();
+        if (info != null) {
+            info.eventTypes = 0;
+            setServiceInfo(info);
+        }
         handler.removeCallbacks(reconnect);
         handler.removeCallbacks(visibilityRefresh);
         lastForegroundPackage = null;
