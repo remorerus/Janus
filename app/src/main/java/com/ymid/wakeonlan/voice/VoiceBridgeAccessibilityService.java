@@ -842,7 +842,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             return failed;
         }
 
-        long timeoutAt = SystemClock.elapsedRealtime() + (enabled ? 20_000L : 8_000L);
+        long timeoutAt = SystemClock.elapsedRealtime() + (enabled ? 20_000L : 18_000L);
         while (SystemClock.elapsedRealtime() < timeoutAt) {
             if (enabled) {
                 JsonObject health = readWidgetRuntimeHealth();
@@ -919,7 +919,10 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 && health.has("widgetMode") && !health.get("widgetMode").getAsBoolean()
                 && health.has("widgetClientsEnabled") && !health.get("widgetClientsEnabled").getAsBoolean()
                 && health.has("webSocketReady") && health.get("webSocketReady").getAsBoolean()
-                && health.has("mirrorReady") && !health.get("mirrorReady").getAsBoolean();
+                && health.has("mirrorReady") && !health.get("mirrorReady").getAsBoolean()
+                && health.has("mirrorStopped") && health.get("mirrorStopped").getAsBoolean()
+                && health.has("mirrorStopInFlight") && !health.get("mirrorStopInFlight").getAsBoolean()
+                && health.has("mirrorStartInFlight") && !health.get("mirrorStartInFlight").getAsBoolean();
     }
 
     private JsonObject listDevices() {
