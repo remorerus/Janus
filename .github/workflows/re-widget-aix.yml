@@ -11,6 +11,7 @@ on:
       - feature/revision-ssh-full-windows-agent-migration-from-141
     paths:
       - "aiui/revision-widget/**"
+      - ".github/workflows/re-widget-aix.yml"
   workflow_dispatch:
 
 permissions:
