@@ -853,10 +853,10 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                     response.addProperty("mirrorReady", true);
                     return response;
                 }
-            } else if (isWidgetRuntimeStopped()) {
+            } else if (isWidgetRuntimePaused()) {
                 response.addProperty("ok", true);
                 response.addProperty("enabled", false);
-                response.addProperty("widgetRuntimeStopped", true);
+                response.addProperty("widgetRuntimePaused", true);
                 response.addProperty("widgetPollingStopped", true);
                 return response;
             }
@@ -913,17 +913,13 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 && health.has("mirrorReady") && health.get("mirrorReady").getAsBoolean();
     }
 
-    private boolean isWidgetRuntimeStopped() {
-        return isTcpPortClosed(38764) && isTcpPortClosed(38765);
-    }
-
-    private boolean isTcpPortClosed(int port) {
-        try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress("127.0.0.1", port), 250);
-            return false;
-        } catch (Exception stopped) {
-            return true;
-        }
+    private boolean isWidgetRuntimePaused() {
+        JsonObject health = readWidgetRuntimeHealth();
+        return health != null
+                && health.has("widgetMode") && !health.get("widgetMode").getAsBoolean()
+                && health.has("widgetClientsEnabled") && !health.get("widgetClientsEnabled").getAsBoolean()
+                && health.has("webSocketReady") && health.get("webSocketReady").getAsBoolean()
+                && health.has("mirrorReady") && !health.get("mirrorReady").getAsBoolean();
     }
 
     private JsonObject listDevices() {
