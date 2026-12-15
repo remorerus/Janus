@@ -1,6 +1,7 @@
 # Unified same-SHA build trigger 2026-12-15
 # Same-commit diagnostic bundle rebuild trigger: 2026-12-15
 # Visual/voice split verification refresh
+# RE:Vision-owned RE:Widget runtime experiment build
 run-name: RE:Vision signed APK build (${{ github.ref_name }}) # Windows Agent controls, persistent device ordering, and 1.9.25 diagnostics rebuild
 name: Build RE:Vision APK
 
