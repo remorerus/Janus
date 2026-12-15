@@ -46,6 +46,7 @@ public final class DeviceMirrorBackgroundMonitor {
     private static final AtomicBoolean START_REQUESTED = new AtomicBoolean(false);
     private static final AtomicBoolean NETWORK_CALLBACK_REGISTERED = new AtomicBoolean(false);
     private static final Object NETWORK_REFRESH_LOCK = new Object();
+    private static final Object MONITOR_LOCK = new Object();
     private static volatile LiveData<List<Device>> devicesLiveData;
     private static volatile Observer<List<Device>> devicesObserver;
     private static volatile ConnectivityManager connectivityManager;
@@ -216,19 +217,22 @@ public final class DeviceMirrorBackgroundMonitor {
             MAIN.post(() -> source.removeObserver(observer));
         }
         latestDevices = Collections.emptyList();
-        try {
-            StatusTesterPool pool = PingStatusTesterPool.getInstance(
-                    context == null ? null : context.getApplicationContext());
-            pool.stopAllForType(StatusTestType.MIRROR);
-        } catch (RuntimeException failure) {
-            Log.w(TAG, "Could not cancel mirror-only ping jobs", failure);
+        synchronized (MONITOR_LOCK) {
+            try {
+                StatusTesterPool pool = PingStatusTesterPool.getInstance(
+                        context == null ? null : context.getApplicationContext());
+                pool.stopAllForType(StatusTestType.MIRROR);
+            } catch (RuntimeException failure) {
+                Log.w(TAG, "Could not cancel mirror-only ping jobs", failure);
+            }
         }
         Log.i(TAG, "Background Device Mirror monitor stopped; MIRROR jobs cancelled");
     }
 
     private static void syncDevices(Context context, List<Device> devices) {
-        if (!START_REQUESTED.get()) return;
-        try {
+        synchronized (MONITOR_LOCK) {
+            if (!START_REQUESTED.get()) return;
+            try {
             latestDevices = devices == null
                     ? Collections.emptyList() : new ArrayList<>(devices);
             StatusTesterPool pool =
@@ -262,9 +266,10 @@ public final class DeviceMirrorBackgroundMonitor {
                 scheduled++;
             }
             Log.i(TAG, "Background Device Mirror monitoring " + scheduled + " saved device(s)");
-        } catch (RuntimeException failure) {
-            Log.e(TAG, "Could not schedule background Device Mirror probes; retrying", failure);
-            retrySync(context, devices);
+            } catch (RuntimeException failure) {
+                Log.e(TAG, "Could not schedule background Device Mirror probes; retrying", failure);
+                retrySync(context, devices);
+            }
         }
     }
 }
