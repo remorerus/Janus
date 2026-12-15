@@ -105,7 +105,7 @@ final class DeviceMirrorSnapshotReader {
                     .deviceDao().getAll();
             // A successful mirror read proves SQLCipher/Room is ready. Attach the
             // process-owned monitor here as well as during Application startup;
-            // Bridge Lab must not depend on opening the RE:Vision Activity or Voice Bridge.
+            // The widget runtime must not depend on opening the RE:Vision Activity or Voice Bridge.
             if (context.getSharedPreferences("revision_widget_mode", Context.MODE_PRIVATE)
                     .getBoolean("enabled", false)) {
                 DeviceMirrorBackgroundMonitor.start(context);
