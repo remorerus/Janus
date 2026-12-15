@@ -9,6 +9,10 @@
         android:name="com.ymid.wakeonlan.permission.READ_DEVICE_MIRROR"
         android:protectionLevel="signature" />
 
+    <permission
+        android:name="com.ymid.wakeonlan.permission.CONTROL_WIDGETS"
+        android:protectionLevel="signature" />
+
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -246,7 +250,8 @@
             android:name=".DeviceMirrorProvider"
             android:authorities="com.ymid.wakeonlan.devicemirror"
             android:exported="true"
-            android:readPermission="com.ymid.wakeonlan.permission.READ_DEVICE_MIRROR" />
+            android:readPermission="com.ymid.wakeonlan.permission.READ_DEVICE_MIRROR"
+            android:process=":device_mirror" />
 
     <provider
             android:name=".CommandRegistryProvider"
