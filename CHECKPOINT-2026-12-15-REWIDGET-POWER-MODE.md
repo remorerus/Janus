@@ -3,7 +3,7 @@ Date: 2026-12-15
 Repository: remorerus/Janus
 Branch: feature/revision-ssh-full-windows-agent-migration-from-141
 Base checkpoint: f7ed9c7a8bb27b999aa8fef06a45f7efe5bcb0e4
-Implementation head at checkpoint creation: 42d876af82a1e3648e456b87a81a91fb7ffe17c7
+Implementation head at latest code update: 2b34d36a219b1ddc281089eed5738ca9bf7a1c2c
 
 ## Required behavior
 - "Ревижн, покажи/включи виджеты" starts the complete widget subsystem: RE:Vision Device Mirror source, Bridge Lab, HTTP/WebSocket listeners, mirror and device monitoring, ping, then widget clients.
@@ -21,7 +21,7 @@ Rokid AIUI Persistent Widgets have no documented per-widget hide/show API. The C
 3. Bridge Lab service is no longer started by boot/package receivers or MainActivity creation. It is `START_NOT_STICKY`; the service runs only in widget mode.
 4. The RE:Vision DeviceMirrorProvider runs in `:device_mirror`, has an OFF-by-default mode gate, and only accepts snapshot reads while a live Bridge Lab Binder lease exists. Binder death forces mirror monitoring OFF if Bridge Lab crashes or its process is killed.
 5. Room multi-instance invalidation keeps DB changes visible across the main and mirror processes. A cross-process file lock serializes SQLCipher migration/key creation; the passphrase is committed before releasing the lock.
-6. DeviceMirrorBackgroundMonitor has a restartable scheduler and tears down its LiveData observer, network callback, pending retries, and MIRROR-only ping jobs. Main-process monitoring/notifications are not stopped.
+6. DeviceMirrorBackgroundMonitor has a restartable scheduler and tears down its LiveData observer, network callback, pending retries, MIRROR-only ping jobs, and the now-idle 15-thread ping executor in the isolated :device_mirror process. Main-process monitoring/notifications and its separate ping pool are not stopped.
 7. Bridge Lab tears down WidgetDeviceMonitor, HTTP workers, WebSocket push executor/server, subscriptions, watchdog/recovery callbacks, gateway ping thread, BridgeDiag heartbeat/system observers, and the Wi-Fi HUD socket/overlay. The HUD disables accessibility event delivery while OFF.
 8. All three RE:Widget clients close on detach/OFF and no longer run background reconnect polling after socket close/error.
 
@@ -44,7 +44,7 @@ Rokid AIUI Persistent Widgets have no documented per-widget hide/show API. The C
 - RE:Vision AIUI voice agent AIX build: success, run 49445552343.
 - RE:Widget AIUI AIX build: success, run 49446034657.
 - Android unit tests on the signed APK workflow passed on run 49447375548 before APK packaging.
-- Latest Bridge Lab compile/test run is 49447820337; latest signed APK build run is 49447820366. Results must be updated after completion.
+- Latest Bridge Lab verification run is 49448022620 (in progress at checkpoint update); latest signed APK build run is 49448022733 (in progress). Results must be updated after completion.
 - No physical Rokid device test has been performed. The device test must verify: voice ON, data/ping updates, voice OFF, both ports closed, no reconnect/ping activity, then voice ON again without duplicate services. Also verify the visible persistent widgets reconnect on returning from the voice agent.
 
 ## Installation order for device validation
