@@ -10,6 +10,7 @@ on:
       - 'windows-agent/**'
       - 'ssh-agent/run-ssh-command.ps1'
       - 'ssh-agent/install-ssh-agent.ps1'
+      - 'ssh-agent/Revision.SshAgent.Service/Program.cs'
       - '.github/workflows/windows-agent.yml'
   workflow_dispatch:
 
