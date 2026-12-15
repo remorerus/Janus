@@ -128,6 +128,8 @@ public final class LocalBridgeService extends Service {
         BridgeDiag.log("SERVICE_START_INTENT", "action=" + action + " flags=" + flags
                 + " startId=" + startId + " active=" + subsystemStarted);
         if (ACTION_STOP.equals(action) || action == null) {
+            sendWidgetModeChanged(false);
+            setMirrorMonitoring(false);
             stopSelfResult(startId);
             return START_NOT_STICKY;
         }
@@ -809,11 +811,9 @@ public final class LocalBridgeService extends Service {
 
     @Override public void onDestroy() {
         BridgeDiag.log("SERVICE_DESTROY", "listening=" + listening + " serverObject=" + (server != null));
-        if (subsystemStarted) {
-            sendWidgetModeChanged(false);
-            notifyWidgetClientsDisabled();
-            setMirrorMonitoring(false);
-        }
+        sendWidgetModeChanged(false);
+        if (subsystemStarted) notifyWidgetClientsDisabled();
+        setMirrorMonitoring(false);
         BridgeDiag.setServiceAlive(false);
         if (screenReceiver != null) {
             try { unregisterReceiver(screenReceiver); } catch (RuntimeException ignored) {}
