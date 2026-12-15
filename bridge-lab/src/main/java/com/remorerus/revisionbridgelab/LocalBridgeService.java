@@ -811,6 +811,7 @@ public final class LocalBridgeService extends Service {
 
     @Override public void onDestroy() {
         BridgeDiag.log("SERVICE_DESTROY", "listening=" + listening + " serverObject=" + (server != null));
+        destroyed = true;
         sendWidgetModeChanged(false);
         if (subsystemStarted) notifyWidgetClientsDisabled();
         setMirrorMonitoring(false);
@@ -819,7 +820,6 @@ public final class LocalBridgeService extends Service {
             try { unregisterReceiver(screenReceiver); } catch (RuntimeException ignored) {}
             screenReceiver = null;
         }
-        destroyed = true;
         subsystemStarted = false;
         recoveryHandler.removeCallbacks(restartServerRunnable);
         ServerSocket widgetSocket = httpServerSocket;
