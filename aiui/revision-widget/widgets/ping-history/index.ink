@@ -101,7 +101,7 @@ export default {
       if (this.socket === socket) this.socket = null;
       this.socketConnecting = false;
       this.socketSubscribed = false;
-      if (this.widgetModeEnabled !== false) this.scheduleReconnect();
+      this.scheduleReconnect();
     });
   },
 
