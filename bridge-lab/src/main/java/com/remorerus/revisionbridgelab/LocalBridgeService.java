@@ -87,6 +87,8 @@ public final class LocalBridgeService extends Service {
     private final AtomicBoolean mirrorStopInFlight = new AtomicBoolean(false);
     private volatile boolean mirrorMonitoringRequested;
     private volatile boolean mirrorMonitoringReady;
+    private volatile boolean widgetClientsEnabled;
+    private final Runnable enableWidgetClientsRunnable = this::maybeEnableWidgetClients;
     private volatile int mirrorRetryAttempt;
     private final Runnable mirrorRetryRunnable = this::requestMirrorMonitoringStart;
     private final Runnable restartServerRunnable = this::startServer;
@@ -188,9 +190,10 @@ public final class LocalBridgeService extends Service {
         startHttpServer();
         recoveryHandler.removeCallbacks(watchdogRunnable);
         recoveryHandler.postDelayed(watchdogRunnable, WATCHDOG_INTERVAL_MS);
-        sendWidgetModeChanged(true);
         BridgeDiag.log("WIDGET_MODE_ON", "HTTP=" + HTTP_PORT + " WS=" + WS_PORT
-                + " deviceMirror=connecting");
+                + " deviceMirror=connecting clients=waiting_for_readiness");
+        recoveryHandler.removeCallbacks(enableWidgetClientsRunnable);
+        recoveryHandler.post(enableWidgetClientsRunnable);
         requestMirrorMonitoringStart();
     }
 
@@ -239,6 +242,7 @@ public final class LocalBridgeService extends Service {
                     }
                     BridgeDiag.log("DEVICE_MIRROR_MODE", "enabled=true accepted=true");
                     BridgeDiag.log("DEVICE_MIRROR_READY", "monitoring lease acquired");
+                    maybeEnableWidgetClients();
                 } else {
                     mirrorMonitoringReady = false;
                     BridgeDiag.log("DEVICE_MIRROR_MODE_ERROR", providerFailure);
@@ -266,6 +270,23 @@ public final class LocalBridgeService extends Service {
         recoveryHandler.postDelayed(mirrorRetryRunnable, delay);
         BridgeDiag.log("DEVICE_MIRROR_RETRY_SCHEDULED",
                 "delayMs=" + delay + " attempt=" + mirrorRetryAttempt);
+    }
+
+    private void maybeEnableWidgetClients() {
+        if (destroyed || !subsystemStarted || widgetClientsEnabled) return;
+        boolean transportsReady = listening && httpServerSocket != null
+                && httpServerSocket.isBound() && !httpServerSocket.isClosed();
+        boolean sourceReady = mirrorMonitoringReady && widgetDeviceMonitor != null
+                && widgetDeviceMonitor.isReady();
+        if (transportsReady && sourceReady) {
+            widgetClientsEnabled = true;
+            sendWidgetModeChanged(true);
+            BridgeDiag.log("WIDGET_CLIENTS_ENABLED",
+                    "HTTP=true WS=true deviceMirror=true snapshot=true");
+            return;
+        }
+        recoveryHandler.removeCallbacks(enableWidgetClientsRunnable);
+        recoveryHandler.postDelayed(enableWidgetClientsRunnable, 500L);
     }
 
     private void requestMirrorMonitoringStop() {
@@ -296,6 +317,7 @@ public final class LocalBridgeService extends Service {
     }
 
     private void sendWidgetModeChanged(boolean enabled) {
+        widgetClientsEnabled = enabled;
         getSharedPreferences("revision_widget_mode", MODE_PRIVATE).edit()
                 .putBoolean("enabled", enabled).apply();
         Intent changed = new Intent(ACTION_WIDGET_MODE_CHANGED);
@@ -437,6 +459,7 @@ public final class LocalBridgeService extends Service {
                         }
                     }
                     BridgeDiag.log("WS_LISTENING", "port=" + WS_PORT);
+                    maybeEnableWidgetClients();
                     Log.i("RevisionBridgeLab", "Listening on 127.0.0.1:" + WS_PORT);
                 }
             };
@@ -539,6 +562,7 @@ public final class LocalBridgeService extends Service {
                 listener.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), HTTP_PORT), 16);
                 httpServerSocket = listener;
                 BridgeDiag.log("WIDGET_HTTP_LISTENING", "127.0.0.1:" + HTTP_PORT);
+                recoveryHandler.post(this::maybeEnableWidgetClients);
                 while (!destroyed && !listener.isClosed()) {
                     Socket client = listener.accept();
                     client.setSoTimeout(8000);
@@ -612,6 +636,7 @@ public final class LocalBridgeService extends Service {
                     body.put("service", "RevisionBridgeLab");
                     body.put("transport", "widget-http");
                     body.put("widgetMode", subsystemStarted);
+                    body.put("widgetClientsEnabled", widgetClientsEnabled);
                     body.put("webSocketReady", listening);
                     body.put("providerLeaseReady", providerLeaseReady);
                     body.put("mirrorReady", mirrorReady);
@@ -930,6 +955,7 @@ public final class LocalBridgeService extends Service {
         }
         subsystemStarted = false;
         recoveryHandler.removeCallbacks(restartServerRunnable);
+        recoveryHandler.removeCallbacks(enableWidgetClientsRunnable);
         ServerSocket widgetSocket = httpServerSocket;
         httpServerSocket = null;
         if (widgetSocket != null) { try { widgetSocket.close(); } catch (IOException ignored) {} }
