@@ -90,7 +90,6 @@ export default {
     socket.onError(() => {
       if (this.socket === socket) this.socket = null;
       this.socketConnecting = false;
-      this.setData({ network: 'Виджеты выключены', gateway: 'ШЛЮЗ —', ping: 'ОПРОС ОСТАНОВЛЕН', state: 'disabled' });
       this.setData({ network: 'Bridge Lab недоступен', gateway: 'ШЛЮЗ —', ping: 'ОПРОС НЕ ВЫПОЛНЯЕТСЯ', state: 'offline' });
     });
   },
