@@ -9,6 +9,10 @@ import net.zetetic.database.sqlcipher.SQLiteDatabase;
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory;
 
 import java.io.File;
+import java.io.RandomAccessFile;
+import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 
 import com.ymid.wakeonlan.crash.CrashReporter;
 import com.ymid.wakeonlan.persistence.migrations.MigrationFrom1To2;
@@ -32,37 +36,46 @@ public class DatabaseInstanceManager {
 
     public static synchronized AppDatabase getInstance(final Context context) {
         if (INSTANCE == null) {
-            CrashReporter.setOperation("database.load_sqlcipher");
-            System.loadLibrary("sqlcipher");
+            // The app UI and :device_mirror process can initialize Room at the same
+            // time. Serialize SQLCipher migration and key creation across processes.
+            File lockPath = new File(context.getFilesDir(), "database-init.lock");
+            try (RandomAccessFile lockFile = new RandomAccessFile(lockPath, "rw");
+                 FileChannel channel = lockFile.getChannel();
+                 FileLock ignored = channel.lock()) {
+                CrashReporter.setOperation("database.load_sqlcipher");
+                System.loadLibrary("sqlcipher");
 
-            CrashReporter.setOperation("database.legacy_encryption_check");
-            migrateToEncryptedIfNeeded(context);
+                CrashReporter.setOperation("database.legacy_encryption_check");
+                migrateToEncryptedIfNeeded(context);
 
-            CrashReporter.setOperation("database.retrieve_keystore_passphrase");
-            String passphrase = DatabaseKeyManager.getOrCreatePassphrase(context);
-            byte[] passphraseBytes = passphrase.getBytes();
+                CrashReporter.setOperation("database.retrieve_keystore_passphrase");
+                String passphrase = DatabaseKeyManager.getOrCreatePassphrase(context);
+                byte[] passphraseBytes = passphrase.getBytes();
 
-            SupportOpenHelperFactory factory = new SupportOpenHelperFactory(passphraseBytes);
+                SupportOpenHelperFactory factory = new SupportOpenHelperFactory(passphraseBytes);
 
-            CrashReporter.setOperation("database.create_room_builder");
-            INSTANCE = Room.databaseBuilder(context.getApplicationContext(), AppDatabase.class, DB_NAME)
-                    .enableMultiInstanceInvalidation()
-                    .openHelperFactory(factory)
-                    .addMigrations(
-                            new MigrationFrom1To2(),
-                            new MigrationFrom2To3(),
-                            new MigrationFrom3To4(),
-                            new MigrationFrom4To5(),
-                            new MigrationFrom5To6(),
-                            new MigrationFrom6To7(),
-                            new MigrationFrom7To8(),
-                            new MigrationFrom8To9(),
-                            new MigrationFrom9To10(),
-                            new MigrationFrom10To11(),
-                            new MigrationFrom11To12()
-                    )
-                    .build();
-            CrashReporter.clearOperation();
+                CrashReporter.setOperation("database.create_room_builder");
+                INSTANCE = Room.databaseBuilder(context.getApplicationContext(), AppDatabase.class, DB_NAME)
+                        .enableMultiInstanceInvalidation()
+                        .openHelperFactory(factory)
+                        .addMigrations(
+                                new MigrationFrom1To2(),
+                                new MigrationFrom2To3(),
+                                new MigrationFrom3To4(),
+                                new MigrationFrom4To5(),
+                                new MigrationFrom5To6(),
+                                new MigrationFrom6To7(),
+                                new MigrationFrom7To8(),
+                                new MigrationFrom8To9(),
+                                new MigrationFrom9To10(),
+                                new MigrationFrom10To11(),
+                                new MigrationFrom11To12()
+                        )
+                        .build();
+                CrashReporter.clearOperation();
+            } catch (IOException failure) {
+                throw new IllegalStateException("Could not acquire cross-process database initialization lock", failure);
+            }
         }
         return INSTANCE;
     }
