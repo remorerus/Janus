@@ -36,7 +36,7 @@ function Add-CatalogRows($Node, [System.Collections.Generic.List[object]]$Rows) 
     $name = [string](Get-CatalogValue $Node @('name', 'Name') '')
     $phrase = [string](Get-CatalogValue $Node @('phrase', 'Phrase') '')
     if (-not [string]::IsNullOrWhiteSpace($name) -and -not [string]::IsNullOrWhiteSpace($phrase)) {
-        $Rows.Add($Node)
+        [void]$Rows.Add($Node)
     }
 
     foreach ($wrapperName in @('commands', 'Commands', 'SyncRoot')) {
