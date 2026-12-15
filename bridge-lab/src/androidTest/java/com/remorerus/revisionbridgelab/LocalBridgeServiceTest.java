@@ -84,13 +84,12 @@ public final class LocalBridgeServiceTest {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         Intent service = new Intent(context, LocalBridgeService.class)
                 .setAction(LocalBridgeService.ACTION_START);
-        // MainActivity automatically starts Bridge Lab in onCreate(). Launch it
-        // first, wait for startup, then stop that instance before creating the
-        // deliberate port conflict. Stopping before launch would be ineffective:
-        // the Activity would immediately start the service again.
+        // Opening MainActivity must leave the unified widget mode OFF.
+        // The service is started explicitly only after the deliberate port conflict
+        // is installed; Activity launch must not restart it in the background.
         Activity activity = launchForegroundHost(context);
-        assertTrue("Bridge Lab HTTP listener did not start", waitForHttpHealth());
-        stopBridgeServiceAndWait(context, service);
+        assertTrue("Bridge Lab must remain stopped when its Activity is merely opened",
+                waitForListenersStopped(1500L));
 
         ServerSocket blocker = null;
         boolean recovered = false;
