@@ -45,7 +45,7 @@ final class DeviceMirrorSnapshotReader {
 
     Bundle call(Context context, @NonNull String method, @Nullable String arg, @Nullable Bundle extras) {
         if (context == null) return error("provider_unavailable");
-        context.enforceCallingPermission(DeviceMirrorProvider.PERMISSION, "Janus device mirror permission required");
+        context.enforceCallingOrSelfPermission(DeviceMirrorProvider.PERMISSION, "Janus device mirror permission required");
         if ("probe_ssh".equals(method)) {
             int deviceId;
             try { deviceId = Integer.parseInt(arg == null ? "" : arg.trim()); }
