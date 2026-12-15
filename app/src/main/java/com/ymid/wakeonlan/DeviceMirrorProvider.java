@@ -48,22 +48,10 @@ public final class DeviceMirrorProvider extends ContentProvider {
         context.enforceCallingPermission(PERMISSION, "Janus device mirror permission required");
 
         if ("get_widget_monitoring".equals(methodName)) {
-            synchronized (this) {
-                android.content.SharedPreferences prefs = context.getSharedPreferences(
-                        "revision_widget_mode", Context.MODE_PRIVATE);
-                if (prefs.getBoolean("enabled", false)
-                        && (widgetOwnerLease == null || !widgetOwnerLease.isBinderAlive())) {
-                    unlinkWidgetOwnerLocked();
-                    prefs.edit().putBoolean("enabled", false).commit();
-                    DeviceMirrorBackgroundMonitor.stop(context);
-                    detachSnapshotObservers();
-                    Log.w(TAG, "Stale widget mode found without a live Bridge Lab owner; forced OFF");
-                }
-                Bundle result = new Bundle();
-                result.putBoolean("ok", true);
-                result.putBoolean("enabled", prefs.getBoolean("enabled", false));
-                return result;
-            }
+            Bundle result = new Bundle();
+            result.putBoolean("ok", true);
+            result.putBoolean("enabled", isWidgetModeEnabled(context));
+            return result;
         }
 
         if ("set_widget_monitoring".equals(methodName)) {
@@ -106,9 +94,7 @@ public final class DeviceMirrorProvider extends ContentProvider {
             }
         }
 
-        if ("read_devices_snapshot".equals(methodName)
-                && !context.getSharedPreferences("revision_widget_mode", Context.MODE_PRIVATE)
-                        .getBoolean("enabled", false)) {
+        if ("read_devices_snapshot".equals(methodName) && !isWidgetModeEnabled(context)) {
             Bundle result = new Bundle();
             result.putString("error", "widget_mode_off");
             return result;
@@ -150,6 +136,22 @@ public final class DeviceMirrorProvider extends ContentProvider {
             result.putString("error", "provider_initialization_failed");
             result.putString("detail", cause.getClass().getSimpleName());
             return result;
+        }
+    }
+
+    private boolean isWidgetModeEnabled(Context context) {
+        synchronized (this) {
+            android.content.SharedPreferences prefs = context.getSharedPreferences(
+                    "revision_widget_mode", Context.MODE_PRIVATE);
+            if (prefs.getBoolean("enabled", false)
+                    && (widgetOwnerLease == null || !widgetOwnerLease.isBinderAlive())) {
+                unlinkWidgetOwnerLocked();
+                prefs.edit().putBoolean("enabled", false).commit();
+                DeviceMirrorBackgroundMonitor.stop(context);
+                detachSnapshotObservers();
+                Log.w(TAG, "Stale widget mode found without a live Bridge Lab owner; forced OFF");
+            }
+            return prefs.getBoolean("enabled", false);
         }
     }
 
