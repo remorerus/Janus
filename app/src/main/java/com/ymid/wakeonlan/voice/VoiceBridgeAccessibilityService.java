@@ -18,6 +18,7 @@ import android.content.SharedPreferences;
 import androidx.preference.PreferenceManager;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
