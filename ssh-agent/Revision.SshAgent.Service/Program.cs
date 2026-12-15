@@ -1695,47 +1695,6 @@ function startSshRequestPolling(){
 async function handleSshRequest(id,action){try{const r=await fetch('/v1/ssh-key-requests/'+encodeURIComponent(id)+'/'+action,{method:'POST'});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);el('sshRequestStatus').textContent=action==='approve'?'Подключение разрешено.':'Запрос отклонён.';await loadSshRequests()}catch(e){el('sshRequestStatus').textContent=e.message}}
 updateFields();loadIdentity();loadPairing();loadCommands();loadSshServerStatus();startSshRequestPolling();
 
-
-let sshCommands=[],sshEditingId=null,sshCatalogLoaded=false;
-
-function sshMsg(t){el('sshCatalogStatus').textContent=t}
-function splitAliases(s){return [...new Set((s||'').split(/[,;\\n]+/).map(x=>x.trim()).filter(Boolean))]}
-function sshUpdateFields(){
- const k=el('sshKind').value,media=k==='media',hotkey=k==='hotkey',win=k==='window',script=k==='script';
- el('sshScriptFields').style.display=script?'block':'none';el('sshMediaOptions').style.display=media?'block':'none';el('sshHotkeyOptions').style.display=hotkey?'block':'none';el('sshWindowOptions').style.display=win?'block':'none';
- el('sshTargetLabel').textContent=hotkey?'':win?'Имя процесса или часть заголовка окна':k==='close'?'Имя процесса или полный путь к EXE':'Полный путь к файлу';
- el('sshTargetLabel').style.display=(media||hotkey)?'none':'block';el('sshTarget').style.display=(media||hotkey)?'none':'block';
- el('sshArgumentsLabel').style.display=(media||hotkey||win||script)?'none':'block';el('sshArguments').style.display=(media||hotkey||win||script)?'none':'block';
- el('sshWorkingDirectoryOptions').style.display=['app','bat','restart'].includes(k)?'block':'none';
- const hints={app:'Укажи полный путь к EXE.',close:'Укажи имя процесса (например, aimp) или полный путь к EXE.',restart:'Укажи полный путь к EXE.',bat:'Укажи полный путь к BAT-файлу.',media:'Выбери системное мультимедиа-действие.',hotkey:'Примеры: CTRL+C, ALT+F4, WIN+D, CTRL+SHIFT+ESC.',window:'Укажи процесс/часть заголовка и выбери действие с окном.',script:'Старый формат сценария сохранён для совместимости.'};
- el('sshKindHint').textContent=hints[k]||'';
-}
-function sshClearEditor(){sshEditingId=null;['name','phrase','aliases','target','arguments','sshWorkingDirectory','scriptCommand','hotkeyCombo'].forEach(x=>el(x).value='');el('sshScriptShell').value='powershell';el('sshKind').value='app';el('sshMediaAction').value='GLOBAL_PLAYPAUSE';el('sshWindowAction').value='focus';el('sshFormTitle').textContent='Добавить команду в каталог';sshUpdateFields()}
-function sshSaveEditor(){
- const kind=el('sshKind').value,winAction=el('sshWindowAction').value;
- const target=kind==='hotkey'?el('sshHotkeyCombo').value.trim():(kind==='window'&&['next','previous'].includes(winAction)?'*':(kind==='media'?'':el('sshTarget').value.trim()));
- const args=kind==='media'?el('sshMediaAction').value:(kind==='window'?winAction:el('sshArguments').value.trim());
- const c={id:sshEditingId||crypto.randomUUID().replaceAll('-',''),name:el('sshName').value.trim(),phrase:el('sshPhrase').value.trim(),aliases:splitAliases(el('sshAliases').value),kind,target,arguments:args,shell:el('sshScriptShell').value,command:el('sshScriptCommand').value,workingDirectory:el('sshWorkingDirectory').value.trim()};
- if(!c.name||!c.phrase){sshMsg('Заполни название и основную голосовую фразу.');return}
- if(c.aliases.length>12){sshMsg('Можно добавить не более 12 вариантов произнесения.');return}
- const all=new Set();for(const x of sshCommands){if(x.id===sshEditingId)continue;for(const p of [x.phrase,...(x.aliases||[])])all.add(p.trim().toLocaleLowerCase('ru'))}
- for(const p of [c.phrase,...c.aliases])if(all.has(p.toLocaleLowerCase('ru'))){sshMsg('Эта фраза уже назначена другой команде: '+p);return}
- if(['app','bat','restart','close'].includes(kind)&&!target){sshMsg(kind==='close'?'Укажи имя процесса или полный путь к EXE.':'Укажи полный путь к файлу.');return}
- if(kind==='media'&&!args){sshMsg('Выбери действие мультимедиа.');return}
- if(kind==='hotkey'&&!target){sshMsg('Укажи сочетание клавиш.');return}
- if(kind==='window'&&!args){sshMsg('Выбери действие с окном.');return}
- if(kind==='window'&&!['next','previous'].includes(args)&&!target){sshMsg('Укажи имя процесса или часть заголовка окна.');return}
- if(kind==='script'&&!c.command.trim()){sshMsg('Вставь текст сценария PowerShell или CMD.');return}
- if(sshEditingId){const i=sshCommands.findIndex(x=>x.id===sshEditingId);if(i>=0)sshCommands[i]=c}else sshCommands.push(c);
- sshRender();sshClearEditor();sshMsg('Изменение внесено. Нажми «Сохранить каталог».')
-}
-function sshEditCommand(id){const c=sshCommands.find(x=>x.id===id);if(!c)return;sshEditingId=id;el('sshName').value=c.name;el('sshPhrase').value=c.phrase;el('sshAliases').value=(c.aliases||[]).join(', ');el('sshKind').value=c.kind||'script';el('sshTarget').value=c.target||'';el('sshArguments').value=c.arguments||'';el('sshWorkingDirectory').value=c.workingDirectory||'';el('sshScriptShell').value=c.shell||'powershell';el('sshScriptCommand').value=c.command||'';el('sshHotkeyCombo').value=c.kind==='hotkey'?(c.target||''):'';el('sshMediaAction').value=c.kind==='media'?(c.arguments||'GLOBAL_PLAYPAUSE'):'GLOBAL_PLAYPAUSE';el('sshWindowAction').value=c.kind==='window'?(c.arguments||'focus'):'focus';sshUpdateFields();el('sshFormTitle').textContent='Изменить команду';window.scrollTo({top:0,behavior:'smooth'})}
-function sshRemoveCommand(id){sshCommands=sshCommands.filter(x=>x.id!==id);if(sshEditingId===id)sshClearEditor();sshRender();sshMsg('Команда удалена из редактора. Нажми «Сохранить каталог».')}
-function sshRender(){const root=el('sshCommands');root.replaceChildren();if(!sshCommands.length){root.textContent='Пока команд нет. Добавь первую слева.';return}
- sshCommands.forEach(c=>{const d=document.createElement('div');d.className='item';const info=document.createElement('div');const b=document.createElement('b');b.textContent=c.name;const s=document.createElement('small');s.textContent=c.phrase+(c.aliases?.length?' · '+c.aliases.join(', '):'')+' · '+c.kind+' · '+c.target;info.append(b,s);const actions=document.createElement('div');actions.className='actions';const edit=document.createElement('button');edit.className='secondary';edit.textContent='Изменить';edit.onclick=()=>sshEditCommand(c.id);const del=document.createElement('button');del.className='danger';del.textContent='Удалить';del.onclick=()=>sshRemoveCommand(c.id);actions.append(edit,del);d.append(info,actions);root.append(d)})}
-async function sshLoadCommands(){try{const r=await fetch('/v1/ssh-manager/commands',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const loaded=await r.json();if(!Array.isArray(loaded))throw Error('Сервер вернул каталог не в формате массива. Сохранение заблокировано.');sshCommands=loaded.map(x=>({...x,kind:x.kind||'script',target:x.target||'',arguments:x.arguments||'',aliases:Array.isArray(x.aliases)?x.aliases:[],shell:x.shell||'powershell',command:x.command||'',workingDirectory:x.workingDirectory||''}));sshCatalogLoaded=true;sshRender();sshMsg('Каталог загружен: '+sshCommands.length)}catch(e){sshCatalogLoaded=false;sshMsg('Не удалось загрузить SSH-каталог: '+e.message+' Сохранение заблокировано.')}}
-async function sshSaveAll(){if(!sshCatalogLoaded){sshMsg('Каталог не загружен: сохранение заблокировано, чтобы не затереть команды.');return}try{const expected=sshCommands.length;const r=await fetch('/v1/ssh-manager/commands',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({commands:sshCommands})});const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка сохранения');if(d.count!==expected)throw Error('Сервер подтвердил другое количество команд.');await sshLoadCommands();if(!sshCatalogLoaded||sshCommands.length!==expected)throw Error('Контрольная загрузка после сохранения не подтвердила каталог.');sshMsg('Сохранено и проверено. Команд: '+sshCommands.length)}catch(e){sshMsg(e.message)}}
-
 </script></body></html>
 """;
 
