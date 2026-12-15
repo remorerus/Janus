@@ -149,7 +149,7 @@ public final class DeviceMirrorProvider extends ContentProvider {
                 prefs.edit().putBoolean("enabled", false).commit();
                 DeviceMirrorBackgroundMonitor.stop(context);
                 detachSnapshotObservers();
-                Log.w(TAG, "Stale widget mode found without a live Bridge Lab owner; forced OFF");
+                Log.w(TAG, "Stale widget mode found without a live RE:Vision runtime owner; forced OFF");
             }
             return prefs.getBoolean("enabled", false);
         }
