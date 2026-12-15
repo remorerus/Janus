@@ -87,6 +87,7 @@ public final class LocalBridgeService extends Service {
     private final AtomicBoolean mirrorStopInFlight = new AtomicBoolean(false);
     private volatile boolean mirrorMonitoringRequested;
     private volatile boolean mirrorMonitoringReady;
+    private volatile boolean mirrorLeaseMayExist;
     private volatile boolean widgetClientsEnabled;
     private final Runnable enableWidgetClientsRunnable = this::maybeEnableWidgetClients;
     private volatile int mirrorRetryAttempt;
@@ -218,7 +219,8 @@ public final class LocalBridgeService extends Service {
                             "set_widget_monitoring", null, mode);
                     accepted = result != null && result.getBoolean("ok", false)
                             && result.getBoolean("enabled", false);
-                    if (!accepted) failureText = "provider_rejected_or_empty_response";
+                    if (accepted) mirrorLeaseMayExist = true;
+                    else failureText = "provider_rejected_or_empty_response";
                 } catch (Throwable failure) {
                     failureText = failure.getClass().getSimpleName() + ":"
                             + String.valueOf(failure.getMessage());
@@ -293,6 +295,9 @@ public final class LocalBridgeService extends Service {
         mirrorMonitoringRequested = false;
         mirrorMonitoringReady = false;
         recoveryHandler.removeCallbacks(mirrorRetryRunnable);
+        // Do not cold-start Janus merely because an inactive Bridge Lab service
+        // is being destroyed. Release only a lease that may actually exist.
+        if (!mirrorLeaseMayExist && !mirrorCallInFlight.get()) return;
         if (!mirrorStopInFlight.compareAndSet(false, true)) return;
         Thread stop = new Thread(() -> {
             synchronized (mirrorOperationLock) {
@@ -308,6 +313,7 @@ public final class LocalBridgeService extends Service {
                     BridgeDiag.log("DEVICE_MIRROR_MODE_ERROR", "enabled=false type="
                             + failure.getClass().getSimpleName());
                 } finally {
+                    mirrorLeaseMayExist = false;
                     mirrorStopInFlight.set(false);
                 }
             }
