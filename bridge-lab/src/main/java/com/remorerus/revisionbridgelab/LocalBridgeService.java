@@ -867,12 +867,12 @@ public final class LocalBridgeService extends Service {
         recoveryHandler.removeCallbacks(watchdogRunnable);
         listening = false;
         serverStarting = false;
+        BridgeDiag.stopHeartbeat();
+        BridgeDiag.unregisterSystemObservers();
         if (server != null) {
             try { server.stop(1000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             server = null;
         }
-        BridgeDiag.stopHeartbeat();
-        BridgeDiag.unregisterSystemObservers();
         stopForeground(true);
         super.onDestroy();
     }
