@@ -153,7 +153,11 @@ public final class LocalBridgeService extends Service {
 
     private synchronized void startWidgetSubsystem() {
         if (subsystemStarted) {
-            BridgeDiag.log("WIDGET_MODE_START_IGNORED", "already active; no duplicate workers");
+            // Reacquire the Provider lease if Android recreated the isolated mirror
+            // process while Bridge Lab remained alive. Existing workers stay unique.
+            setMirrorMonitoring(true);
+            if (widgetDeviceMonitor != null) widgetDeviceMonitor.refreshNow();
+            BridgeDiag.log("WIDGET_MODE_START_IGNORED", "already active; lease revalidated without duplicate workers");
             return;
         }
         destroyed = false;
