@@ -69,8 +69,16 @@ public final class WifiHudAccessibilityService extends AccessibilityService {
     }
 
     private boolean isWidgetModeEnabled() {
-        return getSharedPreferences("revision_widget_mode", MODE_PRIVATE)
-                .getBoolean("enabled", false);
+        try {
+            Bundle state = getContentResolver().call(
+                    Uri.parse("content://com.ymid.wakeonlan.devicemirror/devices"),
+                    "get_widget_monitoring", null, null);
+            return state != null && state.getBoolean("ok", false)
+                    && state.getBoolean("enabled", false);
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "Cannot verify RE:Vision widget mode; keeping HUD OFF", failure);
+            return false;
+        }
     }
 
     private void startHud() {
