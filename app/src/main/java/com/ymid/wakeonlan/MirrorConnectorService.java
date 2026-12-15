@@ -11,8 +11,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Isolated process boundary for Janus ContentProvider calls. A Provider cold-start
- * timeout may terminate this process, but must never terminate RevisionWidgetRuntimeService.
+ * Short-lived ContentProvider call worker hosted in the same :device_mirror process
+ * as the foreground widget runtime, so Provider and monitor share one lifecycle.
  */
 public final class MirrorConnectorService extends Service {
     private final ExecutorService calls = Executors.newCachedThreadPool();
