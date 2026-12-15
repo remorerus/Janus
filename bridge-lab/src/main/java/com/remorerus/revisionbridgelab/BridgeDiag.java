@@ -80,6 +80,20 @@ public final class BridgeDiag {
     private static volatile Context appCtx;
     private static volatile File file;
     private static volatile boolean serviceAlive;
+    private static volatile BroadcastReceiver systemReceiver;
+    private static volatile ConnectivityManager systemConnectivityManager;
+    private static volatile ConnectivityManager.NetworkCallback systemNetworkCallback;
+    private static volatile HandlerThread heartbeatThread;
+    private static volatile Handler heartbeatHandler;
+    private static final Runnable heartbeatRunnable = new Runnable() {
+        @Override public void run() {
+            if (!BEATING.get()) return;
+            try { tick(); }
+            catch (Throwable t) { log("HEARTBEAT_ERROR", String.valueOf(t)); }
+            Handler handler = heartbeatHandler;
+            if (BEATING.get() && handler != null) handler.postDelayed(this, HB_MS);
+        }
+    };
 
     // Heartbeat state: touched only from the heartbeat thread.
     private static long lastEl = -1;
@@ -219,6 +233,7 @@ public final class BridgeDiag {
                     log("RADIO_SYSTEM_EVENT", detail + " snapshot=" + snapshot.toString());
                 }
             };
+            systemReceiver = receiver;
             c.registerReceiver(receiver, filter);
         } catch (Throwable t) {
             log("RADIO_OBSERVER_ERROR", t.getClass().getSimpleName());
@@ -228,7 +243,7 @@ public final class BridgeDiag {
             ConnectivityManager cm = (ConnectivityManager)
                     c.getSystemService(Context.CONNECTIVITY_SERVICE);
             if (cm != null) {
-                cm.registerDefaultNetworkCallback(new ConnectivityManager.NetworkCallback() {
+                ConnectivityManager.NetworkCallback callback = new ConnectivityManager.NetworkCallback() {
                     @Override public void onAvailable(Network network) {
                         log("DEFAULT_NETWORK_AVAILABLE", networkSummary(c, network));
                     }
@@ -239,11 +254,31 @@ public final class BridgeDiag {
                             Network network, NetworkCapabilities caps) {
                         log("DEFAULT_NETWORK_CAPABILITIES", capabilitiesSummary(caps));
                     }
-                });
+                };
+                systemConnectivityManager = cm;
+                systemNetworkCallback = callback;
+                cm.registerDefaultNetworkCallback(callback);
             }
         } catch (Throwable t) {
             log("NETWORK_OBSERVER_ERROR", t.getClass().getSimpleName());
         }
+    }
+
+    public static void unregisterSystemObservers() {
+        Context c = appCtx;
+        BroadcastReceiver receiver = systemReceiver;
+        systemReceiver = null;
+        if (c != null && receiver != null) {
+            try { c.unregisterReceiver(receiver); } catch (RuntimeException ignored) { }
+        }
+        ConnectivityManager manager = systemConnectivityManager;
+        ConnectivityManager.NetworkCallback callback = systemNetworkCallback;
+        systemConnectivityManager = null;
+        systemNetworkCallback = null;
+        if (manager != null && callback != null) {
+            try { manager.unregisterNetworkCallback(callback); } catch (RuntimeException ignored) { }
+        }
+        OBSERVERS_REGISTERED.set(false);
     }
 
     private static String wifiStateName(int state) {
@@ -364,21 +399,31 @@ public final class BridgeDiag {
 
     // ---------- heartbeat (process-wide, does not depend on the service being alive) ----------
 
-    public static void startHeartbeat() {
+    public static synchronized void startHeartbeat() {
         if (!BEATING.compareAndSet(false, true)) return;
-        HandlerThread ht = new HandlerThread("rbl-heartbeat");
-        ht.start();
-        final Handler h = new Handler(ht.getLooper());
-        h.post(new Runnable() {
-            @Override public void run() {
-                try {
-                    tick();
-                } catch (Throwable t) {
-                    log("HEARTBEAT_ERROR", String.valueOf(t));
-                }
-                h.postDelayed(this, HB_MS);
-            }
-        });
+        HandlerThread thread = new HandlerThread("rbl-heartbeat");
+        thread.start();
+        heartbeatThread = thread;
+        Handler handler = new Handler(thread.getLooper());
+        heartbeatHandler = handler;
+        handler.post(heartbeatRunnable);
+    }
+
+    public static synchronized void stopHeartbeat() {
+        BEATING.set(false);
+        Handler handler = heartbeatHandler;
+        heartbeatHandler = null;
+        if (handler != null) handler.removeCallbacksAndMessages(null);
+        HandlerThread thread = heartbeatThread;
+        heartbeatThread = null;
+        if (thread != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR2) thread.quitSafely();
+            else thread.quit();
+        }
+        lastEl = -1L;
+        lastUp = -1L;
+        tickN = 0;
+        lastState = "";
     }
 
     private static void tick() {
