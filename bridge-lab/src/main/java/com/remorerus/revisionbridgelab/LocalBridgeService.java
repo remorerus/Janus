@@ -514,12 +514,26 @@ public final class LocalBridgeService extends Service {
             switch (path) {
                 case "/health":
                     body = new JSONObject();
-                    boolean mirrorReady = widgetDeviceMonitor != null && widgetDeviceMonitor.isReady();
+                    boolean providerLeaseReady = false;
+                    try {
+                        Bundle providerMode = getContentResolver().call(
+                                Uri.parse("content://com.ymid.wakeonlan.devicemirror/devices"),
+                                "get_widget_monitoring", null, null);
+                        providerLeaseReady = providerMode != null
+                                && providerMode.getBoolean("ok", false)
+                                && providerMode.getBoolean("enabled", false);
+                    } catch (RuntimeException providerFailure) {
+                        BridgeDiag.log("HEALTH_PROVIDER_LEASE_ERROR",
+                                providerFailure.getClass().getSimpleName());
+                    }
+                    boolean mirrorReady = providerLeaseReady
+                            && widgetDeviceMonitor != null && widgetDeviceMonitor.isReady();
                     body.put("ok", listening && mirrorReady);
                     body.put("service", "RevisionBridgeLab");
                     body.put("transport", "widget-http");
                     body.put("widgetMode", subsystemStarted);
                     body.put("webSocketReady", listening);
+                    body.put("providerLeaseReady", providerLeaseReady);
                     body.put("mirrorReady", mirrorReady);
                     body.put("httpPort", HTTP_PORT);
                     body.put("webSocketPort", WS_PORT);
