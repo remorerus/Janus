@@ -32,7 +32,9 @@ public class DatabaseKeyManager {
             String passphrase = prefs.getString(KEY_DB_PASSPHRASE, null);
             if (passphrase == null) {
                 passphrase = generatePassphrase();
-                prefs.edit().putString(KEY_DB_PASSPHRASE, passphrase).apply();
+                if (!prefs.edit().putString(KEY_DB_PASSPHRASE, passphrase).commit()) {
+                    throw new IllegalStateException("Could not persist DB passphrase");
+                }
             }
             return passphrase;
 
