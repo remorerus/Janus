@@ -70,6 +70,7 @@ public final class LocalBridgeService extends Service {
     private final ExecutorService httpWorkers = Executors.newFixedThreadPool(3);
     private final ScheduledExecutorService widgetPushExecutor = Executors.newScheduledThreadPool(3);
     private WidgetDeviceMonitor widgetDeviceMonitor;
+    private MirrorProviderClient mirrorProviderClient;
     private final ConcurrentHashMap<WebSocket, ScheduledFuture<?>> widgetSubscriptions = new ConcurrentHashMap<>();
     private final AtomicBoolean gatewayPingRunning = new AtomicBoolean(false);
     private volatile Thread gatewayPingThread;
@@ -127,6 +128,7 @@ public final class LocalBridgeService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         BridgeDiag.init(this);
+        mirrorProviderClient = new MirrorProviderClient(this);
         createChannel();
         Notification n = new Notification.Builder(this, CHANNEL)
                 .setContentTitle("RE:Vision Bridge Lab")
@@ -186,7 +188,7 @@ public final class LocalBridgeService extends Service {
         // cold-start. Provider calls can block while Android creates the host process.
         // Start HTTP/WebSocket first; mirror acquisition runs on a dedicated thread.
         subsystemStarted = true;
-        widgetDeviceMonitor = new WidgetDeviceMonitor(this);
+        widgetDeviceMonitor = new WidgetDeviceMonitor(this, mirrorProviderClient);
         startServer();
         startHttpServer();
         recoveryHandler.removeCallbacks(watchdogRunnable);
@@ -205,26 +207,19 @@ public final class LocalBridgeService extends Service {
         Thread attempt = new Thread(() -> {
             boolean accepted = false;
             String failureText = "";
-            synchronized (mirrorOperationLock) {
-                if (destroyed || !subsystemStarted || !mirrorMonitoringRequested) {
-                    mirrorCallInFlight.set(false);
-                    return;
-                }
-                try {
-                    Bundle mode = new Bundle();
-                    mode.putBoolean("enabled", true);
-                    mode.putBinder("owner", widgetModeLease);
-                    Bundle result = getContentResolver().call(
-                            Uri.parse("content://com.ymid.wakeonlan.devicemirror/devices"),
-                            "set_widget_monitoring", null, mode);
-                    accepted = result != null && result.getBoolean("ok", false)
-                            && result.getBoolean("enabled", false);
-                    if (accepted) mirrorLeaseMayExist = true;
-                    else failureText = "provider_rejected_or_empty_response";
-                } catch (Throwable failure) {
-                    failureText = failure.getClass().getSimpleName() + ":"
-                            + String.valueOf(failure.getMessage());
-                }
+            try {
+                Bundle mode = new Bundle();
+                mode.putBoolean("enabled", true);
+                mode.putBinder("owner", widgetModeLease);
+                Bundle result = mirrorProviderClient.call(
+                        "set_widget_monitoring", null, mode, 12000L);
+                accepted = result.getBoolean("ok", false)
+                        && result.getBoolean("enabled", false);
+                if (accepted) mirrorLeaseMayExist = true;
+                else failureText = result.getString("error", "provider_rejected_or_empty_response");
+            } catch (Throwable failure) {
+                failureText = failure.getClass().getSimpleName() + ":"
+                        + String.valueOf(failure.getMessage());
             }
 
             final boolean providerAccepted = accepted;
@@ -232,7 +227,11 @@ public final class LocalBridgeService extends Service {
             recoveryHandler.post(() -> {
                 mirrorCallInFlight.set(false);
                 if (destroyed || !subsystemStarted || !mirrorMonitoringRequested) {
-                    if (providerAccepted) requestMirrorMonitoringStop();
+                    if (providerAccepted && mirrorProviderClient != null) {
+                        Bundle off = new Bundle();
+                        off.putBoolean("enabled", false);
+                        mirrorProviderClient.sendNoWait("set_widget_monitoring", null, off);
+                    }
                     return;
                 }
                 if (providerAccepted) {
@@ -258,7 +257,7 @@ public final class LocalBridgeService extends Service {
         recoveryHandler.postDelayed(() -> {
             if (mirrorCallInFlight.get() && mirrorMonitoringRequested && !destroyed) {
                 BridgeDiag.log("DEVICE_MIRROR_START_PENDING",
-                        "provider call still running; HTTP/WebSocket remain available");
+                        "isolated connector is waiting for Janus; Bridge Lab transports remain available");
             }
         }, 8000L);
     }
@@ -300,22 +299,19 @@ public final class LocalBridgeService extends Service {
         if (!mirrorLeaseMayExist && !mirrorCallInFlight.get()) return;
         if (!mirrorStopInFlight.compareAndSet(false, true)) return;
         Thread stop = new Thread(() -> {
-            synchronized (mirrorOperationLock) {
-                try {
-                    Bundle mode = new Bundle();
-                    mode.putBoolean("enabled", false);
-                    Bundle result = getContentResolver().call(
-                            Uri.parse("content://com.ymid.wakeonlan.devicemirror/devices"),
-                            "set_widget_monitoring", null, mode);
-                    BridgeDiag.log("DEVICE_MIRROR_MODE", "enabled=false accepted="
-                            + (result != null && result.getBoolean("ok", false)));
-                } catch (Throwable failure) {
-                    BridgeDiag.log("DEVICE_MIRROR_MODE_ERROR", "enabled=false type="
-                            + failure.getClass().getSimpleName());
-                } finally {
-                    mirrorLeaseMayExist = false;
-                    mirrorStopInFlight.set(false);
-                }
+            try {
+                Bundle mode = new Bundle();
+                mode.putBoolean("enabled", false);
+                Bundle result = mirrorProviderClient.call(
+                        "set_widget_monitoring", null, mode, 12000L);
+                BridgeDiag.log("DEVICE_MIRROR_MODE", "enabled=false accepted="
+                        + result.getBoolean("ok", false));
+            } catch (Throwable failure) {
+                BridgeDiag.log("DEVICE_MIRROR_MODE_ERROR", "enabled=false type="
+                        + failure.getClass().getSimpleName());
+            } finally {
+                mirrorLeaseMayExist = false;
+                mirrorStopInFlight.set(false);
             }
         }, "revision-lab-device-mirror-stop");
         stop.setDaemon(true);
@@ -953,7 +949,12 @@ public final class LocalBridgeService extends Service {
         gatewayPingRunning.set(false);
         sendWidgetModeChanged(false);
         if (subsystemStarted) notifyWidgetClientsDisabled();
-        requestMirrorMonitoringStop();
+        // Fire-and-forget release: do not make service destruction depend on Janus.
+        if (mirrorProviderClient != null && (mirrorLeaseMayExist || mirrorCallInFlight.get())) {
+            Bundle off = new Bundle();
+            off.putBoolean("enabled", false);
+            mirrorProviderClient.sendNoWait("set_widget_monitoring", null, off);
+        }
         BridgeDiag.setServiceAlive(false);
         if (screenReceiver != null) {
             try { unregisterReceiver(screenReceiver); } catch (RuntimeException ignored) {}
@@ -980,6 +981,10 @@ public final class LocalBridgeService extends Service {
         serverStarting = false;
         BridgeDiag.stopHeartbeat();
         BridgeDiag.unregisterSystemObservers();
+        if (mirrorProviderClient != null) {
+            mirrorProviderClient.close();
+            mirrorProviderClient = null;
+        }
         if (server != null) {
             try { server.stop(1000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             server = null;
