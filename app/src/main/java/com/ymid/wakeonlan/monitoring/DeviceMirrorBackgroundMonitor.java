@@ -217,6 +217,8 @@ public final class DeviceMirrorBackgroundMonitor {
             MAIN.post(() -> source.removeObserver(observer));
         }
         latestDevices = Collections.emptyList();
+        // Wait for any in-flight MIRROR scheduling pass, then cancel its entire type.
+        // This preserves other Device-screen subscribers in the shared ping pool.
         synchronized (MONITOR_LOCK) {
             try {
                 StatusTesterPool pool = PingStatusTesterPool.getInstance(
