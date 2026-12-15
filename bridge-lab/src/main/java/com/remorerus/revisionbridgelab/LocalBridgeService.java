@@ -72,6 +72,7 @@ public final class LocalBridgeService extends Service {
     private WidgetDeviceMonitor widgetDeviceMonitor;
     private final ConcurrentHashMap<WebSocket, ScheduledFuture<?>> widgetSubscriptions = new ConcurrentHashMap<>();
     private final AtomicBoolean gatewayPingRunning = new AtomicBoolean(false);
+    private volatile Thread gatewayPingThread;
     private volatile String gatewayPingAddress = "";
     private volatile String gatewayPingState = "unavailable";
     private volatile Long gatewayPingMs;
@@ -603,7 +604,7 @@ public final class LocalBridgeService extends Service {
     }
 
     private void requestGatewayPing(String gateway, Network wifiNetwork) {
-        if (gateway == null || gateway.isEmpty() || wifiNetwork == null) return;
+        if (destroyed || gateway == null || gateway.isEmpty() || wifiNetwork == null) return;
         long now = System.currentTimeMillis();
         if (gateway.equals(gatewayPingAddress)
                 && (gatewayPingRunning.get()
@@ -637,14 +638,16 @@ public final class LocalBridgeService extends Service {
                 publishGatewayPing(gateway, "error", null);
             } finally {
                 gatewayPingRunning.set(false);
+                if (gatewayPingThread == Thread.currentThread()) gatewayPingThread = null;
             }
         }, "revision-lab-gateway-ping");
         probe.setDaemon(true);
+        gatewayPingThread = probe;
         probe.start();
     }
 
     private void publishGatewayPing(String gateway, String state, Long latencyMs) {
-        if (!gateway.equals(gatewayPingAddress)) return;
+        if (destroyed || !gateway.equals(gatewayPingAddress)) return;
         gatewayPingState = state;
         gatewayPingMs = latencyMs;
         gatewayPingMeasuredAtMs = System.currentTimeMillis();
@@ -834,6 +837,10 @@ public final class LocalBridgeService extends Service {
     @Override public void onDestroy() {
         BridgeDiag.log("SERVICE_DESTROY", "listening=" + listening + " serverObject=" + (server != null));
         destroyed = true;
+        Thread gatewayProbe = gatewayPingThread;
+        gatewayPingThread = null;
+        if (gatewayProbe != null) gatewayProbe.interrupt();
+        gatewayPingRunning.set(false);
         sendWidgetModeChanged(false);
         if (subsystemStarted) notifyWidgetClientsDisabled();
         setMirrorMonitoring(false);
