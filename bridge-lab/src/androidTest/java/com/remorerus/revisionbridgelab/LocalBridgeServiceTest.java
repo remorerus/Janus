@@ -157,7 +157,16 @@ public final class LocalBridgeServiceTest {
         Intent service = new Intent(context, LocalBridgeService.class).setAction(LocalBridgeService.ACTION_START);
         context.startForegroundService(service);
         try {
-            org.json.JSONObject health = new org.json.JSONObject(readWidgetEndpoint("/health"));
+            assertTrue("Bridge Lab HTTP listener did not start", waitForHttpHealth());
+            org.json.JSONObject health = null;
+            long readyDeadline = System.currentTimeMillis() + 20000L;
+            while (System.currentTimeMillis() < readyDeadline) {
+                health = new org.json.JSONObject(readWidgetEndpoint("/health"));
+                if (health.optBoolean("ok") && health.optBoolean("webSocketReady")
+                        && health.optBoolean("mirrorReady")) break;
+                Thread.sleep(250L);
+            }
+            assertNotNull("Bridge Lab health response missing", health);
             assertTrue(health.toString(), health.optBoolean("ok"));
             assertEquals(38764, health.optInt("httpPort"));
             assertEquals(38765, health.optInt("webSocketPort"));
