@@ -267,7 +267,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     public void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
-        // HUD lifecycle moved to the independent Bridge Lab accessibility service.
+        // Visual widgets are hosted by the separate RE:Widget AIX agent; Voice Bridge remains voice-only.
         
 
         if (isBridgeEnabled(this)) {
