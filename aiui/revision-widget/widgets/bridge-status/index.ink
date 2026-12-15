@@ -164,6 +164,7 @@ export default {
     });
   },
 
+  // Keep the control socket idle while paused; resubscribe after each reconnect.
   scheduleReconnect() {
     if (!this.widgetAttached || this.reconnectTimer) return;
     const delay = this.reconnectDelay || 5000;
