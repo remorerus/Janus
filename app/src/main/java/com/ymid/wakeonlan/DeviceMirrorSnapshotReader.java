@@ -104,7 +104,10 @@ final class DeviceMirrorSnapshotReader {
             // A successful mirror read proves SQLCipher/Room is ready. Attach the
             // process-owned monitor here as well as during Application startup;
             // Bridge Lab must not depend on opening the RE:Vision Activity or Voice Bridge.
-            DeviceMirrorBackgroundMonitor.start(context);
+            if (context.getSharedPreferences("revision_widget_mode", Context.MODE_PRIVATE)
+                    .getBoolean("enabled", false)) {
+                DeviceMirrorBackgroundMonitor.start(context);
+            }
             // The visible device order is stored by DeviceListFragment in SharedPreferences,
             // not in the Room table. Apply that exact order to every external mirror snapshot.
             String savedOrder = context.getSharedPreferences("revision_device_order", Context.MODE_PRIVATE)
@@ -246,6 +249,22 @@ final class DeviceMirrorSnapshotReader {
             String host = new URL(value).getHost();
             if (!host.isEmpty()) hosts.add(host.toLowerCase(Locale.ROOT));
         } catch (Exception ignored) { }
+    }
+
+    void stopObservers() {
+        mainHandler.post(() -> {
+            if (deviceLiveData != null && deviceObserver != null) {
+                deviceLiveData.removeObserver(deviceObserver);
+            }
+            if (statusBoardLiveData != null && statusBoardObserver != null) {
+                statusBoardLiveData.removeObserver(statusBoardObserver);
+            }
+            deviceLiveData = null;
+            deviceObserver = null;
+            statusBoardLiveData = null;
+            statusBoardObserver = null;
+            observerStarted = false;
+        });
     }
 
     private void ensureObserverOnMain() {
