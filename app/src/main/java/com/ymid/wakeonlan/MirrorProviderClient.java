@@ -13,9 +13,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Sends every Janus ContentProvider operation through a separate process.
- * Android may kill a client process when a cold Provider fails to publish;
- * keeping this boundary outside RevisionWidgetRuntimeService protects the widget servers.
+ * Sends Provider operations through a short-lived connector Service. The connector shares
+ * the dedicated :device_mirror process with the foreground widget runtime and Provider.
  */
 final class MirrorProviderClient implements AutoCloseable {
     static final String ACTION_CALL = "com.ymid.wakeonlan.WIDGET_RUNTIME.MIRROR_PROVIDER_CALL";
