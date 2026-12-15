@@ -18,6 +18,7 @@ on:
       - fix/bridgelab-live-agent-route-freshness-2026-12-12
       - fix/revision-widget-use-device-screen-active-ip-2026-12-13
       - fix/device-mirror-cold-start-diagnostic-2026-12-14
+      - fix/bridgelab-cold-provider-start-2026-12-15
       - feature/revision-ssh-full-windows-agent-migration-from-141
     paths:
       - "app/**"
