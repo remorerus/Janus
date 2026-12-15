@@ -56,6 +56,14 @@ jobs:
           provider = Path("app/src/main/java/com/ymid/wakeonlan/DeviceMirrorProvider.java").read_text(encoding="utf-8")
           snapshot_reader = Path("app/src/main/java/com/ymid/wakeonlan/DeviceMirrorSnapshotReader.java").read_text(encoding="utf-8")
           monitor = Path("bridge-lab/src/main/java/com/remorerus/revisionbridgelab/WidgetDeviceMonitor.java").read_text(encoding="utf-8")
+          runtime = Path("app/src/main/java/com/ymid/wakeonlan/RevisionWidgetRuntimeService.java").read_text(encoding="utf-8")
+          app_manifest = Path("app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+          assert "RevisionWidgetRuntimeService.class" in voice_service
+          assert "com.remorerus.revisionbridgelab.LocalBridgeService" not in voice_service
+          assert 'android:name=".RevisionWidgetRuntimeService"' in app_manifest
+          assert 'android:process=":device_mirror"' in app_manifest
+          assert "HTTP_PORT = 38764" in runtime and "WS_PORT = 38765" in runtime
+          assert 'LAB_TOKEN = "revision-lab-only"' in runtime
 
           assert "WS_PORT = 38765" in service
           assert "HTTP_PORT = 38764" in service
@@ -82,7 +90,7 @@ jobs:
           assert "font-size: 18px;" in dashboard and "line-height: 1.0;" in dashboard
           history = (root / "widgets/ping-history/index.ink").read_text(encoding="utf-8")
           assert "device.samplesMs" in history and "state === 'offline' ? 'OFFLINE'" in history
-          print("RE:Widget protocol, persistent layout and Janus snapshot fields match Bridge Lab.")
+          print("RE:Widget protocol, persistent layout and Janus snapshot fields match the RE:Vision-owned runtime.")
           PY
 
       - name: Validate RE:Widget agent
