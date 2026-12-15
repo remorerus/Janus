@@ -25,8 +25,7 @@ import com.ymid.wakeonlan.ui.list.status.pool.StatusTesterPool;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -42,8 +41,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class DeviceMirrorBackgroundMonitor {
     private static final String TAG = "RevisionDeviceMirror";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static final ScheduledExecutorService STARTER =
-            Executors.newSingleThreadScheduledExecutor();
+    private static final Object STARTER_LOCK = new Object();
+    private static volatile ScheduledThreadPoolExecutor STARTER = newStarter();
     private static final AtomicBoolean START_REQUESTED = new AtomicBoolean(false);
     private static final AtomicBoolean NETWORK_CALLBACK_REGISTERED = new AtomicBoolean(false);
     private static final Object NETWORK_REFRESH_LOCK = new Object();
@@ -57,14 +56,25 @@ public final class DeviceMirrorBackgroundMonitor {
 
     private DeviceMirrorBackgroundMonitor() { }
 
+    private static ScheduledThreadPoolExecutor newStarter() {
+        ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1);
+        executor.setRemoveOnCancelPolicy(true);
+        return executor;
+    }
+
     public static void start(Context context) {
-        if (context == null || !START_REQUESTED.compareAndSet(false, true)) return;
+        if (context == null) return;
         Context appContext = context.getApplicationContext();
-        STARTER.execute(() -> {
-            if (!START_REQUESTED.get()) return;
-            registerNetworkCallback(appContext);
-            attach(appContext);
-        });
+        synchronized (STARTER_LOCK) {
+            if (START_REQUESTED.get()) return;
+            if (STARTER.isShutdown()) STARTER = newStarter();
+            START_REQUESTED.set(true);
+            STARTER.execute(() -> {
+                if (!START_REQUESTED.get()) return;
+                registerNetworkCallback(appContext);
+                attach(appContext);
+            });
+        }
     }
 
     private static void registerNetworkCallback(Context context) {
@@ -116,7 +126,8 @@ public final class DeviceMirrorBackgroundMonitor {
         synchronized (NETWORK_REFRESH_LOCK) {
             if (!START_REQUESTED.get()) return;
             if (pendingNetworkRefresh != null) pendingNetworkRefresh.cancel(false);
-            pendingNetworkRefresh = STARTER.schedule(() -> {
+            try {
+                pendingNetworkRefresh = STARTER.schedule(() -> {
                 if (!START_REQUESTED.get()) return;
                 List<Device> snapshot = latestDevices;
                 if (snapshot.isEmpty()) {
@@ -126,7 +137,8 @@ public final class DeviceMirrorBackgroundMonitor {
                 Log.i(TAG, "Network changed (" + reason + "); refreshing "
                         + snapshot.size() + " device status check(s)");
                 MAIN.post(() -> syncDevices(context, snapshot));
-            }, 700L, TimeUnit.MILLISECONDS);
+                }, 700L, TimeUnit.MILLISECONDS);
+            } catch (java.util.concurrent.RejectedExecutionException ignored) { }
         }
     }
 
@@ -160,20 +172,27 @@ public final class DeviceMirrorBackgroundMonitor {
 
     private static void retryAttach(Context context) {
         if (!START_REQUESTED.get()) return;
-        pendingAttachRetry = STARTER.schedule(() -> {
-            if (START_REQUESTED.get()) attach(context);
-        }, 5L, TimeUnit.SECONDS);
+        try {
+            pendingAttachRetry = STARTER.schedule(() -> {
+                if (START_REQUESTED.get()) attach(context);
+            }, 5L, TimeUnit.SECONDS);
+        } catch (java.util.concurrent.RejectedExecutionException ignored) { }
     }
 
     private static void retrySync(Context context, List<Device> devices) {
         if (!START_REQUESTED.get()) return;
-        STARTER.schedule(() -> {
-            if (START_REQUESTED.get()) MAIN.post(() -> syncDevices(context, devices));
-        }, 5L, TimeUnit.SECONDS);
+        try {
+            STARTER.schedule(() -> {
+                if (START_REQUESTED.get()) MAIN.post(() -> syncDevices(context, devices));
+            }, 5L, TimeUnit.SECONDS);
+        } catch (java.util.concurrent.RejectedExecutionException ignored) { }
     }
 
     public static void stop(Context context) {
-        if (!START_REQUESTED.getAndSet(false)) return;
+        synchronized (STARTER_LOCK) {
+            if (!START_REQUESTED.getAndSet(false)) return;
+            STARTER.shutdownNow();
+        }
         synchronized (NETWORK_REFRESH_LOCK) {
             if (pendingNetworkRefresh != null) pendingNetworkRefresh.cancel(false);
             pendingNetworkRefresh = null;
