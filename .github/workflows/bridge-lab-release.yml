@@ -64,13 +64,11 @@ jobs:
           test -s "$RUNNER_TEMP/revision-signing.jks"
 
       - name: Build signed Release APKs
+        env:
+          UPLOAD_KEYSTORE_PATH: ${{ runner.temp }}/revision-signing.jks
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon :app:assembleRelease :bridge-lab:assembleRelease \\
-            -PUPLOAD_KEYSTORE_PATH="$UPLOAD_KEYSTORE_PATH" \\
-            -PKEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" \\
-            -PKEY_ALIAS="$KEY_ALIAS" \\
-            -PKEY_PASSWORD="$KEY_PASSWORD"
+          ./gradlew --no-daemon :app:assembleRelease :bridge-lab:assembleRelease -PUPLOAD_KEYSTORE_PATH="$UPLOAD_KEYSTORE_PATH" -PKEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" -PKEY_ALIAS="$KEY_ALIAS" -PKEY_PASSWORD="$KEY_PASSWORD"
 
       - name: Verify Release APKs and package IDs
         run: |
