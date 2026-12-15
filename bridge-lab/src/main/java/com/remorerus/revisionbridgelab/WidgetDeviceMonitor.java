@@ -91,7 +91,10 @@ final class WidgetDeviceMonitor {
         if (!started.compareAndSet(false, true)) return;
         observer = new ContentObserver(new Handler(Looper.getMainLooper())) {
             @Override public void onChange(boolean selfChange, Uri uri) {
-                worker.execute(WidgetDeviceMonitor.this::refreshFromJanus);
+                // ContentObserver callbacks can already be queued when stop() unregisters
+                // the observer and shuts down the worker. A late callback must never crash
+                // Bridge Lab by submitting to a terminated executor.
+                executeWorker(WidgetDeviceMonitor.this::refreshFromJanus);
             }
         };
         try {
@@ -107,13 +110,23 @@ final class WidgetDeviceMonitor {
                 5L, PING_INTERVAL_SECONDS, TimeUnit.SECONDS);
     }
 
+    private void executeWorker(Runnable task) {
+        if (!started.get()) return;
+        try {
+            worker.execute(task);
+        } catch (java.util.concurrent.RejectedExecutionException stoppedWorker) {
+            // stop() may win the race after the started check. This is a normal
+            // late callback and must not become a fatal application exception.
+        }
+    }
+
     boolean isReady() {
         return started.get() && "connected".equals(syncState) && snapshot != null;
     }
 
     /** Trigger an immediate provider read when the unified widget mode is enabled. */
     void refreshNow() {
-        if (started.get()) worker.execute(this::refreshFromJanus);
+        executeWorker(this::refreshFromJanus);
     }
 
     void stop() {
@@ -156,7 +169,7 @@ final class WidgetDeviceMonitor {
 
     private void refreshAfterNetworkChange(String reason) {
         if (!started.get()) return;
-        worker.execute(() -> {
+        executeWorker(() -> {
             if (!started.get()) return;
             BridgeDiag.log("DEVICE_MIRROR_NETWORK_CHANGE", "event=" + reason);
             refreshFromJanus();
@@ -197,10 +210,14 @@ final class WidgetDeviceMonitor {
                     + " message=" + String.valueOf(error.getMessage()));
             Log.e(TAG, "Janus device mirror unavailable; retaining last snapshot", error);
             if (started.get() && !isReady() && initialRetryPending.compareAndSet(false, true)) {
-                worker.schedule(() -> {
+                try {
+                    worker.schedule(() -> {
+                        initialRetryPending.set(false);
+                        refreshFromJanus();
+                    }, 5L, TimeUnit.SECONDS);
+                } catch (java.util.concurrent.RejectedExecutionException stoppedWorker) {
                     initialRetryPending.set(false);
-                    refreshFromJanus();
-                }, 5L, TimeUnit.SECONDS);
+                }
             }
         }
     }
