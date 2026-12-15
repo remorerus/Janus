@@ -48,11 +48,22 @@ public final class DeviceMirrorProvider extends ContentProvider {
         context.enforceCallingPermission(PERMISSION, "Janus device mirror permission required");
 
         if ("get_widget_monitoring".equals(methodName)) {
-            Bundle result = new Bundle();
-            result.putBoolean("ok", true);
-            result.putBoolean("enabled", context.getSharedPreferences(
-                    "revision_widget_mode", Context.MODE_PRIVATE).getBoolean("enabled", false));
-            return result;
+            synchronized (this) {
+                android.content.SharedPreferences prefs = context.getSharedPreferences(
+                        "revision_widget_mode", Context.MODE_PRIVATE);
+                if (prefs.getBoolean("enabled", false)
+                        && (widgetOwnerLease == null || !widgetOwnerLease.isBinderAlive())) {
+                    unlinkWidgetOwnerLocked();
+                    prefs.edit().putBoolean("enabled", false).commit();
+                    DeviceMirrorBackgroundMonitor.stop(context);
+                    detachSnapshotObservers();
+                    Log.w(TAG, "Stale widget mode found without a live Bridge Lab owner; forced OFF");
+                }
+                Bundle result = new Bundle();
+                result.putBoolean("ok", true);
+                result.putBoolean("enabled", prefs.getBoolean("enabled", false));
+                return result;
+            }
         }
 
         if ("set_widget_monitoring".equals(methodName)) {
