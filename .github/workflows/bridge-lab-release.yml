@@ -54,12 +54,12 @@ jobs:
           for key in required[1:]:
               print("::add-mask::" + values[key])
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
-              env_file.write("\\n".join([
+              env_file.write("\n".join([
                   "UPLOAD_KEYSTORE_PATH=" + str(key_path),
                   "KEYSTORE_PASSWORD=" + values["KEYSTORE_PASSWORD"],
                   "KEY_ALIAS=" + values["KEY_ALIAS"],
                   "KEY_PASSWORD=" + values["KEY_PASSWORD"],
-              ]) + "\\n")
+              ]) + "\n")
           PY
           test -s "$RUNNER_TEMP/revision-signing.jks"
 
