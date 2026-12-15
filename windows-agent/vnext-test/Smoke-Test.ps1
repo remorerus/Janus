@@ -50,7 +50,7 @@ try {
     }
 
     $sshManagerPage = Invoke-WebRequest -Uri "http://127.0.0.1:$port/ssh-manager" -UseBasicParsing
-    foreach ($requiredText in @('Каталог голосовых SSH-команд', 'Мои команды', 'Имя выбранного компьютера RE:Vision добавляет автоматически.', 'href="/manager"', '/v1/ssh-manager/commands', 'loadCommands();')) {
+    foreach ($requiredText in @('Каталог голосовых SSH-команд', 'Сохранённые SSH-команды', 'Имя выбранного компьютера RE:Vision добавляет автоматически.', 'href="/manager"', '/v1/ssh-manager/commands', 'loadCommands();')) {
         if ($sshManagerPage.Content -notmatch [regex]::Escape($requiredText)) {
             throw "SSH Agent page is missing its own saved command catalog or route: $requiredText"
         }
