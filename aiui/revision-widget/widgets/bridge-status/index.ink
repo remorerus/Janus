@@ -150,12 +150,15 @@ export default {
       if (event && (event.code === 4001 || event.reason === 'widgets_disabled')) {
         this.widgetModeEnabled = false;
         this.setData({ emptyText: 'Виджеты выключены · опрос остановлен', state: 'disabled' });
+      } else {
+        this.setData({ emptyText: 'Bridge Lab недоступен · опрос не выполняется', state: 'offline' });
       }
     });
     socket.onError(() => {
       if (this.socket === socket) this.socket = null;
       this.socketConnecting = false;
       this.setData({ emptyText: 'Виджеты выключены · опрос остановлен', state: 'disabled' });
+      this.setData({ emptyText: 'Bridge Lab недоступен · опрос не выполняется', state: 'offline' });
     });
   },
 
