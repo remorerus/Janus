@@ -58,7 +58,7 @@ export default {
   },
 
   connectWidgetSocket() {
-    if (this.socket || this.socketConnecting || !this.widgetAttached) return;
+    if (this.socket || this.socketConnecting || !this.widgetAttached || this.widgetModeEnabled === false) return;
     if (typeof wx === 'undefined' || typeof wx.connectSocket !== 'function') {
       this.setData({ devices: [], emptyText: 'AIUI: WebSocket API недоступен', state: 'offline' });
       return;
@@ -75,36 +75,44 @@ export default {
       if (this.socket !== socket) return;
       let message;
       try { message = JSON.parse(event && event.data); } catch (e) { return; }
+      if (message && message.type === 'widget_mode' && message.enabled === false) {
+        this.widgetModeEnabled = false;
+        if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = null;
+        this.setData({ devices: [], emptyText: 'Виджеты выключены · опрос остановлен', state: 'disabled' });
+        return;
+      }
       if (message && message.type === 'widget_data' && message.topic === 'ping-history') this.applyPayload(message.payload);
       else if (message && message.type === 'widget_error') this.setData({ devices: [], emptyText: 'Bridge Lab: ошибка', state: 'offline' });
     });
-    socket.onClose(() => {
+    socket.onClose((event) => {
       if (this.socket === socket) this.socket = null;
       this.socketConnecting = false;
-      this.scheduleReconnect();
+      if (event && (event.code === 4001 || event.reason === 'widgets_disabled')) {
+        this.widgetModeEnabled = false;
+        this.setData({ devices: [], emptyText: 'Виджеты выключены · опрос остановлен', state: 'disabled' });
+      }
     });
     socket.onError(() => {
       if (this.socket === socket) this.socket = null;
       this.socketConnecting = false;
-      this.scheduleReconnect();
+      this.setData({ devices: [], emptyText: 'Виджеты выключены · опрос остановлен', state: 'disabled' });
     });
   },
 
   scheduleReconnect() {
-    if (!this.widgetAttached || this.reconnectTimer) return;
-    this.reconnectTimer = setTimeout(() => {
-      this.reconnectTimer = null;
-      this.connectWidgetSocket();
-    }, 3000);
+    // No background retry loop: the next widget attachment makes one fresh connection attempt.
   },
 
   onAttach() {
     this.widgetAttached = true;
+    this.widgetModeEnabled = true;
     this.connectWidgetSocket();
   },
 
   onDetach() {
     this.widgetAttached = false;
+    this.widgetModeEnabled = false;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
     const socket = this.socket;
