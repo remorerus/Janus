@@ -61,7 +61,7 @@ public final class MainActivity extends Activity {
         status.setTextSize(13);
         status.setLineSpacing(dp(2), 1.0f);
         status.setPadding(dp(12), dp(10), dp(12), dp(10));
-        status.setText("Запускаю локальную службу…");
+        status.setText("Режим виджетов выключен. Включи его голосовой командой RE:Vision или кнопкой ниже.");
         statusScroll.addView(status);
         LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f);
@@ -91,7 +91,6 @@ public final class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         setContentView(root);
-        startServiceAndCheck();
     }
 
     private GradientDrawable cardBackground() {
