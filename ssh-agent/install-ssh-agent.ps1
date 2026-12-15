@@ -20,14 +20,14 @@ function Get-CatalogValue($Item, [string[]]$Names, $Default = '') {
     return $Default
 }
 
-function Expand-CatalogRows($Node) {
+function Add-CatalogRows($Node, [System.Collections.Generic.List[object]]$Rows) {
     if ($null -eq $Node) { return }
 
-    # Older editors accidentally serialized arrays as objects containing
-    # Count/Length/SyncRoot. Walk both normal catalog wrappers and SyncRoot,
-    # while still collecting each actual command object encountered.
-    if ($Node -is [System.Array]) {
-        foreach ($entry in $Node) { Expand-CatalogRows $entry }
+    # ConvertFrom-Json in Windows PowerShell 5.1 can expose nested serialized
+    # arrays through the array's SyncRoot property. Avoid pipeline output here:
+    # PowerShell automatically enumerates arrays and can collapse nested rows.
+    if ($Node -is [System.Array] -or $Node -is [System.Collections.IList]) {
+        foreach ($entry in $Node) { Add-CatalogRows -Node $entry -Rows $Rows }
         return
     }
 
@@ -36,14 +36,15 @@ function Expand-CatalogRows($Node) {
     $name = [string](Get-CatalogValue $Node @('name', 'Name') '')
     $phrase = [string](Get-CatalogValue $Node @('phrase', 'Phrase') '')
     if (-not [string]::IsNullOrWhiteSpace($name) -and -not [string]::IsNullOrWhiteSpace($phrase)) {
-        Write-Output -NoEnumerate $Node
+        $Rows.Add($Node)
     }
 
-    $commands = Get-CatalogValue $Node @('commands', 'Commands') $null
-    if ($null -ne $commands) { Expand-CatalogRows $commands }
-
-    $syncRoot = Get-CatalogValue $Node @('SyncRoot') $null
-    if ($null -ne $syncRoot) { Expand-CatalogRows $syncRoot }
+    foreach ($wrapperName in @('commands', 'Commands', 'SyncRoot')) {
+        $wrapper = $Node.PSObject.Properties[$wrapperName]
+        if ($null -ne $wrapper -and $null -ne $wrapper.Value) {
+            Add-CatalogRows -Node $wrapper.Value -Rows $Rows
+        }
+    }
 }
 
 function Read-CatalogEntries([string]$Path) {
@@ -51,7 +52,8 @@ function Read-CatalogEntries([string]$Path) {
     $raw = [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8)
     if ([string]::IsNullOrWhiteSpace($raw)) { return @() }
     $parsed = ConvertFrom-Json -InputObject $raw -ErrorAction Stop
-    $rows = @(Expand-CatalogRows $parsed)
+    $rows = New-Object 'System.Collections.Generic.List[object]'
+    Add-CatalogRows -Node $parsed -Rows $rows
     $entries = @()
     foreach ($row in $rows) {
         $name = [string](Get-CatalogValue $row @('name', 'Name') '')
@@ -95,6 +97,7 @@ function Read-CatalogEntries([string]$Path) {
             aliases = @($aliases)
             shell = [string](Get-CatalogValue $row @('shell', 'Shell') 'powershell')
             command = [string](Get-CatalogValue $row @('command', 'Command') '')
+            workingDirectory = [string](Get-CatalogValue $row @('workingDirectory', 'WorkingDirectory') '')
         }
         $entries += [pscustomobject]$entry
     }
@@ -111,7 +114,7 @@ if ($legacyHasData) {
     $seen = @{}
     $allEntries = @($canonicalEntries) + @($legacyEntries)
     foreach ($entry in $allEntries) {
-        $fingerprintSource = @($entry.name, $entry.phrase, $entry.kind, $entry.target, $entry.arguments, $entry.shell, $entry.command, (@($entry.aliases) -join '|')) -join [char]31
+        $fingerprintSource = @($entry.name, $entry.phrase, $entry.kind, $entry.target, $entry.arguments, $entry.shell, $entry.command, $entry.workingDirectory, (@($entry.aliases) -join '|')) -join [char]31
         $bytes = [System.Text.Encoding]::UTF8.GetBytes($fingerprintSource)
         $fingerprint = [Convert]::ToBase64String([System.Security.Cryptography.SHA256]::Create().ComputeHash($bytes))
         if (-not $seen.ContainsKey($fingerprint)) {
