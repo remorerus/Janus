@@ -6,7 +6,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.BroadcastReceiver;
 import android.content.IntentFilter;
-import android.net.Uri;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -14,7 +13,6 @@ import android.graphics.PixelFormat;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
@@ -71,16 +69,11 @@ public final class WifiHudAccessibilityService extends AccessibilityService {
     }
 
     private boolean isWidgetModeEnabled() {
-        try {
-            Bundle state = getContentResolver().call(
-                    Uri.parse("content://com.ymid.wakeonlan.devicemirror/devices"),
-                    "get_widget_monitoring", null, null);
-            return state != null && state.getBoolean("ok", false)
-                    && state.getBoolean("enabled", false);
-        } catch (RuntimeException failure) {
-            Log.w(TAG, "Cannot verify RE:Vision widget mode; keeping HUD OFF", failure);
-            return false;
-        }
+        // LocalBridgeService publishes this app-local flag only after both transports
+        // and the Janus snapshot are confirmed. Never cold-start Janus from the
+        // Accessibility process: all Provider calls are isolated in MirrorConnectorService.
+        return getSharedPreferences("revision_widget_mode", MODE_PRIVATE)
+                .getBoolean("enabled", false);
     }
 
     private void startHud() {
