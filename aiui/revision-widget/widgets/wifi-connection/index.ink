@@ -83,12 +83,15 @@ export default {
       if (event && (event.code === 4001 || event.reason === 'widgets_disabled')) {
         this.widgetModeEnabled = false;
         this.setData({ network: 'Виджеты выключены', gateway: 'ШЛЮЗ —', ping: 'ОПРОС ОСТАНОВЛЕН', state: 'disabled' });
+      } else {
+        this.setData({ network: 'Bridge Lab недоступен', gateway: 'ШЛЮЗ —', ping: 'ОПРОС НЕ ВЫПОЛНЯЕТСЯ', state: 'offline' });
       }
     });
     socket.onError(() => {
       if (this.socket === socket) this.socket = null;
       this.socketConnecting = false;
       this.setData({ network: 'Виджеты выключены', gateway: 'ШЛЮЗ —', ping: 'ОПРОС ОСТАНОВЛЕН', state: 'disabled' });
+      this.setData({ network: 'Bridge Lab недоступен', gateway: 'ШЛЮЗ —', ping: 'ОПРОС НЕ ВЫПОЛНЯЕТСЯ', state: 'offline' });
     });
   },
 
