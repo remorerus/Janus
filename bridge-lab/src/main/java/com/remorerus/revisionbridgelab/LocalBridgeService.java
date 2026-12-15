@@ -21,6 +21,7 @@ import android.net.RouteInfo;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -37,6 +38,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.ServerSocket;
+import android.net.Uri;
 import java.net.Socket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -54,6 +56,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class LocalBridgeService extends Service {
     public static final String ACTION_START = "com.remorerus.revisionbridgelab.START";
+    public static final String ACTION_STOP = "com.remorerus.revisionbridgelab.STOP";
+    public static final String ACTION_WIDGET_MODE_CHANGED = "com.remorerus.revisionbridgelab.WIDGET_MODE_CHANGED";
+    public static final String EXTRA_WIDGET_MODE_ENABLED = "enabled";
     public static final String LAB_TOKEN = "revision-lab-only";
     private static final int WS_PORT = 38765;
     private static final int HTTP_PORT = 38764;
@@ -101,50 +106,120 @@ public final class LocalBridgeService extends Service {
     private volatile boolean listening;
     private volatile boolean serverStarting;
     private volatile boolean destroyed;
+    private volatile boolean subsystemStarted;
     private volatile int recoveryAttempt;
     private volatile long lastPreHandshakeErrLog;
 
     @Override public void onCreate() {
         super.onCreate();
-        startedAt = System.currentTimeMillis();
-
-        // Promote the service immediately. Database/provider initialization and the
-        // first mirror sync must never consume Android's foreground-service deadline.
+        BridgeDiag.init(this);
         createChannel();
         Notification n = new Notification.Builder(this, CHANNEL)
                 .setContentTitle("RE:Vision Bridge Lab")
-                .setContentText("Локальный канал управления активен")
+                .setContentText("Подготовка подсистемы виджетов")
                 .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
                 .setOngoing(true).build();
         startForeground(WS_PORT, n);
+        BridgeDiag.log("SERVICE_CREATE", "waitingForExplicitWidgetModeCommand=true");
+    }
 
-        BridgeDiag.init(this);
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        String action = intent == null ? null : intent.getAction();
+        BridgeDiag.log("SERVICE_START_INTENT", "action=" + action + " flags=" + flags
+                + " startId=" + startId + " active=" + subsystemStarted);
+        if (ACTION_STOP.equals(action) || action == null) {
+            stopSelfResult(startId);
+            return START_NOT_STICKY;
+        }
+        if (!ACTION_START.equals(action)) {
+            BridgeDiag.log("SERVICE_START_REJECTED", "unknown action=" + action);
+            stopSelfResult(startId);
+            return START_NOT_STICKY;
+        }
+        try {
+            startWidgetSubsystem();
+            if (widgetDeviceMonitor != null) widgetDeviceMonitor.refreshNow();
+        } catch (Throwable failure) {
+            BridgeDiag.log("WIDGET_MODE_START_FAILED", failure.getClass().getSimpleName()
+                    + ":" + String.valueOf(failure.getMessage()));
+            stopSelfResult(startId);
+        }
+        return START_NOT_STICKY;
+    }
+
+    private synchronized void startWidgetSubsystem() {
+        if (subsystemStarted) {
+            BridgeDiag.log("WIDGET_MODE_START_IGNORED", "already active; no duplicate workers");
+            return;
+        }
+        destroyed = false;
+        startedAt = System.currentTimeMillis();
+        BridgeDiag.registerSystemObservers(this);
         BridgeDiag.startHeartbeat();
         BridgeDiag.setServiceAlive(true);
-        BridgeDiag.log("SERVICE_CREATE", "startedAt=" + startedAt);
         try { screenReceiver = BridgeDiag.registerScreen(this); }
         catch (RuntimeException e) { BridgeDiag.log("SCREEN_RECEIVER_ERROR", String.valueOf(e)); }
+
+        Bundle mode = new Bundle();
+        mode.putBoolean("enabled", true);
+        Bundle mirror = getContentResolver().call(
+                Uri.parse("content://com.ymid.wakeonlan.devicemirror/devices"),
+                "set_widget_monitoring", null, mode);
+        if (mirror == null || !mirror.getBoolean("ok", false)
+                || !mirror.getBoolean("enabled", false)) {
+            throw new IllegalStateException("RE:Vision device mirror did not accept widget monitoring start");
+        }
 
         widgetDeviceMonitor = new WidgetDeviceMonitor(this);
         widgetDeviceMonitor.start();
         startServer();
         startHttpServer();
+        recoveryHandler.removeCallbacks(watchdogRunnable);
         recoveryHandler.postDelayed(watchdogRunnable, WATCHDOG_INTERVAL_MS);
+        subsystemStarted = true;
+        sendWidgetModeChanged(true);
+        BridgeDiag.log("WIDGET_MODE_ON", "HTTP=" + HTTP_PORT + " WS=" + WS_PORT);
     }
 
-    @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        BridgeDiag.log("SERVICE_START_INTENT", "action=" + (intent == null ? "null-intent(restart)" : intent.getAction())
-                + " flags=" + flags + " startId=" + startId + " listening=" + listening
-                + " serverObject=" + (server != null) + " starting=" + serverStarting);
-        // LOCKED_BOOT may have started the service before credential-protected Room data
-        // was available. BOOT_COMPLETED / USER_UNLOCKED starts it again; refresh the Janus
-        // mirror immediately instead of waiting for the 60-second periodic poll.
-        if (widgetDeviceMonitor != null) widgetDeviceMonitor.refreshNow();
+    private void setMirrorMonitoring(boolean enabled) {
+        try {
+            Bundle mode = new Bundle();
+            mode.putBoolean("enabled", enabled);
+            Bundle result = getContentResolver().call(
+                    Uri.parse("content://com.ymid.wakeonlan.devicemirror/devices"),
+                    "set_widget_monitoring", null, mode);
+            BridgeDiag.log("DEVICE_MIRROR_MODE", "enabled=" + enabled
+                    + " accepted=" + (result != null && result.getBoolean("ok", false)));
+        } catch (Throwable failure) {
+            BridgeDiag.log("DEVICE_MIRROR_MODE_ERROR", "enabled=" + enabled
+                    + " type=" + failure.getClass().getSimpleName());
+        }
+    }
 
-        // Re-enter the guarded startup path; stale object/start states are handled below.
-        startServer();
-        startHttpServer();
-        return START_STICKY;
+    private void sendWidgetModeChanged(boolean enabled) {
+        Intent changed = new Intent(ACTION_WIDGET_MODE_CHANGED);
+        changed.setPackage(getPackageName());
+        changed.putExtra(EXTRA_WIDGET_MODE_ENABLED, enabled);
+        sendBroadcast(changed);
+    }
+
+    private void notifyWidgetClientsDisabled() {
+        WebSocketServer current = server;
+        if (current == null) return;
+        JSONObject notice = new JSONObject();
+        try {
+            notice.put("type", "widget_mode");
+            notice.put("enabled", false);
+            notice.put("reason", "widgets_disabled");
+        } catch (Exception ignored) { }
+        for (WebSocket connection : current.connections()) {
+            if (connection == null || !connection.isOpen()
+                    || !"client".equals(connection.getAttachment())) continue;
+            try {
+                connection.send(notice.toString());
+                connection.close(4001, "widgets_disabled");
+            } catch (RuntimeException ignored) { }
+        }
     }
 
     private synchronized void startServer() {
@@ -728,12 +803,18 @@ public final class LocalBridgeService extends Service {
 
     @Override public void onDestroy() {
         BridgeDiag.log("SERVICE_DESTROY", "listening=" + listening + " serverObject=" + (server != null));
+        if (subsystemStarted) {
+            sendWidgetModeChanged(false);
+            notifyWidgetClientsDisabled();
+            setMirrorMonitoring(false);
+        }
         BridgeDiag.setServiceAlive(false);
         if (screenReceiver != null) {
             try { unregisterReceiver(screenReceiver); } catch (RuntimeException ignored) {}
             screenReceiver = null;
         }
         destroyed = true;
+        subsystemStarted = false;
         recoveryHandler.removeCallbacks(restartServerRunnable);
         ServerSocket widgetSocket = httpServerSocket;
         httpServerSocket = null;
@@ -755,6 +836,8 @@ public final class LocalBridgeService extends Service {
             try { server.stop(1000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             server = null;
         }
+        BridgeDiag.stopHeartbeat();
+        BridgeDiag.unregisterSystemObservers();
         stopForeground(true);
         super.onDestroy();
     }
