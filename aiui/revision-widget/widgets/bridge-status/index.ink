@@ -126,6 +126,7 @@ export default {
       if (this.socket !== socket) return;
       this.socketConnecting = false;
       this.reconnectDelay = 5000;
+      this.socketSubscribed = false;
     });
     socket.onMessage((event) => {
       if (this.socket !== socket) return;
@@ -133,11 +134,12 @@ export default {
       try { message = JSON.parse(event && event.data); } catch (e) { return; }
       if (message && message.type === 'widget_mode') {
         const enabled = message.enabled === true;
-        const wasEnabled = this.widgetModeEnabled === true;
         this.widgetModeEnabled = enabled;
-        if (enabled && !wasEnabled && this.socket === socket) {
+        if (enabled && !this.socketSubscribed && this.socket === socket) {
+          this.socketSubscribed = true;
           socket.send(JSON.stringify({ type: 'widget_subscribe', topic: 'dashboard' }));
         }
+        if (!enabled) this.socketSubscribed = false;
         if (!enabled && this.reconnectTimer) clearTimeout(this.reconnectTimer);
         if (!enabled) this.reconnectTimer = null;
         return;
@@ -156,6 +158,7 @@ export default {
     socket.onError(() => {
       if (this.socket === socket) this.socket = null;
       this.socketConnecting = false;
+      this.socketSubscribed = false;
       if (this.widgetModeEnabled !== false) this.scheduleReconnect();
     });
   },
@@ -185,6 +188,7 @@ export default {
     const socket = this.socket;
     this.socket = null;
     this.socketConnecting = false;
+    this.socketSubscribed = false;
     if (socket) socket.close();
   },
 
