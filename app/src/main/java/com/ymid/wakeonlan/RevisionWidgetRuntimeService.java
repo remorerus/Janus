@@ -269,6 +269,8 @@ public final class RevisionWidgetRuntimeService extends Service {
     private void requestMirrorMonitoringStart() {
         if (destroyed || !subsystemStarted || !mirrorMonitoringRequested
                 || mirrorMonitoringReady || !mirrorCallInFlight.compareAndSet(false, true)) return;
+        mirrorLeaseMayExist = true;
+        mirrorMonitoringStopped = false;
 
         Thread attempt = new Thread(() -> {
             boolean accepted = false;
