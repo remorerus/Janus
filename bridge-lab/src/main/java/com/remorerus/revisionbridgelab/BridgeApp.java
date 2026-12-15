@@ -18,8 +18,6 @@ public final class BridgeApp extends Application
     @Override public void onCreate() {
         super.onCreate();
         BridgeDiag.init(this);
-        BridgeDiag.registerSystemObservers(this);
-        BridgeDiag.startHeartbeat();
         registerActivityLifecycleCallbacks(this);
         registerComponentCallbacks(this);
     }
