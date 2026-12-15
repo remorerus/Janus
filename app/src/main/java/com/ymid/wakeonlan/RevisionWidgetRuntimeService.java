@@ -131,7 +131,7 @@ public final class RevisionWidgetRuntimeService extends Service {
         mirrorProviderClient = new MirrorProviderClient(this);
         createChannel();
         Notification n = new Notification.Builder(this, CHANNEL)
-                .setContentTitle("RE:Vision RE:Vision Widget Runtime")
+                .setContentTitle("RE:Vision · виджеты")
                 .setContentText("Подготовка подсистемы виджетов")
                 .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
                 .setOngoing(true).build();
