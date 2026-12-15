@@ -193,7 +193,7 @@ final class WidgetDeviceMonitor {
             BridgeDiag.log("DEVICE_MIRROR_SYNC_ERROR", error.getClass().getSimpleName()
                     + " message=" + String.valueOf(error.getMessage()));
             Log.e(TAG, "Janus device mirror unavailable; retaining last snapshot", error);
-            if (started.get() && snapshot == null && initialRetryPending.compareAndSet(false, true)) {
+            if (started.get() && !isReady() && initialRetryPending.compareAndSet(false, true)) {
                 worker.schedule(() -> {
                     initialRetryPending.set(false);
                     refreshFromJanus();
