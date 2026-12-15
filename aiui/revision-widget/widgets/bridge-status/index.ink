@@ -151,7 +151,7 @@ export default {
     socket.onClose(() => {
       if (this.socket === socket) this.socket = null;
       this.socketConnecting = false;
-      if (this.widgetModeEnabled !== false) this.scheduleReconnect();
+      this.scheduleReconnect();
     });
     socket.onError(() => {
       if (this.socket === socket) this.socket = null;
@@ -161,13 +161,13 @@ export default {
   },
 
   scheduleReconnect() {
-    if (!this.widgetAttached || this.widgetModeEnabled === false || this.reconnectTimer) return;
+    if (!this.widgetAttached || this.reconnectTimer) return;
     const delay = this.reconnectDelay || 5000;
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
-      if (this.widgetAttached && this.widgetModeEnabled !== false) this.connectWidgetSocket();
+      if (this.widgetAttached) this.connectWidgetSocket();
     }, delay);
-    this.reconnectDelay = Math.min(delay * 2, 30000);
+    this.reconnectDelay = Math.min(delay * 2, 15000);
   },
 
   onAttach() {
