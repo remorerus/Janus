@@ -48,8 +48,12 @@ public final class DeviceMirrorBackgroundMonitor {
     private static final AtomicBoolean NETWORK_CALLBACK_REGISTERED = new AtomicBoolean(false);
     private static final Object NETWORK_REFRESH_LOCK = new Object();
     private static volatile LiveData<List<Device>> devicesLiveData;
+    private static volatile Observer<List<Device>> devicesObserver;
+    private static volatile ConnectivityManager connectivityManager;
+    private static volatile ConnectivityManager.NetworkCallback networkCallback;
     private static volatile List<Device> latestDevices = Collections.emptyList();
     private static ScheduledFuture<?> pendingNetworkRefresh;
+    private static ScheduledFuture<?> pendingAttachRetry;
 
     private DeviceMirrorBackgroundMonitor() { }
 
@@ -57,6 +61,7 @@ public final class DeviceMirrorBackgroundMonitor {
         if (context == null || !START_REQUESTED.compareAndSet(false, true)) return;
         Context appContext = context.getApplicationContext();
         STARTER.execute(() -> {
+            if (!START_REQUESTED.get()) return;
             registerNetworkCallback(appContext);
             attach(appContext);
         });
@@ -88,6 +93,8 @@ public final class DeviceMirrorBackgroundMonitor {
         };
 
         try {
+            connectivityManager = manager;
+            networkCallback = callback;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 manager.registerDefaultNetworkCallback(callback);
             } else {
@@ -107,8 +114,10 @@ public final class DeviceMirrorBackgroundMonitor {
      */
     private static void requestNetworkRefresh(Context context, String reason) {
         synchronized (NETWORK_REFRESH_LOCK) {
+            if (!START_REQUESTED.get()) return;
             if (pendingNetworkRefresh != null) pendingNetworkRefresh.cancel(false);
             pendingNetworkRefresh = STARTER.schedule(() -> {
+                if (!START_REQUESTED.get()) return;
                 List<Device> snapshot = latestDevices;
                 if (snapshot.isEmpty()) {
                     Log.d(TAG, "Network changed (" + reason + "); no mirrored devices yet");
@@ -122,19 +131,23 @@ public final class DeviceMirrorBackgroundMonitor {
     }
 
     private static void attach(Context context) {
-        if (devicesLiveData != null) return;
+        if (!START_REQUESTED.get() || devicesLiveData != null) return;
         try {
             LiveData<List<Device>> source =
                     DeviceRepository.getInstance(context).getAllAsObservable();
-            Observer<List<Device>> observer = devices -> syncDevices(context, devices);
+            Observer<List<Device>> observer = devices -> {
+                if (START_REQUESTED.get()) syncDevices(context, devices);
+            };
             MAIN.post(() -> {
-                if (devicesLiveData != null) return;
+                if (!START_REQUESTED.get() || devicesLiveData != null) return;
                 try {
                     devicesLiveData = source;
+                    devicesObserver = observer;
                     source.observeForever(observer);
                     Log.i(TAG, "Background Device Mirror monitor attached without opening Activity");
                 } catch (RuntimeException failure) {
                     devicesLiveData = null;
+                    devicesObserver = null;
                     Log.e(TAG, "Unable to attach background device observer; retrying", failure);
                     retryAttach(context);
                 }
@@ -146,15 +159,55 @@ public final class DeviceMirrorBackgroundMonitor {
     }
 
     private static void retryAttach(Context context) {
-        STARTER.schedule(() -> attach(context), 5L, TimeUnit.SECONDS);
+        if (!START_REQUESTED.get()) return;
+        pendingAttachRetry = STARTER.schedule(() -> {
+            if (START_REQUESTED.get()) attach(context);
+        }, 5L, TimeUnit.SECONDS);
     }
 
     private static void retrySync(Context context, List<Device> devices) {
-        STARTER.schedule(() -> MAIN.post(() -> syncDevices(context, devices)),
-                5L, TimeUnit.SECONDS);
+        if (!START_REQUESTED.get()) return;
+        STARTER.schedule(() -> {
+            if (START_REQUESTED.get()) MAIN.post(() -> syncDevices(context, devices));
+        }, 5L, TimeUnit.SECONDS);
+    }
+
+    public static void stop(Context context) {
+        if (!START_REQUESTED.getAndSet(false)) return;
+        synchronized (NETWORK_REFRESH_LOCK) {
+            if (pendingNetworkRefresh != null) pendingNetworkRefresh.cancel(false);
+            pendingNetworkRefresh = null;
+            if (pendingAttachRetry != null) pendingAttachRetry.cancel(false);
+            pendingAttachRetry = null;
+        }
+        ConnectivityManager manager = connectivityManager;
+        ConnectivityManager.NetworkCallback callback = networkCallback;
+        connectivityManager = null;
+        networkCallback = null;
+        if (manager != null && callback != null) {
+            try { manager.unregisterNetworkCallback(callback); }
+            catch (RuntimeException ignored) { }
+        }
+        LiveData<List<Device>> source = devicesLiveData;
+        Observer<List<Device>> observer = devicesObserver;
+        devicesLiveData = null;
+        devicesObserver = null;
+        if (source != null && observer != null) {
+            MAIN.post(() -> source.removeObserver(observer));
+        }
+        latestDevices = Collections.emptyList();
+        try {
+            StatusTesterPool pool = PingStatusTesterPool.getInstance(
+                    context == null ? null : context.getApplicationContext());
+            pool.stopAllForType(StatusTestType.MIRROR);
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "Could not cancel mirror-only ping jobs", failure);
+        }
+        Log.i(TAG, "Background Device Mirror monitor stopped; MIRROR jobs cancelled");
     }
 
     private static void syncDevices(Context context, List<Device> devices) {
+        if (!START_REQUESTED.get()) return;
         try {
             latestDevices = devices == null
                     ? Collections.emptyList() : new ArrayList<>(devices);
