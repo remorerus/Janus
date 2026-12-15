@@ -170,13 +170,13 @@ public final class LocalBridgeService extends Service {
             throw new IllegalStateException("RE:Vision device mirror did not accept widget monitoring start");
         }
 
+        subsystemStarted = true;
         widgetDeviceMonitor = new WidgetDeviceMonitor(this);
         widgetDeviceMonitor.start();
         startServer();
         startHttpServer();
         recoveryHandler.removeCallbacks(watchdogRunnable);
         recoveryHandler.postDelayed(watchdogRunnable, WATCHDOG_INTERVAL_MS);
-        subsystemStarted = true;
         sendWidgetModeChanged(true);
         BridgeDiag.log("WIDGET_MODE_ON", "HTTP=" + HTTP_PORT + " WS=" + WS_PORT);
     }
