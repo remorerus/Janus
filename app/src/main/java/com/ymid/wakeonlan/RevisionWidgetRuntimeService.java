@@ -88,6 +88,7 @@ public final class RevisionWidgetRuntimeService extends Service {
     private final AtomicBoolean mirrorStopInFlight = new AtomicBoolean(false);
     private volatile boolean mirrorMonitoringRequested;
     private volatile boolean mirrorMonitoringReady;
+    private volatile boolean mirrorMonitoringStopped = true;
     private volatile boolean mirrorLeaseMayExist;
     private volatile boolean widgetClientsEnabled;
     private final Runnable enableWidgetClientsRunnable = this::maybeEnableWidgetClients;
@@ -240,6 +241,7 @@ public final class RevisionWidgetRuntimeService extends Service {
         startedAt = System.currentTimeMillis();
         mirrorMonitoringRequested = true;
         mirrorMonitoringReady = false;
+        mirrorMonitoringStopped = false;
         mirrorRetryAttempt = 0;
         BridgeDiag.registerSystemObservers(this);
         BridgeDiag.startHeartbeat();
@@ -360,24 +362,31 @@ public final class RevisionWidgetRuntimeService extends Service {
         recoveryHandler.removeCallbacks(mirrorRetryRunnable);
         // Do not cold-start Janus merely because an inactive RE:Vision Widget Runtime service
         // is being destroyed. Release only a lease that may actually exist.
-        if (!mirrorLeaseMayExist && !mirrorCallInFlight.get()) return;
+        if (!mirrorLeaseMayExist && !mirrorCallInFlight.get()) {
+            mirrorMonitoringStopped = true;
+            return;
+        }
         if (!mirrorStopInFlight.compareAndSet(false, true)) return;
+        mirrorMonitoringStopped = false;
         Thread stop = new Thread(() -> {
+            boolean confirmed = false;
             try {
                 Bundle mode = new Bundle();
                 mode.putBoolean("enabled", false);
                 Bundle result = mirrorProviderClient.call(
                         "set_widget_monitoring", null, mode, 12000L);
-                BridgeDiag.log("DEVICE_MIRROR_MODE", "enabled=false accepted="
-                        + result.getBoolean("ok", false));
+                confirmed = result.getBoolean("ok", false)
+                        && !result.getBoolean("enabled", true);
+                BridgeDiag.log("DEVICE_MIRROR_MODE", "enabled=false accepted=" + confirmed);
             } catch (Throwable failure) {
                 BridgeDiag.log("DEVICE_MIRROR_MODE_ERROR", "enabled=false type="
                         + failure.getClass().getSimpleName());
             } finally {
-                mirrorLeaseMayExist = false;
+                mirrorMonitoringStopped = confirmed && !mirrorCallInFlight.get();
+                mirrorLeaseMayExist = !mirrorMonitoringStopped;
                 mirrorStopInFlight.set(false);
             }
-        }, "revision-lab-device-mirror-stop");
+        }, "revision-widget-device-mirror-stop");
         stop.setDaemon(true);
         stop.start();
     }
@@ -600,6 +609,7 @@ public final class RevisionWidgetRuntimeService extends Service {
         conn.send(ack.toString());
 
         ScheduledFuture<?> task = widgetPushExecutor.scheduleAtFixedRate(() -> {
+            if (!widgetClientsEnabled || !subsystemStarted) return;
             if (!conn.isOpen()) {
                 ScheduledFuture<?> current = widgetSubscriptions.remove(conn);
                 if (current != null) current.cancel(false);
@@ -626,7 +636,9 @@ public final class RevisionWidgetRuntimeService extends Service {
                 message.put("type", "widget_data");
                 message.put("topic", topic);
                 message.put("payload", payload);
-                if (conn.isOpen()) conn.send(message.toString());
+                if (widgetClientsEnabled && subsystemStarted && conn.isOpen()) {
+                    conn.send(message.toString());
+                }
                 BridgeDiag.log("WS_WIDGET_PUSH", "topic=" + topic + " ok=" + payload.optBoolean("ok"));
             } catch (Exception error) {
                 try {
@@ -733,6 +745,9 @@ public final class RevisionWidgetRuntimeService extends Service {
                     body.put("webSocketReady", listening);
                     body.put("providerLeaseReady", providerLeaseReady);
                     body.put("mirrorReady", mirrorReady);
+                    body.put("mirrorStopped", mirrorMonitoringStopped);
+                    body.put("mirrorStopInFlight", mirrorStopInFlight.get());
+                    body.put("mirrorStartInFlight", mirrorCallInFlight.get());
                     body.put("httpPort", HTTP_PORT);
                     body.put("webSocketPort", WS_PORT);
                     break;
