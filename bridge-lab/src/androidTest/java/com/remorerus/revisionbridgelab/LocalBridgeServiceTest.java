@@ -242,7 +242,10 @@ public final class LocalBridgeServiceTest {
                 .setAction(LocalBridgeService.ACTION_START);
         context.startForegroundService(service);
         try {
-            assertTrue("Bridge Lab HTTP listener did not start", waitForHttpHealth());
+            assertTrue("Bridge Lab HTTP listener did not start independently of Janus",
+                    waitForHttpHealth());
+            assertTrue("Janus DeviceMirrorProvider did not become ready after cold start",
+                    waitForMirrorReady());
             org.json.JSONObject dashboard = readWidgetSocketPayload("dashboard");
             assertTrue("dashboard payload: " + dashboard, dashboard.optBoolean("ok"));
             assertEquals("Janus", dashboard.optString("source"));
@@ -346,6 +349,37 @@ public final class LocalBridgeServiceTest {
     private static Activity launchForegroundHost(Context context) {
         Intent launch = new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         return InstrumentationRegistry.getInstrumentation().startActivitySync(launch);
+    }
+
+    private static boolean waitForMirrorReady() throws Exception {
+        long deadline = System.currentTimeMillis() + 30000L;
+        while (System.currentTimeMillis() < deadline) {
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL("http://127.0.0.1:38764/health").openConnection();
+                connection.setConnectTimeout(500);
+                connection.setReadTimeout(1000);
+                if (connection.getResponseCode() == 200) {
+                    try (java.io.InputStream input = connection.getInputStream();
+                         java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream()) {
+                        byte[] buffer = new byte[512];
+                        int count;
+                        while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                        org.json.JSONObject health = new org.json.JSONObject(
+                                new String(output.toByteArray(), StandardCharsets.UTF_8));
+                        if (health.optBoolean("webSocketReady")
+                                && health.optBoolean("providerLeaseReady")
+                                && health.optBoolean("mirrorReady")) return true;
+                    }
+                }
+            } catch (Exception ignored) {
+                // Keep waiting while the cold-start Provider is being created/retried.
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+            Thread.sleep(250L);
+        }
+        return false;
     }
 
     private static boolean waitForHttpHealth() throws Exception {
