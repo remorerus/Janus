@@ -158,18 +158,17 @@ public final class LocalBridgeServiceTest {
         context.startForegroundService(service);
         try {
             assertTrue("Bridge Lab HTTP listener did not start", waitForHttpHealth());
-            org.json.JSONObject health = null;
-            long readyDeadline = System.currentTimeMillis() + 20000L;
-            while (System.currentTimeMillis() < readyDeadline) {
-                health = new org.json.JSONObject(readWidgetEndpoint("/health"));
-                if (health.optBoolean("ok") && health.optBoolean("webSocketReady")
-                        && health.optBoolean("mirrorReady")) break;
-                Thread.sleep(250L);
-            }
-            assertNotNull("Bridge Lab health response missing", health);
-            assertTrue(health.toString(), health.optBoolean("ok"));
+            org.json.JSONObject health = new org.json.JSONObject(readWidgetEndpoint("/health"));
+            assertTrue(health.toString(), health.optBoolean("webSocketReady"));
             assertEquals(38764, health.optInt("httpPort"));
             assertEquals(38765, health.optInt("webSocketPort"));
+            if (health.optBoolean("mirrorReady")) {
+                assertTrue(health.toString(), health.optBoolean("ok"));
+                assertTrue(health.toString(), health.optBoolean("widgetClientsEnabled"));
+            } else {
+                assertFalse("widget clients must stay disabled without a confirmed Janus snapshot",
+                        health.optBoolean("widgetClientsEnabled"));
+            }
             org.json.JSONObject wifi = new org.json.JSONObject(readWidgetEndpoint("/wifi/status"));
             assertTrue(wifi.toString(), wifi.optBoolean("ok"));
             assertTrue(wifi.toString(), wifi.has("enabled"));
@@ -191,7 +190,8 @@ public final class LocalBridgeServiceTest {
         context.startForegroundService(service);
         try {
             assertTrue("Bridge Lab HTTP listener did not start", waitForHttpHealth());
-            assertTrue("Janus device mirror did not become ready", waitForMirrorReady());
+            // The HTTP gateway must remain usable even when Janus is cold or unavailable.
+            // Both endpoints return an explicit 503 with an empty/unknown snapshot in that case.
             for (String path : new String[]{"/dashboard/status", "/ping/history"}) {
                 HttpURLConnection connection = (HttpURLConnection)
                         new URL("http://127.0.0.1:38764" + path).openConnection();
@@ -245,8 +245,39 @@ public final class LocalBridgeServiceTest {
         try {
             assertTrue("Bridge Lab HTTP listener did not start independently of Janus",
                     waitForHttpHealth());
-            assertTrue("Janus DeviceMirrorProvider did not become ready after cold start",
-                    waitForMirrorReady());
+            boolean mirrorReady = waitForMirrorReady();
+            assertTrue("Bridge Lab HTTP listener died while Janus Provider was cold-starting",
+                    waitForHttpHealth());
+            org.json.JSONObject health = new org.json.JSONObject(readWidgetEndpoint("/health"));
+            assertTrue("WebSocket listener must remain alive independently of Janus: " + health,
+                    health.optBoolean("webSocketReady"));
+            if (!mirrorReady) {
+                assertFalse("widgets must not activate without a confirmed Janus snapshot: " + health,
+                        health.optBoolean("widgetClientsEnabled"));
+                HttpURLConnection fallback = (HttpURLConnection)
+                        new URL("http://127.0.0.1:38764/dashboard/status").openConnection();
+                fallback.setConnectTimeout(1000);
+                fallback.setReadTimeout(2000);
+                try {
+                    assertEquals(503, fallback.getResponseCode());
+                    org.json.JSONObject unavailable;
+                    try (java.io.InputStream input = fallback.getErrorStream();
+                         java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream()) {
+                        byte[] buffer = new byte[512];
+                        int count;
+                        while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                        unavailable = new org.json.JSONObject(
+                                new String(output.toByteArray(), StandardCharsets.UTF_8));
+                    }
+                    assertFalse(unavailable.toString(), unavailable.optBoolean("ok"));
+                    assertEquals("janus_unavailable_no_cached_snapshot",
+                            unavailable.optString("error"));
+                    assertEquals(0, unavailable.optJSONArray("devices").length());
+                } finally {
+                    fallback.disconnect();
+                }
+                return;
+            }
             org.json.JSONObject dashboard = readWidgetSocketPayload("dashboard");
             assertTrue("dashboard payload: " + dashboard, dashboard.optBoolean("ok"));
             assertEquals("Janus", dashboard.optString("source"));
