@@ -152,8 +152,11 @@ public final class RevisionWidgetRuntimeService extends Service {
             return START_STICKY;
         }
         if (action == null) {
-            // START_STICKY recovery: restore only the low-activity control plane.
-            startControlPlane();
+            // Restore the last requested mode after Android recreates this foreground service.
+            boolean wasEnabled = getSharedPreferences("revision_widget_mode", MODE_PRIVATE)
+                    .getBoolean("enabled", false);
+            if (wasEnabled) startWidgetSubsystem();
+            else startControlPlane();
             return START_STICKY;
         }
         if (!ACTION_START.equals(action)) {
@@ -169,7 +172,7 @@ public final class RevisionWidgetRuntimeService extends Service {
                     + ":" + String.valueOf(failure.getMessage()));
             stopSelfResult(startId);
         }
-        return START_NOT_STICKY;
+        return START_STICKY;
     }
 
     private synchronized void startControlPlane() {
