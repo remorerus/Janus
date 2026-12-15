@@ -87,6 +87,7 @@ public final class RevisionWidgetRuntimeService extends Service {
     private final AtomicBoolean mirrorCallInFlight = new AtomicBoolean(false);
     private final AtomicBoolean mirrorStopRequestedAfterStart = new AtomicBoolean(false);
     private final AtomicBoolean mirrorStopInFlight = new AtomicBoolean(false);
+    private final AtomicBoolean mirrorStartRequestedAfterStop = new AtomicBoolean(false);
     private volatile boolean mirrorMonitoringRequested;
     private volatile boolean mirrorMonitoringReady;
     private volatile boolean mirrorMonitoringStopped = true;
@@ -270,8 +271,12 @@ public final class RevisionWidgetRuntimeService extends Service {
     }
 
     private void requestMirrorMonitoringStart() {
-        if (destroyed || !subsystemStarted || !mirrorMonitoringRequested
-                || mirrorMonitoringReady || !mirrorCallInFlight.compareAndSet(false, true)) return;
+        if (destroyed || !subsystemStarted || !mirrorMonitoringRequested) return;
+        if (mirrorStopInFlight.get()) {
+            mirrorStartRequestedAfterStop.set(true);
+            return;
+        }
+        if (mirrorMonitoringReady || !mirrorCallInFlight.compareAndSet(false, true)) return;
         mirrorLeaseMayExist = true;
         mirrorMonitoringStopped = false;
 
@@ -409,6 +414,10 @@ public final class RevisionWidgetRuntimeService extends Service {
                 mirrorMonitoringStopped = confirmed && !mirrorCallInFlight.get();
                 mirrorLeaseMayExist = !mirrorMonitoringStopped;
                 mirrorStopInFlight.set(false);
+                if (mirrorStartRequestedAfterStop.getAndSet(false)
+                        && mirrorMonitoringRequested && subsystemStarted && !destroyed) {
+                    requestMirrorMonitoringStart();
+                }
             }
         }, "revision-widget-device-mirror-stop");
         stop.setDaemon(true);
