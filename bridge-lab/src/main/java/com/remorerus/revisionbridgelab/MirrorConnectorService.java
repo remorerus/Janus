@@ -8,6 +8,7 @@ import android.os.IBinder;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Isolated process boundary for Janus ContentProvider calls. A Provider cold-start
@@ -15,12 +16,16 @@ import java.util.concurrent.Executors;
  */
 public final class MirrorConnectorService extends Service {
     private final ExecutorService calls = Executors.newCachedThreadPool();
+    private final AtomicInteger pendingCalls = new AtomicInteger();
+    private volatile int latestStartId;
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null || !MirrorProviderClient.ACTION_CALL.equals(intent.getAction())) {
             stopSelfResult(startId);
             return START_NOT_STICKY;
         }
+        latestStartId = startId;
+        pendingCalls.incrementAndGet();
         final long requestId = intent.getLongExtra(MirrorProviderClient.EXTRA_REQUEST_ID, -1L);
         final String method = intent.getStringExtra(MirrorProviderClient.EXTRA_METHOD);
         final String argument = intent.getStringExtra(MirrorProviderClient.EXTRA_ARGUMENT);
@@ -51,7 +56,7 @@ public final class MirrorConnectorService extends Service {
                         .putExtra(MirrorProviderClient.EXTRA_RESPONSE, response);
                 sendBroadcast(result);
             }
-            stopSelfResult(startId);
+            if (pendingCalls.decrementAndGet() == 0) stopSelfResult(latestStartId);
         });
         return START_NOT_STICKY;
     }
