@@ -3,6 +3,8 @@ package com.remorerus.revisionbridgelab;
 import android.accessibilityservice.AccessibilityService;
 import android.content.Context;
 import android.content.Intent;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -42,6 +44,7 @@ public final class WifiHudAccessibilityService extends AccessibilityService {
     private volatile WebSocketClient wifiSocket;
     private long reconnectDelayMs = 3000L;
     private String homePackage, lastForegroundPackage;
+    private BroadcastReceiver widgetModeReceiver;
     private final Runnable reconnect = this::connectToBridgeLab;
     private final Runnable visibilityRefresh = () -> {
         String foreground = lastForegroundPackage;
@@ -51,23 +54,58 @@ public final class WifiHudAccessibilityService extends AccessibilityService {
     };
     @Override public void onServiceConnected() {
         super.onServiceConnected();
+        widgetModeReceiver = new BroadcastReceiver() {
+            @Override public void onReceive(Context context, Intent intent) {
+                boolean enabled = intent != null && intent.getBooleanExtra(
+                        LocalBridgeService.EXTRA_WIDGET_MODE_ENABLED, false);
+                if (enabled) startHud(); else stopHud();
+            }
+        };
+        IntentFilter filter = new IntentFilter(LocalBridgeService.ACTION_WIDGET_MODE_CHANGED);
+        registerReceiver(widgetModeReceiver, filter);
+        if (isWidgetModeEnabled()) startHud();
+        else stopHud();
+    }
+
+    private boolean isWidgetModeEnabled() {
+        return getSharedPreferences("revision_widget_mode", MODE_PRIVATE)
+                .getBoolean("enabled", false);
+    }
+
+    private void startHud() {
+        if (serviceActive) return;
+        serviceActive = true;
         resolveHomePackage();
         createHud();
         scheduleVisibility(null);
-        serviceActive = true;
         connectToBridgeLab();
-        Log.i(TAG, "Wi-Fi HUD connected; data source=Bridge Lab WebSocket 127.0.0.1:38765");
+        Log.i(TAG, "Wi-Fi HUD active because unified widget mode is ON");
     }
+
+    private void unregisterWidgetModeReceiver() {
+        if (widgetModeReceiver == null) return;
+        try { unregisterReceiver(widgetModeReceiver); } catch (RuntimeException ignored) { }
+        widgetModeReceiver = null;
+    }
+
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event == null) return;
+        if (!serviceActive || event == null) return;
         int type = event.getEventType();
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 || type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
             scheduleVisibility(event.getPackageName());
     }
     @Override public void onInterrupt() { Log.w(TAG, "Accessibility events interrupted"); }
-    @Override public boolean onUnbind(Intent intent) { stopHud(); return super.onUnbind(intent); }
-    @Override public void onDestroy() { stopHud(); super.onDestroy(); }
+    @Override public boolean onUnbind(Intent intent) {
+        unregisterWidgetModeReceiver();
+        stopHud();
+        return super.onUnbind(intent);
+    }
+    @Override public void onDestroy() {
+        unregisterWidgetModeReceiver();
+        stopHud();
+        super.onDestroy();
+    }
 
     private int dp(float value) { return Math.round(value * getResources().getDisplayMetrics().density); }
 
