@@ -224,6 +224,9 @@ public final class DeviceMirrorBackgroundMonitor {
                 StatusTesterPool pool = PingStatusTesterPool.getInstance(
                         context == null ? null : context.getApplicationContext());
                 pool.stopAllForType(StatusTestType.MIRROR);
+                // This provider runs in :device_mirror, so its pool is not the
+                // main Device screen pool; release all idle executor threads.
+                PingStatusTesterPool.shutdownIfIdle();
             } catch (RuntimeException failure) {
                 Log.w(TAG, "Could not cancel mirror-only ping jobs", failure);
             }
