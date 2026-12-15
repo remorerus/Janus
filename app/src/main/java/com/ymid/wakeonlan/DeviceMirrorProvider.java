@@ -8,6 +8,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Process;
 import android.util.Log;
+import com.ymid.wakeonlan.monitoring.DeviceMirrorBackgroundMonitor;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
@@ -41,6 +42,40 @@ public final class DeviceMirrorProvider extends ContentProvider {
             return result;
         }
         context.enforceCallingPermission(PERMISSION, "Janus device mirror permission required");
+
+        if ("set_widget_monitoring".equals(methodName)) {
+            boolean enabled = extras != null && extras.getBoolean("enabled", false);
+            boolean saved = context.getSharedPreferences("revision_widget_mode", Context.MODE_PRIVATE)
+                    .edit().putBoolean("enabled", enabled).commit();
+            if (enabled) {
+                DeviceMirrorBackgroundMonitor.start(context);
+            } else {
+                DeviceMirrorBackgroundMonitor.stop(context);
+                Object existingReader = reader;
+                if (existingReader != null) {
+                    try {
+                        java.lang.reflect.Method stopObservers =
+                                existingReader.getClass().getDeclaredMethod("stopObservers");
+                        stopObservers.setAccessible(true);
+                        stopObservers.invoke(existingReader);
+                    } catch (Throwable failure) {
+                        Log.w(TAG, "Could not detach snapshot observers", failure);
+                    }
+                }
+            }
+            Bundle result = new Bundle();
+            result.putBoolean("ok", saved);
+            result.putBoolean("enabled", enabled);
+            return result;
+        }
+
+        if ("read_devices_snapshot".equals(methodName)
+                && !context.getSharedPreferences("revision_widget_mode", Context.MODE_PRIVATE)
+                        .getBoolean("enabled", false)) {
+            Bundle result = new Bundle();
+            result.putString("error", "widget_mode_off");
+            return result;
+        }
 
         try {
             Object current = reader;
