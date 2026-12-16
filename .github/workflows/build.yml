@@ -44,6 +44,7 @@ on:
       - experiment/revision-owned-widget-runtime-2026-12-16
       - fix/revision-widget-hud-power-mode-2026-12-16
       - fix/re-widget-hud-home-wifi-order-reset-2026-12-16
+      - fix/re-widget-hud-stable-home-debounce-2026-12-16
     paths:
       - "app/**"
       - "bridge-lab/**"
