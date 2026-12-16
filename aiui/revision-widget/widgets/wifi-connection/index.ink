@@ -158,12 +158,12 @@ export default {
   border-radius: 0;
 }
 .network {
-  font-size: 25px;
+  font-size: 20px;
   line-height: 1.0;
   font-weight: 700;
 }
 .gateway {
-  font-size: 13px;
+  font-size: 18px;
   line-height: 1.0;
   opacity: 0.85;
 }
