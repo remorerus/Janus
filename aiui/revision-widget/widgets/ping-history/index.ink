@@ -36,7 +36,6 @@ function formatDevices(devices) {
 
 export default {
   data: {
-    title: 'PING HISTORY',
     devices: [],
     emptyText: 'Подключаюсь к RE:Vision…',
     updated: '',
@@ -146,7 +145,6 @@ export default {
 <widget>
   <view class="panel">
     <view class="top">
-      <text class="title">{{title}}</text>
       <view class="indicator {{state}}"></view>
     </view>
     <view class="devices">
@@ -181,10 +179,6 @@ export default {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 3px;
-}
-.title {
-  font-size: 15px;
-  font-weight: 700;
 }
 .indicator {
   width: 6px;
