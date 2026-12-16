@@ -204,6 +204,7 @@ export default {
 
 <widget>
   <view class="panel">
+    <view class="title">RE:Vision</view>
     <view class="top">
       <view class="indicator {{state}}"></view>
     </view>
@@ -232,6 +233,14 @@ export default {
   box-sizing: border-box;
   color: #40ff5e;
   background-color: transparent;
+}
+.title {
+  width: 100%;
+  text-align: center;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.0;
+  margin-bottom: 2px;
 }
 .top {
   display: flex;
