@@ -20,7 +20,7 @@ function pingLabel(wifi) {
 
 export default {
   data: {
-    ssid: 'SSID …',
+    ssid: '…',
     network: 'IP …',
     ping: 'PING …',
     state: 'loading'
@@ -42,7 +42,7 @@ export default {
     const ipAddress = String(body.ipAddress || '').trim();
     const ssid = String(body.ssid || '').trim();
     this.setData({
-      ssid: ssid && ssid !== '<unknown ssid>' ? 'SSID ' + ssid : 'SSID недоступен',
+      ssid: ssid && ssid !== '<unknown ssid>' ? ssid : 'Имя сети недоступно',
       network: ipAddress ? 'IP ' + ipAddress : 'IP недоступен',
       ping: pingLabel(body),
       state: ipAddress ? 'online' : 'offline'
