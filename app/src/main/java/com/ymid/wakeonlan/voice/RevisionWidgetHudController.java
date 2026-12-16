@@ -160,12 +160,10 @@ final class RevisionWidgetHudController {
     }
 
     private boolean isHomeScreen(AccessibilityNodeInfo root) {
-        if (!"com.rokid.os.sprite.launcher".equals(foregroundPackage)) return false;
-        // Only the actual Rokid Home Activity qualifies. A separate app-drawer
-        // Activity must never be treated as the Home screen.
-        if (!foregroundClass.isEmpty()
-                && !foregroundClass.endsWith("SpriteMainActivity")) return false;
-        return !isAllAppsDrawer(root);
+        // The app drawer is part of the Rokid launcher experience: keep HUD visible
+        // anywhere inside the launcher package, including the all-apps screen.
+        // Hide it only after another application's package becomes foreground.
+        return "com.rokid.os.sprite.launcher".equals(foregroundPackage);
     }
 
     private boolean isAllAppsDrawer(AccessibilityNodeInfo root) {
