@@ -42,14 +42,9 @@ final class RevisionWidgetHudController {
         @Override public void onReceive(Context context, Intent intent) {
             if (!RevisionWidgetRuntimeService.ACTION_WIDGET_MODE_CHANGED.equals(
                     intent == null ? null : intent.getAction())) return;
-            boolean enabled = intent.getBooleanExtra(
+            widgetModeEnabled = intent.getBooleanExtra(
                     RevisionWidgetRuntimeService.EXTRA_WIDGET_MODE_ENABLED, false);
-            widgetModeEnabled = enabled;
-            widgetModeEnabled = enabled;
-        AccessibilityNodeInfo root = service.getRootInActiveWindow();
-        homeVisible = isHomeWindow(root == null ? null : root.getPackageName(),
-                root == null ? null : root.getClassName());
-        if (enabled) startHud(); else stopHud();
+            if (widgetModeEnabled) startHud(); else stopHud();
         }
     };
 
@@ -79,15 +74,18 @@ final class RevisionWidgetHudController {
             }
             receiverRegistered = true;
         }
-        boolean enabled = service.getSharedPreferences(
+        widgetModeEnabled = service.getSharedPreferences(
                 "revision_widget_mode", Context.MODE_PRIVATE).getBoolean("enabled", false);
-        if (enabled) startHud(); else stopHud();
+        AccessibilityNodeInfo root = service.getRootInActiveWindow();
+        homeVisible = isHomeWindow(root == null ? null : root.getPackageName(),
+                root == null ? null : root.getClassName());
+        if (widgetModeEnabled) startHud(); else stopHud();
     }
 
     void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event == null || (event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                && event.getEventType() != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
-                && event.getEventType() != AccessibilityEvent.TYPE_WINDOWS_CHANGED)) return;
+        // Only a window-state event identifies the foreground Activity. Content-change
+        // events identify individual Views and would incorrectly hide the HUD on Home.
+        if (event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
         boolean onHome = isHomeWindow(event.getPackageName(), event.getClassName());
         if (onHome == homeVisible) return;
         homeVisible = onHome;
