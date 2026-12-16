@@ -365,10 +365,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event != null && (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                || event.getEventType() == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)) {
-            
-        }
+        if (widgetHudController != null) widgetHudController.onAccessibilityEvent(event);
 
         long now = System.currentTimeMillis();
         final Boolean desiredWifiEnabled = pendingWifiEnabled;
