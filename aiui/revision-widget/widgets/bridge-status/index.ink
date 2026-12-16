@@ -235,13 +235,19 @@ export default {
 .top {
   display: flex;
   flex-direction: row;
-  justify-content: space-between;
+  justify-content: center;
   align-items: center;
+  position: relative;
   margin-bottom: 2px;
 }
 .title {
-  font-size: 20px;
+  font-size: 14px;
   font-weight: 700;
+  text-align: center;
+}
+.top .indicator {
+  position: absolute;
+  right: 0;
 }
 .wifi-line {
   font-size: 12px;
@@ -280,9 +286,13 @@ export default {
   font-size: 17px;
   opacity: 0.8;
 }
-.device-details, .empty, .more {
+.device-details {
+  font-size: 16px;
+  line-height: 0.9;
+}
+.empty, .more {
   font-size: 18px;
-  line-height: 1.0;
+  line-height: 0.9;
 }
 .more, .empty {
   opacity: 0.75;
