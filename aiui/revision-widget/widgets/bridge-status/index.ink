@@ -67,7 +67,6 @@ function formatDevices(devices) {
 
 export default {
   data: {
-    title: 'RE:Vision',
     wifi: 'Wi-Fi: подключение…',
     devices: [],
     emptyText: 'Подключаюсь к RE:Vision…',
@@ -206,7 +205,6 @@ export default {
 <widget>
   <view class="panel">
     <view class="top">
-      <text class="title">{{title}}</text>
       <view class="indicator {{state}}"></view>
     </view>
     <view class="devices">
@@ -241,10 +239,6 @@ export default {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 2px;
-}
-.title {
-  font-size: 20px;
-  font-weight: 700;
 }
 .wifi-line {
   font-size: 12px;
