@@ -20,30 +20,30 @@ function pingLabel(wifi) {
 
 export default {
   data: {
-    network: 'Подключаюсь…',
-    gateway: 'ШЛЮЗ …',
+    ssid: 'SSID …',
+    network: 'IP …',
     ping: 'PING …',
     state: 'loading'
   },
 
   applyPayload(body) {
     if (!body || body.ok !== true) {
-      this.setData({ network: 'IP недоступен', gateway: 'ШЛЮЗ —', ping: 'RE:Vision недоступен', state: 'offline' });
+      this.setData({ ssid: '', network: '', ping: '', state: 'offline' });
       return;
     }
     if (body.enabled !== true) {
-      this.setData({ network: 'Wi-Fi выключен', gateway: 'ШЛЮЗ —', ping: 'PING —', state: 'offline' });
+      this.setData({ ssid: 'Wi-Fi выключен', network: '', ping: '', state: 'offline' });
       return;
     }
     if (body.connected !== true) {
-      this.setData({ network: 'Нет подключения', gateway: 'ШЛЮЗ —', ping: 'PING —', state: 'offline' });
+      this.setData({ ssid: 'Нет подключения', network: '', ping: '', state: 'offline' });
       return;
     }
     const ipAddress = String(body.ipAddress || '').trim();
-    const gatewayAddress = String(body.gatewayAddress || '').trim();
+    const ssid = String(body.ssid || '').trim();
     this.setData({
+      ssid: ssid && ssid !== '<unknown ssid>' ? 'SSID ' + ssid : 'SSID недоступен',
       network: ipAddress ? 'IP ' + ipAddress : 'IP недоступен',
-      gateway: gatewayAddress ? 'GW ' + gatewayAddress : 'ШЛЮЗ не найден',
       ping: pingLabel(body),
       state: ipAddress ? 'online' : 'offline'
     });
@@ -52,7 +52,7 @@ export default {
   connectWidgetSocket() {
     if (this.socket || this.socketConnecting || !this.widgetAttached) return;
     if (typeof wx === 'undefined' || typeof wx.connectSocket !== 'function') {
-      this.setData({ network: 'WebSocket API недоступен', gateway: 'ШЛЮЗ —', ping: 'PING —', state: 'offline' });
+      this.setData({ ssid: '', network: '', ping: '', state: 'offline' });
       return;
     }
     this.socketConnecting = true;
@@ -75,13 +75,16 @@ export default {
           this.socketSubscribed = true;
           socket.send(JSON.stringify({ type: 'widget_subscribe', topic: 'wifi' }));
         }
-        if (!enabled) this.socketSubscribed = false;
+        if (!enabled) {
+          this.socketSubscribed = false;
+          this.setData({ ssid: '', network: '', ping: '', state: 'paused' });
+        }
         if (!enabled && this.reconnectTimer) clearTimeout(this.reconnectTimer);
         if (!enabled) this.reconnectTimer = null;
         return;
       }
       if (message && message.type === 'widget_data' && message.topic === 'wifi') this.applyPayload(message.payload);
-      else if (message && message.type === 'widget_error') this.setData({ network: 'RE:Vision: ошибка', gateway: 'ШЛЮЗ —', ping: 'PING —', state: 'offline' });
+      else if (message && message.type === 'widget_error') this.setData({ ssid: '', network: '', ping: '', state: 'offline' });
     });
     socket.onClose(() => {
       if (this.socket === socket) this.socket = null;
@@ -134,8 +137,8 @@ export default {
 
 <widget>
   <view class="wifi-widget">
+    <text class="ssid">{{ssid}}</text>
     <text class="network">{{network}}</text>
-    <text class="gateway">{{gateway}}</text>
     <text class="ping">{{ping}}</text>
   </view>
 </widget>
@@ -161,11 +164,6 @@ export default {
   font-size: 25px;
   line-height: 1.0;
   font-weight: 700;
-}
-.gateway {
-  font-size: 13px;
-  line-height: 1.0;
-  opacity: 0.85;
 }
 .ping {
   font-size: 18px;
