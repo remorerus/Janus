@@ -219,6 +219,21 @@ final class RevisionWidgetHudController {
     }
 
     private void startHud() {
+        // Re-check the real foreground application at every start request.
+        // Broadcast/WebSocket mode updates must not resurrect the overlay using
+        // a stale "Home was visible" value from an earlier screen.
+        AccessibilityNodeInfo foregroundRoot = getForegroundApplicationRoot();
+        if (foregroundRoot == null) {
+            foregroundPackage = "";
+            foregroundClass = "";
+            homeVisible = false;
+        } else {
+            CharSequence pkg = foregroundRoot.getPackageName();
+            CharSequence cls = foregroundRoot.getClassName();
+            foregroundPackage = pkg == null ? "" : pkg.toString();
+            foregroundClass = cls == null ? "" : cls.toString();
+            homeVisible = isHomeScreen(foregroundRoot);
+        }
         if (!widgetModeEnabled || !homeVisible || active) return;
         active = true;
         wifiLabel = "Wi-Fi: …";
