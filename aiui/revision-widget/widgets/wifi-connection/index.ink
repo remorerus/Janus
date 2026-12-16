@@ -161,7 +161,7 @@ export default {
   border-radius: 0;
 }
 .network {
-  font-size: 25px;
+  font-size: 22px;
   line-height: 1.0;
   font-weight: 700;
 }
