@@ -84,7 +84,9 @@ final class RevisionWidgetHudController {
         AccessibilityNodeInfo root = service.getRootInActiveWindow();
         if (root != null) {
             CharSequence pkg = root.getPackageName();
+            CharSequence cls = root.getClassName();
             foregroundPackage = pkg == null ? "" : pkg.toString();
+            foregroundClass = cls == null ? "" : cls.toString();
         }
         homeVisible = isHomeScreen(root);
         Log.i(TAG, "Initial foreground package=" + foregroundPackage
