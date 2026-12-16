@@ -43,25 +43,33 @@ function formatDevices(devices) {
   if (!Array.isArray(devices) || devices.length === 0) {
     return { rows: [], emptyText: 'Устройства не добавлены', moreText: '' };
   }
-  const visible = devices.slice(0, 3).map((device, index) => {
+  // Show only devices with a recent, positive reachability result.
+  // Saved devices and ping history remain untouched.
+  const active = devices.filter(device =>
+    device && device.statusFresh === true && device.online === true
+  );
+
+  if (active.length === 0) {
+    return { rows: [], emptyText: 'Нет активных устройств', moreText: '' };
+  }
+
+  const visible = active.slice(0, 3).map((device, index) => {
     const name = String(device && device.name || 'Устройство').trim();
-    const fresh = device && device.statusFresh === true;
-    const online = fresh && device.online === true;
     const ip = String(device && device.revisionDeviceIp || '').trim();
     const ipLabel = ip ? 'IP ' + ip + (device.revisionDeviceIpCurrent === true ? '' : ' · последний') : 'IP —';
     return {
       id: String(device && device.id != null ? device.id : (name + '-' + index)),
       name: name,
-      state: !fresh ? 'СТАТУС УСТАРЕЛ' : (online ? 'В СЕТИ' : 'НЕ В СЕТИ'),
+      state: 'В СЕТИ',
       ip: ipLabel,
-      ssh: fresh ? formatSsh(device && device.ssh) : 'SSH …',
-      agent: fresh ? formatAgent(device && device.agent) : 'Agent …'
+      ssh: formatSsh(device && device.ssh),
+      agent: formatAgent(device && device.agent)
     };
   });
   return {
     rows: visible,
     emptyText: '',
-    moreText: devices.length > visible.length ? '+' + (devices.length - visible.length) + ' устройств' : ''
+    moreText: active.length > visible.length ? '+' + (active.length - visible.length) + ' устройств' : ''
   };
 }
 
