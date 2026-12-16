@@ -42,6 +42,7 @@ on:
       - feature/revision-ssh-full-windows-agent-migration-from-141
       - fix/revision-control-widgets-permission-2026-12-15
       - experiment/revision-owned-widget-runtime-2026-12-16
+      - fix/revision-widget-hud-power-mode-2026-12-16
     paths:
       - "app/**"
       - "bridge-lab/**"
