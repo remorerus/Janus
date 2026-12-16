@@ -144,9 +144,6 @@ export default {
 
 <widget>
   <view class="panel">
-    <view class="top">
-      <view class="indicator {{state}}"></view>
-    </view>
     <view class="devices">
       <view class="device-row" ink:for="{{devices}}" ink:key="id">
         <view class="device-heading">
@@ -173,21 +170,6 @@ export default {
   color: #40ff5e;
   background-color: transparent;
 }
-.top {
-  display: flex;
-  flex-direction: row;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 3px;
-}
-.indicator {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-}
-.online { background-color: #40ff5e; }
-.offline { background-color: #ff5a5a; }
-.loading { background-color: #e4c45c; }
 .devices {
   display: flex;
   flex-direction: column;
