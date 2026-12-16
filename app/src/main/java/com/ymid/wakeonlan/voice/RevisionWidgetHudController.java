@@ -1,6 +1,8 @@
 package com.ymid.wakeonlan.voice;
 
 import android.accessibilityservice.AccessibilityService;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -42,7 +44,12 @@ final class RevisionWidgetHudController {
                     intent == null ? null : intent.getAction())) return;
             boolean enabled = intent.getBooleanExtra(
                     RevisionWidgetRuntimeService.EXTRA_WIDGET_MODE_ENABLED, false);
-            if (enabled) startHud(); else stopHud();
+            widgetModeEnabled = enabled;
+            widgetModeEnabled = enabled;
+        AccessibilityNodeInfo root = service.getRootInActiveWindow();
+        homeVisible = isHomeWindow(root == null ? null : root.getPackageName(),
+                root == null ? null : root.getClassName());
+        if (enabled) startHud(); else stopHud();
         }
     };
 
@@ -51,6 +58,8 @@ final class RevisionWidgetHudController {
     private WebSocketClient socket;
     private boolean receiverRegistered;
     private volatile boolean active;
+    private volatile boolean widgetModeEnabled;
+    private volatile boolean homeVisible;
     private boolean connecting;
     private long reconnectDelayMs = 3000L;
     private String wifiLabel = "Wi-Fi: …";
@@ -75,8 +84,26 @@ final class RevisionWidgetHudController {
         if (enabled) startHud(); else stopHud();
     }
 
+    void onAccessibilityEvent(AccessibilityEvent event) {
+        if (event == null || (event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                && event.getEventType() != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+                && event.getEventType() != AccessibilityEvent.TYPE_WINDOWS_CHANGED)) return;
+        boolean onHome = isHomeWindow(event.getPackageName(), event.getClassName());
+        if (onHome == homeVisible) return;
+        homeVisible = onHome;
+        if (homeVisible && widgetModeEnabled) startHud();
+        else stopHud();
+    }
+
+    private boolean isHomeWindow(CharSequence packageName, CharSequence className) {
+        String pkg = packageName == null ? "" : packageName.toString();
+        String cls = className == null ? "" : className.toString();
+        return "com.rokid.os.sprite.launcher".equals(pkg)
+                && cls.endsWith("SpriteMainActivity");
+    }
+
     private void startHud() {
-        if (active) return;
+        if (!widgetModeEnabled || !homeVisible || active) return;
         active = true;
         wifiLabel = "Wi-Fi: …";
         if (!createHudView()) {
