@@ -132,6 +132,10 @@ public class DeviceListFragment extends Fragment {
         }
         requireContext().getSharedPreferences(ORDER_PREFS, Context.MODE_PRIVATE)
                 .edit().putString(ORDER_KEY, value.toString()).apply();
+        // The widget mirror reads this same order preference. Notify its ContentObserver
+        // immediately so it does not wait for the next periodic snapshot refresh.
+        requireContext().getContentResolver().notifyChange(
+                android.net.Uri.parse("content://com.ymid.wakeonlan.devicemirror/devices"), null);
     }
 
     private void moveDevice(Device selected, int direction) {
