@@ -77,8 +77,10 @@ final class RevisionWidgetHudController {
         widgetModeEnabled = service.getSharedPreferences(
                 "revision_widget_mode", Context.MODE_PRIVATE).getBoolean("enabled", false);
         AccessibilityNodeInfo root = service.getRootInActiveWindow();
-        homeVisible = isHomeWindow(root == null ? null : root.getPackageName(),
-                root == null ? null : root.getClassName());
+        // At service startup Android may expose only the root View class, not the
+        // Activity class. Use the HOME package as the initial hint; subsequent
+        // window-state events enforce the exact SpriteMainActivity class.
+        homeVisible = root != null && "com.rokid.os.sprite.launcher".contentEquals(root.getPackageName());
         if (widgetModeEnabled) startHud(); else stopHud();
     }
 
