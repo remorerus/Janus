@@ -83,7 +83,10 @@ export default {
           this.socketSubscribed = true;
           socket.send(JSON.stringify({ type: 'widget_subscribe', topic: 'ping-history' }));
         }
-        if (!enabled) this.socketSubscribed = false;
+        if (!enabled) {
+          this.socketSubscribed = false;
+          this.setData({ devices: [], history: [], emptyText: '', moreText: '', updated: '', state: 'loading' });
+        }
         if (!enabled && this.reconnectTimer) clearTimeout(this.reconnectTimer);
         if (!enabled) this.reconnectTimer = null;
         return;
