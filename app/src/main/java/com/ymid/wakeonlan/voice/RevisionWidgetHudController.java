@@ -185,10 +185,11 @@ final class RevisionWidgetHudController {
     }
 
     private boolean isHomeScreen(AccessibilityNodeInfo root) {
-        // The app drawer is part of the Rokid launcher experience: keep HUD visible
-        // anywhere inside the launcher package, including the all-apps screen.
-        // Hide it only after another application's package becomes foreground.
-        return "com.rokid.os.sprite.launcher".equals(foregroundPackage);
+        // The Launcher package hosts both the home screen and the all-apps drawer
+        // in the same Activity. Package equality alone therefore leaves the HUD
+        // visible over the app drawer. Keep it only on the actual home surface.
+        if (!"com.rokid.os.sprite.launcher".equals(foregroundPackage)) return false;
+        return root != null && !isAllAppsDrawer(root);
     }
 
     private boolean isAllAppsDrawer(AccessibilityNodeInfo root) {
