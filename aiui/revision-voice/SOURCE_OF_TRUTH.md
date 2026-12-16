@@ -5,7 +5,7 @@
 ## Canonical user-provided source
 
 - Exact uploaded archive: `RE-Vision-Voice-Assistant-Widget-Routing-Fix.zip`
-- Upload received: 2026-12-15 22:48 UTC (2026-12-16 03:48, Kazakhstan time).
+- Upload received: 2026-12-15 22:48 UTC (2026-12-16 03:48, Kazakhstan time).\n- SHA-256: `d6f6712926d6f08fa6aa8cd38f253673fdcd4b22db9b47364bec5bbc00c5f935`
 - Archive root: `revision-voice/`
 - Archive contents include `AGENTS.md`, `app.js`, `app.json`, `package.json`, `README.md`, `.aix/agent-id`, and pages `index`, `device-action`, `settings`, `names`, `bridge-settings`.
 - Agent ID in this uploaded archive: `2aec20a7f5fb470f852d47a3b6db8ca2`.
