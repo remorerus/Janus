@@ -51,6 +51,22 @@ public final class DeviceMirrorProvider extends ContentProvider {
 // caller-or-self path, while allowing the app's own same-process runtime.
         context.enforceCallingOrSelfPermission(PERMISSION, "Janus device mirror permission required");
 
+        if ("update_device_order".equals(methodName)) {
+            String order = extras == null ? null : extras.getString("device_ids", "");
+            if (order == null) order = "";
+            // SharedPreferences are cached per process. DeviceListFragment runs in the
+            // main process while this provider runs in :device_mirror, so the main-process
+            // write is invisible here until the order is explicitly delivered over Binder.
+            boolean saved = context.getSharedPreferences("revision_device_order", Context.MODE_PRIVATE)
+                    .edit().putString("device_ids", order).commit();
+            Bundle result = new Bundle();
+            result.putBoolean("ok", saved);
+            result.putString("device_ids", order);
+            Log.i(TAG, "DEVICE_ORDER_UPDATED pid=" + Process.myPid()
+                    + " saved=" + saved + " ids=" + order);
+            return result;
+        }
+
         if ("get_widget_monitoring".equals(methodName)) {
             Bundle result = new Bundle();
             result.putBoolean("ok", true);
