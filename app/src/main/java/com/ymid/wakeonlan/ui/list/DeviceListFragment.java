@@ -130,12 +130,29 @@ public class DeviceListFragment extends Fragment {
             if (value.length() > 0) value.append(',');
             value.append(item.id);
         }
+        String order = value.toString();
         requireContext().getSharedPreferences(ORDER_PREFS, Context.MODE_PRIVATE)
-                .edit().putString(ORDER_KEY, value.toString()).apply();
-        // The widget mirror reads this same order preference. Notify its ContentObserver
-        // immediately so it does not wait for the next periodic snapshot refresh.
+                .edit().putString(ORDER_KEY, order).commit();
+
+        // DeviceMirrorProvider runs in :device_mirror, a separate Android process.
+        // SharedPreferences caches are process-local, so explicitly transfer the new
+        // order over ContentProvider.call() before notifying snapshot observers.
+        android.os.Bundle extras = new android.os.Bundle();
+        extras.putString(ORDER_KEY, order);
+        try {
+            android.os.Bundle response = requireContext().getContentResolver().call(
+                    com.ymid.wakeonlan.DeviceMirrorProvider.DEVICES_URI,
+                    "update_device_order", null, extras);
+            if (response == null || !response.getBoolean("ok", false)) {
+                android.util.Log.e("DeviceListFragment", "Mirror process rejected device order update");
+            }
+        } catch (RuntimeException error) {
+            android.util.Log.e("DeviceListFragment", "Unable to transfer device order to mirror process", error);
+        }
+
+        // Only refresh after the mirror process has synchronously committed the new order.
         requireContext().getContentResolver().notifyChange(
-                android.net.Uri.parse("content://com.ymid.wakeonlan.devicemirror/devices"), null);
+                com.ymid.wakeonlan.DeviceMirrorProvider.DEVICES_URI, null);
     }
 
     private void moveDevice(Device selected, int direction) {
