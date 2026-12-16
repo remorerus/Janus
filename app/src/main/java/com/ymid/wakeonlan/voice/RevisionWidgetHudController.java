@@ -61,6 +61,8 @@ final class RevisionWidgetHudController {
     private String foregroundPackage = "";
     private String foregroundClass = "";
     private static final int MAX_DRAWER_SCAN_NODES = 500;
+    private static final long HOME_STATE_DEBOUNCE_MS = 450L;
+    private final Runnable homeStateCheck = this::applyStableHomeState;
 
     RevisionWidgetHudController(AccessibilityService service) {
         this.service = service;
@@ -95,39 +97,64 @@ final class RevisionWidgetHudController {
         if (event == null) return;
         final int type = event.getEventType();
         final boolean windowState = type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
-        if (windowState) {
-            CharSequence pkg = event.getPackageName();
-            CharSequence cls = event.getClassName();
-            foregroundPackage = pkg == null ? "" : pkg.toString();
-            foregroundClass = cls == null ? "" : cls.toString();
+        CharSequence eventPackage = event.getPackageName();
+        CharSequence eventClass = event.getClassName();
+        String nextPackage = eventPackage == null ? "" : eventPackage.toString();
+        String nextClass = eventClass == null ? "" : eventClass.toString();
+
+        AccessibilityNodeInfo root = service.getRootInActiveWindow();
+        String rootPackage = "";
+        if (root != null && root.getPackageName() != null) {
+            rootPackage = root.getPackageName().toString();
         }
 
-        // On Rokid Home the app drawer may be rendered inside SpriteMainActivity.
-        // In that case no Activity transition occurs: inspect the active accessibility
-        // tree on content/window changes as well as normal window-state transitions.
+        // Prefer the actual active-window package when available. Clear the Activity
+        // class when the package changes so a stale launcher class cannot keep HUD on.
+        String resolvedPackage = !rootPackage.isEmpty() ? rootPackage : nextPackage;
+        if (!resolvedPackage.isEmpty()
+                && !resolvedPackage.equals(foregroundPackage)) {
+            foregroundPackage = resolvedPackage;
+            foregroundClass = "";
+        }
+        if (windowState && !nextClass.isEmpty()
+                && (nextPackage.isEmpty() || nextPackage.equals(foregroundPackage))) {
+            foregroundClass = nextClass;
+        }
+
+        // Accessibility emits several intermediate events during Home/app-drawer
+        // transitions. Never attach/remove the overlay on a single transient event.
+        handler.removeCallbacks(homeStateCheck);
+        handler.postDelayed(homeStateCheck, HOME_STATE_DEBOUNCE_MS);
+    }
+
+    private void applyStableHomeState() {
         AccessibilityNodeInfo root = service.getRootInActiveWindow();
-        if (!windowState && root != null) {
+        if (root != null) {
             CharSequence rootPkg = root.getPackageName();
             String activePackage = rootPkg == null ? "" : rootPkg.toString();
-            if (!activePackage.isEmpty()) foregroundPackage = activePackage;
+            if (!activePackage.isEmpty()
+                    && !activePackage.equals(foregroundPackage)) {
+                foregroundPackage = activePackage;
+                foregroundClass = "";
+            }
+        } else if ("com.rokid.os.sprite.launcher".equals(foregroundPackage)) {
+            // A null accessibility root during a launcher animation is inconclusive.
+            // Keep the last stable state and wait for the next accessibility event.
+            Log.d(TAG, "Deferred HUD state check: launcher root is temporarily null");
+            return;
         }
+
         boolean onHome = isHomeScreen(root);
-        if (onHome != homeVisible) {
-            homeVisible = onHome;
-            Log.i(TAG, "HUD foreground changed: type=" + type
-                    + ", package=" + foregroundPackage
-                    + ", activity=" + foregroundClass
-                    + ", rootClass=" + (root == null ? "" : root.getClassName())
-                    + ", allApps=" + isAllAppsDrawer(root)
-                    + ", homeVisible=" + homeVisible);
-            if (homeVisible && widgetModeEnabled) startHud();
-            else stopHud();
-        } else if (windowState || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
-            Log.d(TAG, "HUD foreground event: type=" + type
-                    + ", package=" + foregroundPackage
-                    + ", activity=" + foregroundClass
-                    + ", homeVisible=" + homeVisible);
-        }
+        if (onHome == homeVisible) return;
+
+        homeVisible = onHome;
+        Log.i(TAG, "Stable HUD foreground changed: package=" + foregroundPackage
+                + ", activity=" + foregroundClass
+                + ", rootClass=" + (root == null ? "" : root.getClassName())
+                + ", allApps=" + isAllAppsDrawer(root)
+                + ", homeVisible=" + homeVisible);
+        if (homeVisible && widgetModeEnabled) startHud();
+        else stopHud();
     }
 
     private boolean isHomeScreen(AccessibilityNodeInfo root) {
@@ -338,6 +365,7 @@ final class RevisionWidgetHudController {
     }
 
     void close() {
+        handler.removeCallbacks(homeStateCheck);
         stopHud();
         if (receiverRegistered) {
             try { service.unregisterReceiver(modeReceiver); }
