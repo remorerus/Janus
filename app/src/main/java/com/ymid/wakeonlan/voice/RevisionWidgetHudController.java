@@ -97,34 +97,25 @@ final class RevisionWidgetHudController {
 
     void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null) return;
-        final int type = event.getEventType();
-        final boolean windowState = type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
-        CharSequence eventPackage = event.getPackageName();
-        CharSequence eventClass = event.getClassName();
-        String nextPackage = eventPackage == null ? "" : eventPackage.toString();
-        String nextClass = eventClass == null ? "" : eventClass.toString();
 
+        // Classify the visible screen only from the active-window root. Event package
+        // and class values can belong to transient system/animation windows and must
+        // never by themselves switch the HUD off while Rokid Launcher is still active.
         AccessibilityNodeInfo root = service.getRootInActiveWindow();
-        String rootPackage = "";
         if (root != null && root.getPackageName() != null) {
-            rootPackage = root.getPackageName().toString();
+            String rootPackage = root.getPackageName().toString();
+            if (!rootPackage.isEmpty()) {
+                if (!rootPackage.equals(foregroundPackage)) {
+                    foregroundPackage = rootPackage;
+                    foregroundClass = "";
+                }
+                CharSequence rootClass = root.getClassName();
+                foregroundClass = rootClass == null ? "" : rootClass.toString();
+            }
         }
 
-        // Prefer the actual active-window package when available. Clear the Activity
-        // class when the package changes so a stale launcher class cannot keep HUD on.
-        String resolvedPackage = !rootPackage.isEmpty() ? rootPackage : nextPackage;
-        if (!resolvedPackage.isEmpty()
-                && !resolvedPackage.equals(foregroundPackage)) {
-            foregroundPackage = resolvedPackage;
-            foregroundClass = "";
-        }
-        if (windowState && !nextClass.isEmpty()
-                && (nextPackage.isEmpty() || nextPackage.equals(foregroundPackage))) {
-            foregroundClass = nextClass;
-        }
-
-        // Accessibility emits several intermediate events during Home/app-drawer
-        // transitions. Never attach/remove the overlay on a single transient event.
+        // A missing/empty root is inconclusive. The debounced check will also defer
+        // rather than interpreting an intermediate null window as leaving the launcher.
         handler.removeCallbacks(homeStateCheck);
         handler.postDelayed(homeStateCheck, HOME_STATE_DEBOUNCE_MS);
     }
@@ -139,10 +130,10 @@ final class RevisionWidgetHudController {
                 foregroundPackage = activePackage;
                 foregroundClass = "";
             }
-        } else if ("com.rokid.os.sprite.launcher".equals(foregroundPackage)) {
-            // A null accessibility root during a launcher animation is inconclusive.
-            // Keep the last stable state and wait for the next accessibility event.
-            Log.d(TAG, "Deferred HUD state check: launcher root is temporarily null");
+        } else {
+            // Null roots and roots without a package occur during launcher/system
+            // transitions. They are not proof that another app has been launched.
+            Log.d(TAG, "Deferred HUD state check: active-window root/package unavailable; keeping last state");
             return;
         }
 
