@@ -139,7 +139,10 @@ export default {
           this.socketSubscribed = true;
           socket.send(JSON.stringify({ type: 'widget_subscribe', topic: 'dashboard' }));
         }
-        if (!enabled) this.socketSubscribed = false;
+        if (!enabled) {
+          this.socketSubscribed = false;
+          this.setData({ wifi: '', devices: [], emptyText: '', moreText: '', updated: '', state: 'loading', error: '' });
+        }
         if (!enabled && this.reconnectTimer) clearTimeout(this.reconnectTimer);
         if (!enabled) this.reconnectTimer = null;
         return;
