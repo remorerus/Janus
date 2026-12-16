@@ -189,13 +189,15 @@ public final class RevisionWidgetRuntimeService extends Service {
      */
     private synchronized void pauseWidgetSubsystem() {
         startControlPlane();
+        // Broadcast OFF even when monitoring is already idle so the RE:Vision-owned
+        // HUD always removes its overlay and releases its socket/reconnect callbacks.
+        sendWidgetModeChanged(false);
         if (!subsystemStarted) {
             widgetClientsEnabled = false;
-            BridgeDiag.log("WIDGET_MODE_PAUSED", "already idle; control channel retained");
+            BridgeDiag.log("WIDGET_MODE_PAUSED", "already idle; HUD stopped; control channel retained");
             return;
         }
 
-        sendWidgetModeChanged(false);
         notifyWidgetClientsDisabled();
         widgetClientsEnabled = false;
         for (ScheduledFuture<?> task : widgetSubscriptions.values()) {
