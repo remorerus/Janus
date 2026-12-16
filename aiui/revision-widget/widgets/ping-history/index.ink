@@ -85,7 +85,7 @@ export default {
         }
         if (!enabled) {
           this.socketSubscribed = false;
-          this.setData({ devices: [], history: [], emptyText: '', moreText: '', updated: '', state: 'loading' });
+          this.setData({ devices: [], emptyText: '', updated: '', state: 'loading' });
         }
         if (!enabled && this.reconnectTimer) clearTimeout(this.reconnectTimer);
         if (!enabled) this.reconnectTimer = null;
