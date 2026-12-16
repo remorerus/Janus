@@ -106,7 +106,7 @@ final class RevisionWidgetHudController {
         // In that case no Activity transition occurs: inspect the active accessibility
         // tree on content/window changes as well as normal window-state transitions.
         AccessibilityNodeInfo root = service.getRootInActiveWindow();
-        if (root != null) {
+        if (!windowState && root != null) {
             CharSequence rootPkg = root.getPackageName();
             String activePackage = rootPkg == null ? "" : rootPkg.toString();
             if (!activePackage.isEmpty()) foregroundPackage = activePackage;
