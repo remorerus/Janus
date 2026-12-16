@@ -58,6 +58,9 @@ final class RevisionWidgetHudController {
     private boolean connecting;
     private long reconnectDelayMs = 3000L;
     private String wifiLabel = "Wi-Fi: …";
+    private String foregroundPackage = "";
+    private String foregroundClass = "";
+    private static final int MAX_DRAWER_SCAN_NODES = 500;
 
     RevisionWidgetHudController(AccessibilityService service) {
         this.service = service;
@@ -77,29 +80,91 @@ final class RevisionWidgetHudController {
         widgetModeEnabled = service.getSharedPreferences(
                 "revision_widget_mode", Context.MODE_PRIVATE).getBoolean("enabled", false);
         AccessibilityNodeInfo root = service.getRootInActiveWindow();
-        // At service startup Android may expose only the root View class, not the
-        // Activity class. Use the HOME package as the initial hint; subsequent
-        // window-state events enforce the exact SpriteMainActivity class.
-        homeVisible = root != null && "com.rokid.os.sprite.launcher".contentEquals(root.getPackageName());
-        if (widgetModeEnabled) startHud(); else stopHud();
+        if (root != null) {
+            CharSequence pkg = root.getPackageName();
+            foregroundPackage = pkg == null ? "" : pkg.toString();
+        }
+        homeVisible = isHomeScreen(root);
+        Log.i(TAG, "Initial foreground package=" + foregroundPackage
+                + ", rootClass=" + (root == null ? "" : root.getClassName())
+                + ", homeVisible=" + homeVisible);
+        if (widgetModeEnabled && homeVisible) startHud(); else stopHud();
     }
 
     void onAccessibilityEvent(AccessibilityEvent event) {
-        // Only a window-state event identifies the foreground Activity. Content-change
-        // events identify individual Views and would incorrectly hide the HUD on Home.
-        if (event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
-        boolean onHome = isHomeWindow(event.getPackageName(), event.getClassName());
-        if (onHome == homeVisible) return;
-        homeVisible = onHome;
-        if (homeVisible && widgetModeEnabled) startHud();
-        else stopHud();
+        if (event == null) return;
+        final int type = event.getEventType();
+        final boolean windowState = type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+        if (windowState) {
+            CharSequence pkg = event.getPackageName();
+            CharSequence cls = event.getClassName();
+            foregroundPackage = pkg == null ? "" : pkg.toString();
+            foregroundClass = cls == null ? "" : cls.toString();
+        }
+
+        // On Rokid Home the app drawer may be rendered inside SpriteMainActivity.
+        // In that case no Activity transition occurs: inspect the active accessibility
+        // tree on content/window changes as well as normal window-state transitions.
+        AccessibilityNodeInfo root = service.getRootInActiveWindow();
+        if (root != null) {
+            CharSequence rootPkg = root.getPackageName();
+            String activePackage = rootPkg == null ? "" : rootPkg.toString();
+            if (!activePackage.isEmpty()) foregroundPackage = activePackage;
+        }
+        boolean onHome = isHomeScreen(root);
+        if (onHome != homeVisible) {
+            homeVisible = onHome;
+            Log.i(TAG, "HUD foreground changed: type=" + type
+                    + ", package=" + foregroundPackage
+                    + ", activity=" + foregroundClass
+                    + ", rootClass=" + (root == null ? "" : root.getClassName())
+                    + ", allApps=" + isAllAppsDrawer(root)
+                    + ", homeVisible=" + homeVisible);
+            if (homeVisible && widgetModeEnabled) startHud();
+            else stopHud();
+        } else if (windowState || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            Log.d(TAG, "HUD foreground event: type=" + type
+                    + ", package=" + foregroundPackage
+                    + ", activity=" + foregroundClass
+                    + ", homeVisible=" + homeVisible);
+        }
     }
 
-    private boolean isHomeWindow(CharSequence packageName, CharSequence className) {
-        String pkg = packageName == null ? "" : packageName.toString();
-        String cls = className == null ? "" : className.toString();
-        return "com.rokid.os.sprite.launcher".equals(pkg)
-                && cls.endsWith("SpriteMainActivity");
+    private boolean isHomeScreen(AccessibilityNodeInfo root) {
+        if (!"com.rokid.os.sprite.launcher".equals(foregroundPackage)) return false;
+        if (!foregroundClass.isEmpty()
+                && !foregroundClass.endsWith("SpriteMainActivity")
+                && !foregroundClass.contains("AllApps")
+                && !foregroundClass.contains("AppDrawer")
+                && !foregroundClass.contains("Application")) return false;
+        return !isAllAppsDrawer(root);
+    }
+
+    private boolean isAllAppsDrawer(AccessibilityNodeInfo root) {
+        if (root == null) return false;
+        java.util.ArrayDeque<AccessibilityNodeInfo> pending = new java.util.ArrayDeque<>();
+        pending.add(root);
+        int scanned = 0;
+        while (!pending.isEmpty() && scanned++ < MAX_DRAWER_SCAN_NODES) {
+            AccessibilityNodeInfo node = pending.removeFirst();
+            String cls = node.getClassName() == null ? "" : node.getClassName().toString();
+            String text = node.getText() == null ? "" : node.getText().toString();
+            String description = node.getContentDescription() == null
+                    ? "" : node.getContentDescription().toString();
+            String combined = (cls + " " + text + " " + description)
+                    .toLowerCase(java.util.Locale.ROOT);
+            if (combined.contains("allapps")
+                    || combined.contains("appdrawer")
+                    || combined.contains("all applications")
+                    || combined.contains("all apps")
+                    || combined.contains("все приложения")
+                    || combined.contains("меню приложений")) return true;
+            for (int i = 0; i < node.getChildCount(); i++) {
+                AccessibilityNodeInfo child = node.getChild(i);
+                if (child != null) pending.addLast(child);
+            }
+        }
+        return false;
     }
 
     private void startHud() {
