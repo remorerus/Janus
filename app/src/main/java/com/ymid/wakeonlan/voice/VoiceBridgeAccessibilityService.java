@@ -244,6 +244,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     private volatile boolean pendingWifiSelectionClicked;
     private volatile int pendingWifiScrollSteps;
     private volatile long lastDiagLogMs;
+    private RevisionWidgetHudController widgetHudController;
 
     // Recover the loopback HTTP listener if its worker exits while Android keeps
     // the AccessibilityService bound. Android still owns service enable/disable.
@@ -267,8 +268,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     public void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
-        // Visual widgets are hosted by the separate RE:Widget AIX agent; Voice Bridge remains voice-only.
-        
+        widgetHudController = new RevisionWidgetHudController(this);
+        widgetHudController.register();
 
         if (isBridgeEnabled(this)) {
             startServer();
@@ -451,8 +452,10 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     @Override
     public boolean onUnbind(android.content.Intent intent) {
         bridgeWatchdogHandler.removeCallbacks(bridgeWatchdog);
-        
-
+        if (widgetHudController != null) {
+            widgetHudController.close();
+            widgetHudController = null;
+        }
         stopServer();
         if (instance == this) instance = null;
         return super.onUnbind(intent);
@@ -461,8 +464,10 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     @Override
     public void onDestroy() {
         bridgeWatchdogHandler.removeCallbacks(bridgeWatchdog);
-        
-
+        if (widgetHudController != null) {
+            widgetHudController.close();
+            widgetHudController = null;
+        }
         stopServer();
         if (instance == this) instance = null;
         super.onDestroy();
