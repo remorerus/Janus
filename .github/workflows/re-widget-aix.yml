@@ -12,6 +12,7 @@ on:
       - fix/revision-widget-use-device-screen-active-ip-2026-12-13
       - feature/revision-ssh-full-windows-agent-migration-from-141
       - experiment/revision-owned-widget-runtime-2026-12-16
+      - fix/re-widget-agreed-typography-2026-12-16
     paths:
       - "aiui/revision-widget/**"
       - ".github/workflows/re-widget-aix.yml"
@@ -95,9 +96,13 @@ jobs:
 
           dashboard = (root / "widgets/bridge-status/index.ink").read_text(encoding="utf-8")
           assert "device.revisionDeviceIp" in dashboard and "device.revisionDeviceIpCurrent" in dashboard
-          assert ".device-details, .empty, .more" in dashboard
-          assert ".device-details, .empty, .more" in dashboard
-          assert "font-size: 18px;" in dashboard and "line-height: 1.0;" in dashboard
+          assert ".device-details {" in dashboard
+          assert "font-size: 16px;" in dashboard and "line-height: 0.9;" in dashboard
+          assert ".empty, .more {" in dashboard
+          assert "font-size: 18px;" in dashboard and "line-height: 0.9;" in dashboard
+          wifi_source = (root / "widgets/wifi-connection/index.ink").read_text(encoding="utf-8")
+          assert ".network {" in wifi_source and "font-size: 20px;" in wifi_source
+          assert ".gateway {" in wifi_source and "font-size: 18px;" in wifi_source
           history = (root / "widgets/ping-history/index.ink").read_text(encoding="utf-8")
           assert "device.samplesMs" in history and "state === 'offline' ? 'OFFLINE'" in history
           print("RE:Widget persistent layout, frozen display, pause/resume channel and RE:Vision-owned runtime validated.")
