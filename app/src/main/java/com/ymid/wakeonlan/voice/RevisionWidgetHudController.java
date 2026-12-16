@@ -3,6 +3,7 @@ package com.ymid.wakeonlan.voice;
 import android.accessibilityservice.AccessibilityService;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -81,7 +82,7 @@ final class RevisionWidgetHudController {
         }
         widgetModeEnabled = service.getSharedPreferences(
                 "revision_widget_mode", Context.MODE_PRIVATE).getBoolean("enabled", false);
-        AccessibilityNodeInfo root = service.getRootInActiveWindow();
+        AccessibilityNodeInfo root = getForegroundApplicationRoot();
         if (root != null) {
             CharSequence pkg = root.getPackageName();
             CharSequence cls = root.getClassName();
@@ -101,7 +102,7 @@ final class RevisionWidgetHudController {
         // Classify the visible screen only from the active-window root. Event package
         // and class values can belong to transient system/animation windows and must
         // never by themselves switch the HUD off while Rokid Launcher is still active.
-        AccessibilityNodeInfo root = service.getRootInActiveWindow();
+        AccessibilityNodeInfo root = getForegroundApplicationRoot();
         if (root != null && root.getPackageName() != null) {
             String rootPackage = root.getPackageName().toString();
             if (!rootPackage.isEmpty()) {
@@ -121,7 +122,7 @@ final class RevisionWidgetHudController {
     }
 
     private void applyStableHomeState() {
-        AccessibilityNodeInfo root = service.getRootInActiveWindow();
+        AccessibilityNodeInfo root = getForegroundApplicationRoot();
         if (root != null) {
             CharSequence rootPkg = root.getPackageName();
             String activePackage = rootPkg == null ? "" : rootPkg.toString();
@@ -131,9 +132,16 @@ final class RevisionWidgetHudController {
                 foregroundClass = "";
             }
         } else {
-            // Null roots and roots without a package occur during launcher/system
-            // transitions. They are not proof that another app has been launched.
-            Log.d(TAG, "Deferred HUD state check: active-window root/package unavailable; keeping last state");
+            // Never keep the HUD over an unknown or non-application foreground.
+            // A stale Launcher classification is worse than briefly hiding it
+            // during a transition; the next application-window event will restore it.
+            foregroundPackage = "";
+            foregroundClass = "";
+            if (homeVisible) {
+                homeVisible = false;
+                Log.i(TAG, "HUD hidden: no active application window could be confirmed");
+            }
+            stopHud();
             return;
         }
 
@@ -148,6 +156,32 @@ final class RevisionWidgetHudController {
                 + ", homeVisible=" + homeVisible);
         if (homeVisible && widgetModeEnabled) startHud();
         else stopHud();
+    }
+
+    /**
+     * Read the foreground application window, not an arbitrary active root.
+     * Accessibility overlays and system windows must not keep a stale Launcher
+     * package classified as foreground.
+     */
+    private AccessibilityNodeInfo getForegroundApplicationRoot() {
+        try {
+            java.util.List<AccessibilityWindowInfo> windows = service.getWindows();
+            if (windows != null) {
+                AccessibilityNodeInfo focusedRoot = null;
+                for (AccessibilityWindowInfo window : windows) {
+                    if (window == null
+                            || window.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+                    AccessibilityNodeInfo candidate = window.getRoot();
+                    if (candidate == null || candidate.getPackageName() == null) continue;
+                    if (window.isActive()) return candidate;
+                    if (window.isFocused() && focusedRoot == null) focusedRoot = candidate;
+                }
+                if (focusedRoot != null) return focusedRoot;
+            }
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "Unable to inspect application windows", failure);
+        }
+        return null;
     }
 
     private boolean isHomeScreen(AccessibilityNodeInfo root) {
