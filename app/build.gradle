@@ -12,7 +12,7 @@ if (firebaseConfigured) {
 
 android {
     defaultConfig {
-        versionCode 145 // RE:Vision 1.9.32; includes guarded AIUI /ui/close-dialog bridge endpoint
+        versionCode 146 // RE:Vision 1.9.33; Voice Bridge recovery supervisor
         buildConfigField 'boolean', 'FIREBASE_CONFIGURED', firebaseConfigured.toString()
     }
     buildFeatures {
