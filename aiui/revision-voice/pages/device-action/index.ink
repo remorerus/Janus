@@ -339,15 +339,26 @@ function scheduleFallbackReturn(page, spokenText) {
 }
 
 function speakAndReturn(page, text) {
-  // Command-completion mode: do not speak or present a completion message.
-  // Close the outer Rokid AssistServer dialog immediately after the action
-  // handler finishes, using the Android AccessibilityService's guarded BACK.
+  const spokenText = String(text || '').trim();
   if (!page) return;
+
   if (page.returnHomeTimer) clearTimeout(page.returnHomeTimer);
   page.returnHomeTimer = null;
   page.returnHomeCancelled = false;
   page.keepActionPageOpen = false;
-  closeVoiceAgent(page, 'command_complete');
+
+  // Use Rokid's runtime-managed TTS player (wx.speech.playTTS /
+  // speechSynthesis.speak), not a page-owned SpeechAudioPlayer. The runtime
+  // owns this shared player, so closing the AssistServer dialog should not
+  // explicitly destroy the playback object with the page.
+  if (spokenText) speak(spokenText);
+
+  // Let the runtime accept the speech request and let the result render before
+  // asking Android AccessibilityService to dismiss the AssistServer dialog.
+  page.returnHomeTimer = setTimeout(() => {
+    page.returnHomeTimer = null;
+    closeVoiceAgent(page, 'command_complete');
+  }, 250);
 }
 
 function resolveDevice(devices, requested) {
