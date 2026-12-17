@@ -34,6 +34,7 @@ on:
       - feature/revision-ssh-full-windows-agent-migration-from-141
       - fix/revision-ssh-runner-bridgelab-widgets-2026-12-12
       - fix/revision-visual-voice-split-2026-12-12
+      - fix/revision-aiui-dialog-close-on-1.9.32-2026-12-17
       - fix/revision-widget-use-device-screen-active-ip-2026-12-13
     paths:
       - "aiui/revision-voice/**"

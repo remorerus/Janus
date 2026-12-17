@@ -12,7 +12,7 @@ if (firebaseConfigured) {
 
 android {
     defaultConfig {
-        versionCode 144 // RE:Vision-owned widget runtime; in-place upgrade from 1.9.31/143
+        versionCode 145 // RE:Vision 1.9.32; includes guarded AIUI /ui/close-dialog bridge endpoint
         buildConfigField 'boolean', 'FIREBASE_CONFIGURED', firebaseConfigured.toString()
     }
     buildFeatures {
