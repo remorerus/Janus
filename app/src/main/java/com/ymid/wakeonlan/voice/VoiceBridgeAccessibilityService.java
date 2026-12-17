@@ -89,6 +89,28 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         return isBridgeServerActive();
     }
 
+    /**
+     * Called by the independent foreground recovery service.
+     *
+     * It can revive the HTTP listener only while Android still has the
+     * user-enabled AccessibilityService connected. Android owns binding and
+     * permission state; this method deliberately never attempts to enable it.
+     */
+    public static boolean ensureBridgeServerRunning() {
+        VoiceBridgeAccessibilityService service = instance;
+        if (service == null || !isBridgeEnabled(service)) return false;
+
+        Thread worker = service.serverThread;
+        if (!service.running || worker == null || !worker.isAlive()) {
+            Log.w(TAG, "Recovery supervisor requested main bridge listener restart");
+            service.startServer();
+        }
+
+        service.bridgeWatchdogHandler.removeCallbacks(service.bridgeWatchdog);
+        service.bridgeWatchdogHandler.postDelayed(service.bridgeWatchdog, 8_000L);
+        return isBridgeServerActive();
+    }
+
     /** Open Android's user-controlled Accessibility screen; no permission is changed here. */
     private JsonObject openAccessibilitySettings() throws Exception {
         final boolean[] opened = new boolean[1];
