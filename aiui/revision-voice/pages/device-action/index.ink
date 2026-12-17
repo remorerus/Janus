@@ -248,47 +248,82 @@ function speak(text) {
 }
 
 
+function closeVoiceAgent(page, reason) {
+  if (!page || page._systemBackRequested === true
+      || page.keepActionPageOpen === true) return;
+
+  if (page.returnHomeTimer) clearTimeout(page.returnHomeTimer);
+  page.returnHomeTimer = null;
+  page.returningHome = true;
+  page._systemBackRequested = true;
+
+  const token = readBridgeToken();
+  if (!token) {
+    page._systemBackRequested = false;
+    page.returningHome = false;
+    if (reason === 'double_tap') page._manualExitRequested = false;
+    console.warn('[RE:Vision] Cannot close AssistServer dialog: bridge token is unavailable');
+    return;
+  }
+
+  // Android AccessibilityService checks the active Rokid screen before each BACK.
+  // Do not use window.close()/wx.exitMiniProgram(): they do not reliably dismiss
+  // the outer AssistServer conversation on this firmware.
+  request('/ui/close-dialog', 'POST', token, {
+    reason: reason === 'double_tap' ? 'double_tap' : 'tts_finished'
+  }, 30000).then(result => {
+    if (result && result.ok === true && result.closed === true) {
+      console.log('[RE:Vision] Rokid AIUI conversation closed', {
+        backPresses: result.backPresses,
+        alreadyHome: result.alreadyHome
+      });
+      return;
+    }
+    page._systemBackRequested = false;
+    page.returningHome = false;
+    if (reason === 'double_tap') page._manualExitRequested = false;
+    console.warn('[RE:Vision] Android did not confirm AIUI conversation close', result);
+  }).catch(error => {
+    page._systemBackRequested = false;
+    page.returningHome = false;
+    if (reason === 'double_tap') page._manualExitRequested = false;
+    console.warn('[RE:Vision] AIUI conversation close request failed', error);
+  });
+}
+
 function returnToMainVoicePage(page) {
   if (!page || page.keepActionPageOpen === true || page.returningHome === true) return;
   if (page.returnHomeTimer) clearTimeout(page.returnHomeTimer);
   page.returnHomeTimer = null;
-  page.returningHome = true;
+  closeVoiceAgent(page, 'tts_finished');
+}
 
-  const returnOneStep = (firstError) => {
-    try {
-      wx.navigateBack({
-        delta: 1,
-        success() {
-          console.log('[RE:Vision] fallback return reached the agent voice page');
-        },
-        fail(secondError) {
-          page.returningHome = false;
-          console.warn('[RE:Vision] both two-step and one-step returns failed', {
-            firstError, secondError
-          });
-        }
-      });
-    } catch (secondError) {
-      page.returningHome = false;
-      console.warn('[RE:Vision] fallback return failed', { firstError, secondError });
-    }
-  };
+function forceCloseVoiceAgent(page) {
+  if (!page || page._manualExitRequested === true) return;
+  page._manualExitRequested = true;
 
-  try {
-    wx.navigateBack({
-      delta: 2,
-      success() {
-        console.log('[RE:Vision] returned two steps to main voice input page');
-      },
-      fail(error) {
-        console.warn('[RE:Vision] two-step return failed; trying one-step fallback', error);
-        returnOneStep(error);
-      }
-    });
-  } catch (error) {
-    console.warn('[RE:Vision] two-step return threw; trying one-step fallback', error);
-    returnOneStep(error);
+  if (page.returnHomeTimer) clearTimeout(page.returnHomeTimer);
+  page.returnHomeTimer = null;
+  if (page.returnHomeTask && typeof page.returnHomeTask.abort === 'function') {
+    try { page.returnHomeTask.abort(); } catch (ignored) { }
   }
+  page.returnHomeTask = null;
+  if (page.returnHomePlayer && typeof page.returnHomePlayer.destroy === 'function') {
+    try { page.returnHomePlayer.destroy(); } catch (ignored) { }
+  }
+  page.returnHomePlayer = null;
+  try {
+    if (typeof speechSynthesis !== 'undefined'
+        && typeof speechSynthesis.cancel === 'function') speechSynthesis.cancel();
+  } catch (error) {
+    console.warn('[RE:Vision] Speech cancellation failed', error);
+  }
+
+  page.returnHomeCancelled = false;
+  page.returningHome = false;
+  page.keepActionPageOpen = false;
+  console.log('[RE:Vision] Manual double-tap requested AssistServer conversation close');
+  closeVoiceAgent(page, 'double_tap');
 }
 
 function scheduleFallbackReturn(page, spokenText) {
@@ -566,6 +601,26 @@ export default {
     resultText: '',
     showSettingsButton: false,
     busy: true
+  },
+
+  onKeyDown(event) {
+    if (!event || event.code !== 'GlobalHook' || event.repeat === true) return;
+    const now = Date.now();
+    const doubleTapWindow = 450;
+    if (!this._lastGlobalHookTap) {
+      this._lastGlobalHookTap = now;
+      return;
+    }
+    const elapsed = now - this._lastGlobalHookTap;
+    if (elapsed <= doubleTapWindow) {
+      this._lastGlobalHookTap = 0;
+      try {
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+      } catch (ignored) { }
+      forceCloseVoiceAgent(this);
+      return;
+    }
+    this._lastGlobalHookTap = now;
   },
 
   onUnload() {
