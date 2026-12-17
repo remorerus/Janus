@@ -270,7 +270,7 @@ function closeVoiceAgent(page, reason) {
   // Do not use window.close()/wx.exitMiniProgram(): they do not reliably dismiss
   // the outer AssistServer conversation on this firmware.
   request('/ui/close-dialog', 'POST', token, {
-    reason: reason === 'double_tap' ? 'double_tap' : 'tts_finished'
+    reason: reason === 'double_tap' ? 'double_tap' : (reason === 'command_complete' ? 'command_complete' : 'tts_finished')
   }, 30000).then(result => {
     if (result && result.ok === true && result.closed === true) {
       console.log('[RE:Vision] Rokid AIUI conversation closed', {
@@ -339,140 +339,15 @@ function scheduleFallbackReturn(page, spokenText) {
 }
 
 function speakAndReturn(page, text) {
-  const spokenText = String(text || '');
-  if (!page || page.keepActionPageOpen === true) {
-    speak(spokenText);
-    return;
-  }
-
+  // Command-completion mode: do not speak or present a completion message.
+  // Close the outer Rokid AssistServer dialog immediately after the action
+  // handler finishes, using the Android AccessibilityService's guarded BACK.
+  if (!page) return;
   if (page.returnHomeTimer) clearTimeout(page.returnHomeTimer);
   page.returnHomeTimer = null;
   page.returnHomeCancelled = false;
-  page.returningHome = false;
-
-  // Prefer a task-backed player when the Rokid runtime exposes it. Unlike
-  // wx.speech.playTTS(), this gives us a real playback-ended event, so navigation
-  // cannot cut off a long spoken answer just because a guessed timer expired.
-  try {
-    if (typeof speechSynthesis !== 'undefined'
-        && typeof speechSynthesis.synthesize === 'function'
-        && typeof SpeechSynthesisUtterance !== 'undefined'
-        && typeof SpeechAudioPlayer === 'function') {
-      const utterance = new SpeechSynthesisUtterance(spokenText);
-      utterance.lang = 'ru-RU';
-      const taskPromise = speechSynthesis.synthesize(utterance);
-      Promise.resolve(taskPromise).then(task => {
-        if (page.returnHomeCancelled === true || page.keepActionPageOpen === true) {
-          try { task.abort(); } catch (ignored) { }
-          return;
-        }
-
-        let player;
-        try {
-          player = new SpeechAudioPlayer(task, { trackMode: 'hidden' });
-          if (!player.audioPlayer || typeof player.audioPlayer.onEnded !== 'function'
-              || typeof player.audioPlayer.onError !== 'function') {
-            throw new Error('SpeechAudioPlayer completion events are unavailable');
-          }
-        } catch (error) {
-          try { task.abort(); } catch (ignored) { }
-          console.warn('[RE:Vision] precise TTS playback unavailable; using compatibility playback', error);
-          speak(spokenText);
-          scheduleFallbackReturn(page, spokenText);
-          return;
-        }
-
-        page.returnHomeTask = task;
-        page.returnHomePlayer = player;
-        let settled = false;
-        const releasePlayer = () => {
-          if (page.returnHomePlayer === player) page.returnHomePlayer = null;
-          if (page.returnHomeTask === task) page.returnHomeTask = null;
-          try { player.destroy(); } catch (ignored) { }
-        };
-        player.audioPlayer.onEnded(() => {
-          if (settled) return;
-          settled = true;
-          if (page.returnHomeTimer) clearTimeout(page.returnHomeTimer);
-          page.returnHomeTimer = null;
-          releasePlayer();
-          returnToMainVoicePage(page);
-        });
-        player.audioPlayer.onError(error => {
-          if (settled) return;
-          settled = true;
-          releasePlayer();
-          if (page.returnHomeCancelled === true) return;
-          console.warn('[RE:Vision] TTS playback failed; using compatibility playback', error);
-          speak(spokenText);
-          scheduleFallbackReturn(page, spokenText);
-        });
-        // Arm a watchdog immediately. Some Rokid builds never settle task.finished
-        // even though playback starts, which previously left the action page open.
-        const fallbackWatchdogMs = Math.max(7000, Math.min(30000, 3500 + spokenText.length * 150));
-        page.returnHomeTimer = setTimeout(() => {
-          page.returnHomeTimer = null;
-          if (settled || page.returnHomeCancelled === true) return;
-          settled = true;
-          releasePlayer();
-          console.warn('[RE:Vision] TTS playback watchdog expired; returning to voice page');
-          returnToMainVoicePage(page);
-        }, fallbackWatchdogMs);
-
-        if (task.finished && typeof task.finished.then === 'function') {
-          task.finished.then(result => {
-            if (settled || page.returnHomeCancelled === true) return;
-            const audioDurationMs = Number(result && result.duration) * 1000;
-            const watchdogMs = Math.max(5000, Math.min(30000,
-              (Number.isFinite(audioDurationMs) && audioDurationMs > 0
-                ? audioDurationMs : 2200 + spokenText.length * 130) + 5000));
-            if (page.returnHomeTimer) clearTimeout(page.returnHomeTimer);
-            page.returnHomeTimer = setTimeout(() => {
-              page.returnHomeTimer = null;
-              if (settled || page.returnHomeCancelled === true) return;
-              settled = true;
-              releasePlayer();
-              console.warn('[RE:Vision] TTS end event timed out; using playback-duration watchdog');
-              returnToMainVoicePage(page);
-            }, watchdogMs);
-          }).catch(error => {
-            if (settled) return;
-            settled = true;
-            if (page.returnHomeTimer) clearTimeout(page.returnHomeTimer);
-            page.returnHomeTimer = null;
-            releasePlayer();
-            if (page.returnHomeCancelled === true) return;
-            console.warn('[RE:Vision] TTS generation failed; using compatibility playback', error);
-            speak(spokenText);
-            scheduleFallbackReturn(page, spokenText);
-          });
-        }
-        try {
-          player.play();
-        } catch (error) {
-          if (!settled) {
-            settled = true;
-            releasePlayer();
-            console.warn('[RE:Vision] TTS player could not start; using compatibility playback', error);
-            speak(spokenText);
-            scheduleFallbackReturn(page, spokenText);
-          }
-        }
-      }).catch(error => {
-        if (page.returnHomeCancelled === true) return;
-        console.warn('[RE:Vision] TTS task creation failed; using compatibility playback', error);
-        speak(spokenText);
-        scheduleFallbackReturn(page, spokenText);
-      });
-      return;
-    }
-  } catch (error) {
-    console.warn('[RE:Vision] precise TTS setup failed; using compatibility playback', error);
-  }
-
-  // Compatibility path for older glasses firmware / AIUI runtimes.
-  speak(spokenText);
-  scheduleFallbackReturn(page, spokenText);
+  page.keepActionPageOpen = false;
+  closeVoiceAgent(page, 'command_complete');
 }
 
 function resolveDevice(devices, requested) {
@@ -782,7 +657,7 @@ export default {
           return;
         }
         if (action === 'show_widget') {
-          speak('Виджет состояния RE:Vision закреплён на домашнем экране очков. Вернись на главный экран, чтобы увидеть устройства и соединения.');
+          closeVoiceAgent(this, 'command_complete');
           return;
         }
         const supported = ['list', 'status', 'wake', 'shutdown', 'wifi_toggle', 'wifi', 'wifi_connect',
