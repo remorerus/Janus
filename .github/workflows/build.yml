@@ -46,6 +46,7 @@ on:
       - fix/re-widget-hud-home-wifi-order-reset-2026-12-16
       - fix/re-widget-hud-stable-home-debounce-2026-12-16
       - fix/revision-aiui-dialog-close-on-1.9.32-2026-12-17
+      - fix/revision-voicebridge-auto-recovery-2026-12-17
     paths:
       - "app/**"
       - "bridge-lab/**"
