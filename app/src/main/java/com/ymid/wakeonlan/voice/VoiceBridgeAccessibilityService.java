@@ -244,6 +244,10 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     private volatile boolean pendingWifiSelectionClicked;
     private volatile int pendingWifiScrollSteps;
     private volatile long lastDiagLogMs;
+    // Guard against overlapping TTS-complete and manual double-tap close requests.
+    private final Object aiuiCloseGuard = new Object();
+    private boolean aiuiCloseInProgress;
+
 
     // Recover the loopback HTTP listener if its worker exits while Android keeps
     // the AccessibilityService bound. Android still owns service enable/disable.
@@ -283,6 +287,156 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         return s == null ? "" : s.toString().trim().replace('\u00a0', ' ')
                 .toLowerCase(java.util.Locale.ROOT);
     }
+
+    private static boolean containsViewId(AccessibilityNodeInfo node, String shortId) {
+        if (node == null) return false;
+        String viewId = node.getViewIdResourceName();
+        if (viewId != null && (viewId.endsWith(":id/" + shortId)
+                || viewId.endsWith("/" + shortId))) {
+            return true;
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            if (containsViewId(node.getChild(i), shortId)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Classifies only the two UI trees confirmed from the Rokid UIAutomator dumps.
+     * Unknown foreground windows are never sent BACK.
+     */
+    private JsonObject inspectAiuiScreen() throws InterruptedException {
+        final JsonObject[] result = new JsonObject[1];
+        CountDownLatch latch = new CountDownLatch(1);
+        new Handler(Looper.getMainLooper()).post(() -> {
+            JsonObject state = new JsonObject();
+            try {
+                AccessibilityNodeInfo root = getRootInActiveWindow();
+                if (root == null) {
+                    state.addProperty("screen", "unknown");
+                    state.addProperty("error", "active_window_unavailable");
+                } else {
+                    CharSequence packageName = root.getPackageName();
+                    String pkg = packageName == null ? "" : packageName.toString();
+                    boolean dialogMarker = containsViewId(root, "id_ll_message")
+                            || containsViewId(root, "id_rv_ai_content");
+                    boolean homeMarker = containsViewId(root, "main_page_lay")
+                            || containsViewId(root, "viewpager");
+
+                    state.addProperty("packageName", pkg);
+                    state.addProperty("dialogMarker", dialogMarker);
+                    state.addProperty("homeMarker", homeMarker);
+
+                    if ("com.rokid.os.sprite.assistserver".equals(pkg) && dialogMarker) {
+                        state.addProperty("screen", "dialog");
+                    } else if ("com.rokid.os.sprite.launcher".equals(pkg) && homeMarker) {
+                        state.addProperty("screen", "home");
+                    } else {
+                        state.addProperty("screen", "unknown");
+                    }
+                }
+            } catch (RuntimeException failure) {
+                state.addProperty("screen", "unknown");
+                state.addProperty("error", failure.getClass().getSimpleName());
+            }
+            result[0] = state;
+            latch.countDown();
+        });
+        if (!latch.await(2, TimeUnit.SECONDS)) {
+            JsonObject timeout = error("aiui_screen_inspection_timeout");
+            timeout.addProperty("screen", "unknown");
+            return timeout;
+        }
+        return result[0] == null ? error("aiui_screen_inspection_failed") : result[0];
+    }
+
+    private boolean performAiuiBack() throws InterruptedException {
+        final boolean[] performed = new boolean[1];
+        CountDownLatch latch = new CountDownLatch(1);
+        new Handler(Looper.getMainLooper()).post(() -> {
+            try {
+                performed[0] = performGlobalAction(GLOBAL_ACTION_BACK);
+            } finally {
+                latch.countDown();
+            }
+        });
+        return latch.await(2, TimeUnit.SECONDS) && performed[0];
+    }
+
+    /**
+     * Leave the AIUI conversation only while its confirmed AssistServer tree is
+     * foreground. Re-inspect after every BACK; stop as soon as the Rokid launcher
+     * is detected. This avoids blindly sending multiple BACK events into other UI.
+     */
+    private JsonObject closeAiuiConversation() {
+        synchronized (aiuiCloseGuard) {
+            if (aiuiCloseInProgress) return error("aiui_close_already_running");
+            aiuiCloseInProgress = true;
+        }
+
+        int backPresses = 0;
+        try {
+            for (int attempt = 0; attempt < 5; attempt++) {
+                JsonObject state = inspectAiuiScreen();
+                String screen = state.has("screen") ? state.get("screen").getAsString() : "unknown";
+                if ("home".equals(screen)) {
+                    JsonObject done = new JsonObject();
+                    done.addProperty("ok", true);
+                    done.addProperty("closed", true);
+                    done.addProperty("alreadyHome", backPresses == 0);
+                    done.addProperty("backPresses", backPresses);
+                    done.addProperty("screen", "home");
+                    return done;
+                }
+                if (!"dialog".equals(screen)) {
+                    JsonObject failure = error("aiui_screen_unrecognized");
+                    failure.addProperty("backPresses", backPresses);
+                    if (state.has("packageName")) failure.add("packageName", state.get("packageName"));
+                    if (state.has("error")) failure.add("detail", state.get("error"));
+                    return failure;
+                }
+                if (!performAiuiBack()) {
+                    JsonObject failure = error("aiui_back_action_failed");
+                    failure.addProperty("backPresses", backPresses);
+                    return failure;
+                }
+                backPresses++;
+                Thread.sleep(350L);
+            }
+
+            JsonObject finalState = inspectAiuiScreen();
+            if (finalState.has("screen") && "home".equals(finalState.get("screen").getAsString())) {
+                JsonObject done = new JsonObject();
+                done.addProperty("ok", true);
+                done.addProperty("closed", true);
+                done.addProperty("alreadyHome", false);
+                done.addProperty("backPresses", backPresses);
+                done.addProperty("screen", "home");
+                return done;
+            }
+
+            JsonObject failure = error("aiui_back_limit_reached");
+            failure.addProperty("backPresses", backPresses);
+            if (finalState.has("packageName")) failure.add("packageName", finalState.get("packageName"));
+            if (finalState.has("screen")) failure.add("screen", finalState.get("screen"));
+            return failure;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            JsonObject failure = error("aiui_close_interrupted");
+            failure.addProperty("backPresses", backPresses);
+            return failure;
+        } catch (RuntimeException failure) {
+            JsonObject response = error("aiui_close_failed");
+            response.addProperty("detail", failure.getClass().getSimpleName());
+            response.addProperty("backPresses", backPresses);
+            return response;
+        } finally {
+            synchronized (aiuiCloseGuard) {
+                aiuiCloseInProgress = false;
+            }
+        }
+    }
+
 
     private static boolean matchesSsidLabel(CharSequence value, String targetNorm) {
         String label = norm(value);
@@ -608,7 +762,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 ("POST".equals(method) && ("/command".equals(path) || "/wifi".equals(path) || "/wifi/toggle".equals(path))) ||
                 ("GET".equals(method) && ("/wifi/status".equals(path) || "/wifi/networks".equals(path) || "/wifi/trusted".equals(path) || "/wifi/command-names".equals(path) || "/windows/status".equals(path))) ||
                 ("PUT".equals(method) && "/wifi/command-names".equals(path)) ||
-                ("POST".equals(method) && ("/app/open".equals(path) || "/widgets/mode".equals(path) || "/wifi".equals(path) || "/wifi/connect".equals(path) || "/wifi/toggle".equals(path))) ||
+                ("POST".equals(method) && ("/app/open".equals(path) || "/widgets/mode".equals(path) || "/ui/close-dialog".equals(path) || "/wifi".equals(path) || "/wifi/connect".equals(path) || "/wifi/toggle".equals(path))) ||
                 ("POST".equals(method) && (path.startsWith("/windows/command/") || "/windows/execute".equals(path) || "/windows/ssh/execute".equals(path)));
         if (protectedEndpoint && !isAuthorized(suppliedToken)) {
             Log.w(TAG, "HTTP 401 for " + path);
@@ -624,10 +778,15 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             response.addProperty("accessibilityEnabled", isAccessibilityEnabled(this));
             response.addProperty("accessibilityConnected", instance != null);
             response.addProperty("mainServerRunning", isBridgeServerActive());
+            response.addProperty("aiuiCloseSupported", true);
             response.addProperty("recoveryPort", 38762);
             writeResponse(socket.getOutputStream(), 200, response);
         } else if ("POST".equals(method) && "/accessibility/settings".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, openAccessibilitySettings());
+        } else if ("POST".equals(method) && "/ui/close-dialog".equals(path)) {
+            JsonObject response = closeAiuiConversation();
+            int status = response.has("ok") && response.get("ok").getAsBoolean() ? 200 : 409;
+            writeResponse(socket.getOutputStream(), status, response);
         } else if ("POST".equals(method) && "/app/open".equals(path)) {
             writeResponse(socket.getOutputStream(), 200, openCompanionApplication());
         } else if ("POST".equals(method) && "/widgets/mode".equals(path)) {
