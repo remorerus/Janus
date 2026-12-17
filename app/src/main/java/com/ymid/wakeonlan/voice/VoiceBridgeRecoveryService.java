@@ -51,9 +51,29 @@ public final class VoiceBridgeRecoveryService extends Service {
     private final Runnable supervisor = new Runnable() {
         @Override
         public void run() {
+            // Keep the independent recovery endpoint alive.
             if (!running || serverThread == null || !serverThread.isAlive()) {
+                Log.w(TAG, "Recovery watchdog: restarting inactive port " + PORT);
                 startServer();
             }
+
+            // Recover port 38761 when Android still has the user's
+            // AccessibilityService bound but its HTTP listener has stopped.
+            boolean accessibilityEnabled = isAccessibilityEnabled(VoiceBridgeRecoveryService.this);
+            boolean accessibilityConnected = VoiceBridgeAccessibilityService.isServiceConnected();
+            boolean mainBridgeRunning = VoiceBridgeAccessibilityService.isMainServerRunning();
+
+            if (accessibilityEnabled && accessibilityConnected && !mainBridgeRunning) {
+                boolean recovered = VoiceBridgeAccessibilityService.ensureBridgeServerRunning();
+                Log.w(TAG, "Main Voice Bridge listener recovery attempted; running=" + recovered);
+            } else if (accessibilityEnabled && !accessibilityConnected) {
+                // Android exclusively controls AccessibilityService binding.
+                // Do not try to silently toggle the user's Accessibility setting.
+                Log.w(TAG, "Accessibility is enabled but VoiceBridgeAccessibilityService is not bound; awaiting Android rebind");
+            } else if (!accessibilityEnabled) {
+                Log.w(TAG, "Accessibility is disabled; user action is required to restore port 38761");
+            }
+
             mainHandler.postDelayed(this, 20_000L);
         }
     };
