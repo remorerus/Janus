@@ -261,6 +261,7 @@ function closeVoiceAgent(page, reason) {
   if (!token) {
     page._systemBackRequested = false;
     page.returningHome = false;
+    if (reason === 'double_tap') page._manualExitRequested = false;
     console.warn('[RE:Vision] Cannot close AssistServer dialog: bridge token is unavailable');
     return;
   }
@@ -280,10 +281,12 @@ function closeVoiceAgent(page, reason) {
     }
     page._systemBackRequested = false;
     page.returningHome = false;
+    if (reason === 'double_tap') page._manualExitRequested = false;
     console.warn('[RE:Vision] Android did not confirm AIUI conversation close', result);
   }).catch(error => {
     page._systemBackRequested = false;
     page.returningHome = false;
+    if (reason === 'double_tap') page._manualExitRequested = false;
     console.warn('[RE:Vision] AIUI conversation close request failed', error);
   });
 }
