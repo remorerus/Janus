@@ -271,7 +271,7 @@ function closeVoiceAgent(page, reason) {
   // the outer AssistServer conversation on this firmware.
   request('/ui/close-dialog', 'POST', token, {
     reason: reason === 'double_tap' ? 'double_tap' : 'tts_finished'
-  }, 20000).then(result => {
+  }, 30000).then(result => {
     if (result && result.ok === true && result.closed === true) {
       console.log('[RE:Vision] Rokid AIUI conversation closed', {
         backPresses: result.backPresses,
