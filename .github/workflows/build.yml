@@ -37,6 +37,7 @@ on:
       - fix/revision-visual-voice-split-2026-12-12
       - fix/device-mirror-cold-start-diagnostic-2026-12-14
       - feature/revision-ssh-full-windows-agent-migration-from-141
+      - fix/revision-aiui-dialog-close-2026-12-17
     paths:
       - "app/**"
       - "bridge-lab/**"
