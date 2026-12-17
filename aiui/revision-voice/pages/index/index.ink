@@ -12,7 +12,7 @@ const TOKEN_KEY = 'revision_bridge_token';
 function readBridgeToken() {
   const valid = value => {
     const token = String(value == null ? '' : value).trim();
-    return /^\\d{4}$/.test(token) ? token : '';
+    return /^\d{4}$/.test(token) ? token : '';
   };
   let token = '';
   try {
