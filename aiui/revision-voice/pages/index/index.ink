@@ -6,6 +6,73 @@
 </script>
 
 <script setup>
+const BRIDGE = 'http://127.0.0.1:38761';
+const TOKEN_KEY = 'revision_bridge_token';
+
+function readBridgeToken() {
+  const valid = value => {
+    const token = String(value == null ? '' : value).trim();
+    return /^\\d{4}$/.test(token) ? token : '';
+  };
+  let token = '';
+  try {
+    if (typeof localStorage !== 'undefined') token = valid(localStorage.getItem(TOKEN_KEY));
+  } catch (e) {}
+  if (!token) {
+    try {
+      if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') {
+        token = valid(wx.getStorageSync(TOKEN_KEY));
+      }
+    } catch (e) {}
+  }
+  return token;
+}
+
+function closeAiuiFromRoot(page) {
+  if (!page || page._rootClosePending === true) return;
+  page._rootClosePending = true;
+  const token = readBridgeToken();
+  if (!token) {
+    page._rootClosePending = false;
+    page.setData({
+      statusText: 'Не удалось закрыть диалог RE:Vision.',
+      detailText: 'Не найден ключ Voice Bridge. Проверь подключение Bridge.'
+    });
+    console.warn('[RE:Vision] root close: bridge token unavailable');
+    return;
+  }
+  wx.request({
+    url: BRIDGE + '/ui/close-dialog',
+    method: 'POST',
+    header: { 'content-type': 'application/json', 'X-Revision-Token': token },
+    data: { reason: 'double_tap' },
+    dataType: 'json',
+    timeout: 30000,
+    success(res) {
+      const body = res && res.data;
+      if (res && res.statusCode >= 200 && res.statusCode < 300
+          && body && body.ok === true && body.closed === true) {
+        console.log('[RE:Vision] root GlobalHook closed Rokid AIUI dialog', body);
+        return;
+      }
+      page._rootClosePending = false;
+      page.setData({
+        statusText: 'Не удалось подтвердить выход.',
+        detailText: 'Voice Bridge не подтвердил возврат на главный экран Rokid.'
+      });
+      console.warn('[RE:Vision] root close rejected', res);
+    },
+    fail(error) {
+      page._rootClosePending = false;
+      page.setData({
+        statusText: 'Связь с Voice Bridge потеряна.',
+        detailText: 'Диалог не закрыт. Проверь службу RE:Vision.'
+      });
+      console.warn('[RE:Vision] root close request failed', error);
+    }
+  });
+}
+
 export default {
   data: {
     title: 'RE:Vision',
@@ -26,6 +93,28 @@ export default {
       statusText: 'RE:Vision готов.',
       detailText: 'Ожидаю команду через голосовой канал Rokid AIUI.'
     });
+  },
+
+  // Double GlobalHook also closes the conversation when the root voice page
+  // is foreground; device-action uses the same guarded Android close endpoint.
+  onKeyDown(event) {
+    if (!event || event.code !== 'GlobalHook' || event.repeat === true) return;
+    const now = Date.now();
+    const doubleTapWindow = 450;
+    if (!this._lastGlobalHookTap) {
+      this._lastGlobalHookTap = now;
+      return;
+    }
+    const elapsed = now - this._lastGlobalHookTap;
+    if (elapsed <= doubleTapWindow) {
+      this._lastGlobalHookTap = 0;
+      try {
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+      } catch (ignored) {}
+      closeAiuiFromRoot(this);
+      return;
+    }
+    this._lastGlobalHookTap = now;
   },
 
   // Three consecutive Back presses: intercept the first two; let Rokid's
@@ -56,13 +145,9 @@ export default {
       return;
     }
 
-    // Do not preventDefault on the third press. At the root page Rokid's
-    // documented Backspace default requests closing the current agent.
     this.backPressCount = 0;
   },
 
-  // Не перехватываем событие пробуждения. AIUI должен сам завершить
-  // штатное распознавание и вызвать страницу device-action с intent-параметрами.
   onVoiceWakeup(event) {
     console.log('[RE:Vision] штатное голосовое пробуждение AIUI', {
       keyword: String(event && event.keyword || '')
