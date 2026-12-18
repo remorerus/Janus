@@ -1047,6 +1047,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 return error("widget_mode_wait_interrupted");
             }
         }
+
         if (enabled) {
             Intent rollback = new Intent(this, com.ymid.wakeonlan.RevisionWidgetRuntimeService.class);
             rollback.setAction(com.ymid.wakeonlan.RevisionWidgetRuntimeService.ACTION_STOP);
