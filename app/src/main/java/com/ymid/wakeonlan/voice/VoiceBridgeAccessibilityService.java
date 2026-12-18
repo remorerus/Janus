@@ -697,7 +697,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 }
             } catch (Exception e) {
                 if (running) Log.e(TAG, "Could not bind loopback port " + PORT + "; retrying", e);
-            } finally {                serverSocket = null;
+            } finally {
+                serverSocket = null;
             }
 
             if (running) {
@@ -1395,7 +1396,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             initial.addProperty("schemaVersion", 1);
             initial.addProperty("revision", 0);
             initial.addProperty("updatedAt", 0);
-            JsonArray builtIns = new JsonArray();            String[][] actions = {
+            JsonArray builtIns = new JsonArray();
+            String[][] actions = {
                 {"list", "Список устройств"}, {"status", "Статус устройства"},
                 {"wake", "Включение устройства"}, {"shutdown", "Выключение устройства"},
                 {"wifi_enable", "Включение Wi-Fi"}, {"wifi_disable", "Выключение Wi-Fi"},
@@ -1744,7 +1746,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             pending.addProperty("message", "Android принял команду фонового подключения к " + target + ", но соединение пока не подтверждено.");
             return pending;
         } catch (SecurityException e) {
-            Log.w(TAG, "Background Wi-Fi connection requires permission", e);            return null;
+            Log.w(TAG, "Background Wi-Fi connection requires permission", e);
+            return null;
         } catch (Exception e) {
             Log.w(TAG, "Background Wi-Fi connection failed; using system picker", e);
             return null;
