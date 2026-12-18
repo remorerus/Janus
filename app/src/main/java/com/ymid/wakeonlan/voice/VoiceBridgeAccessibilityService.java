@@ -341,14 +341,14 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                     CharSequence packageName = root.getPackageName();
                     String pkg = packageName == null ? "" : packageName.toString();
                     boolean dialogMarker = containsViewId(root, "id_ll_message")
-                            || containsViewId(root, "id_rv_ai_content");
+                            || containsViewId(root, "id_rv_ai_content")
+                            || containsViewId(root, "id_fl_jsui");
                     boolean homeMarker = containsViewId(root, "main_page_lay")
                             || containsViewId(root, "viewpager");
 
                     state.addProperty("packageName", pkg);
                     state.addProperty("dialogMarker", dialogMarker);
                     state.addProperty("homeMarker", homeMarker);
-
                     if ("com.rokid.os.sprite.assistserver".equals(pkg) && dialogMarker) {
                         state.addProperty("screen", "dialog");
                     } else if ("com.rokid.os.sprite.launcher".equals(pkg) && homeMarker) {
@@ -697,8 +697,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 }
             } catch (Exception e) {
                 if (running) Log.e(TAG, "Could not bind loopback port " + PORT + "; retrying", e);
-            } finally {
-                serverSocket = null;
+            } finally {                serverSocket = null;
             }
 
             if (running) {
@@ -1047,7 +1046,6 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 return error("widget_mode_wait_interrupted");
             }
         }
-
         if (enabled) {
             Intent rollback = new Intent(this, com.ymid.wakeonlan.RevisionWidgetRuntimeService.class);
             rollback.setAction(com.ymid.wakeonlan.RevisionWidgetRuntimeService.ACTION_STOP);
@@ -1397,8 +1395,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             initial.addProperty("schemaVersion", 1);
             initial.addProperty("revision", 0);
             initial.addProperty("updatedAt", 0);
-            JsonArray builtIns = new JsonArray();
-            String[][] actions = {
+            JsonArray builtIns = new JsonArray();            String[][] actions = {
                 {"list", "Список устройств"}, {"status", "Статус устройства"},
                 {"wake", "Включение устройства"}, {"shutdown", "Выключение устройства"},
                 {"wifi_enable", "Включение Wi-Fi"}, {"wifi_disable", "Выключение Wi-Fi"},
@@ -1747,8 +1744,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             pending.addProperty("message", "Android принял команду фонового подключения к " + target + ", но соединение пока не подтверждено.");
             return pending;
         } catch (SecurityException e) {
-            Log.w(TAG, "Background Wi-Fi connection requires permission", e);
-            return null;
+            Log.w(TAG, "Background Wi-Fi connection requires permission", e);            return null;
         } catch (Exception e) {
             Log.w(TAG, "Background Wi-Fi connection failed; using system picker", e);
             return null;
