@@ -341,14 +341,14 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                     CharSequence packageName = root.getPackageName();
                     String pkg = packageName == null ? "" : packageName.toString();
                     boolean dialogMarker = containsViewId(root, "id_ll_message")
-                            || containsViewId(root, "id_rv_ai_content");
+                            || containsViewId(root, "id_rv_ai_content")
+                            || containsViewId(root, "id_fl_jsui");
                     boolean homeMarker = containsViewId(root, "main_page_lay")
                             || containsViewId(root, "viewpager");
 
                     state.addProperty("packageName", pkg);
                     state.addProperty("dialogMarker", dialogMarker);
                     state.addProperty("homeMarker", homeMarker);
-
                     if ("com.rokid.os.sprite.assistserver".equals(pkg) && dialogMarker) {
                         state.addProperty("screen", "dialog");
                     } else if ("com.rokid.os.sprite.launcher".equals(pkg) && homeMarker) {
