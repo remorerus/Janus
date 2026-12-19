@@ -293,6 +293,12 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     public void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
+
+        // Start the independent recovery endpoint as soon as Android binds the
+        // user-enabled Accessibility service. It deliberately lives in its own
+        // process and is not stopped when this service is unbound.
+        VoiceBridgeRecoveryService.start(getApplicationContext());
+
         widgetHudController = new RevisionWidgetHudController(this);
         widgetHudController.register();
 
