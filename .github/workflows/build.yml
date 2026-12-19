@@ -48,6 +48,7 @@ on:
       - fix/revision-aiui-dialog-close-on-1.9.32-2026-12-17
       - fix/revision-voicebridge-auto-recovery-2026-12-17
       - fix/aiui-jsui-dialog-detection-2026-12-18
+      - fix/revision-guardian-isolated-2026-12-19
     paths:
       - "app/**"
       - "bridge-lab/**"
