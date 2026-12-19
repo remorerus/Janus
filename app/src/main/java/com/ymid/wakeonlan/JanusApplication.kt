@@ -39,8 +39,9 @@ class JanusApplication : Application() {
             }.getOrNull()
         }
         Log.i("RevisionDeviceMirror", "APPLICATION_PROCESS name=$processName pid=${Process.myPid()}")
-        if (processName == "$packageName:device_mirror") {
-            Log.i("RevisionDeviceMirror", "APPLICATION_MIRROR_EARLY_RETURN pid=${Process.myPid()}")
+        if (processName == "$packageName:device_mirror"
+            || processName == "$packageName:voice_bridge_recovery") {
+            Log.i("RevisionDeviceMirror", "APPLICATION_AUXILIARY_PROCESS_EARLY_RETURN name=$processName pid=${Process.myPid()}")
             return
         }
 
