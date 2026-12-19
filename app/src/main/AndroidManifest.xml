@@ -119,8 +119,17 @@
 
         <service
             android:name=".voice.VoiceBridgeRecoveryService"
+            android:process=":voice_bridge_recovery"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <receiver
+            android:name=".voice.VoiceBridgeRecoveryRequestReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.ymid.wakeonlan.action.RECOVER_VOICE_BRIDGE" />
+            </intent-filter>
+        </receiver>
 
         <!-- Owns widget monitoring and local data transport inside RE:Vision. -->
         <service

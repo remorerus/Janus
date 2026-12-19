@@ -12,7 +12,7 @@ if (firebaseConfigured) {
 
 android {
     defaultConfig {
-        versionCode 146 // RE:Vision 1.9.33; Voice Bridge recovery supervisor
+        versionCode 147 // RE:Vision 1.9.34; isolated Voice Bridge Guardian recovery
         buildConfigField 'boolean', 'FIREBASE_CONFIGURED', firebaseConfigured.toString()
     }
     buildFeatures {
