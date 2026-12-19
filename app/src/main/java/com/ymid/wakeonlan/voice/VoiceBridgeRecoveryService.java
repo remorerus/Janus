@@ -25,6 +25,8 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.concurrent.CountDownLatch;
@@ -57,20 +59,19 @@ public final class VoiceBridgeRecoveryService extends Service {
                 startServer();
             }
 
-            // Recover port 38761 when Android still has the user's
-            // AccessibilityService bound but its HTTP listener has stopped.
+            // This service runs in :voice_bridge_recovery, so it must not inspect
+            // process-local static fields from VoiceBridgeAccessibilityService.
+            // Probe the actual loopback endpoint and ask the default app process
+            // to recover it through an explicit, package-private broadcast.
             boolean accessibilityEnabled = isAccessibilityEnabled(VoiceBridgeRecoveryService.this);
-            boolean accessibilityConnected = VoiceBridgeAccessibilityService.isServiceConnected();
-            boolean mainBridgeRunning = VoiceBridgeAccessibilityService.isMainServerRunning();
+            boolean mainBridgeRunning = isMainBridgeReachable();
 
-            if (accessibilityEnabled && accessibilityConnected && !mainBridgeRunning) {
-                boolean recovered = VoiceBridgeAccessibilityService.ensureBridgeServerRunning();
-                Log.w(TAG, "Main Voice Bridge listener recovery attempted; running=" + recovered);
-            } else if (accessibilityEnabled && !accessibilityConnected) {
-                // Android exclusively controls AccessibilityService binding.
-                // Do not try to silently toggle the user's Accessibility setting.
-                Log.w(TAG, "Accessibility is enabled but VoiceBridgeAccessibilityService is not bound; awaiting Android rebind");
+            if (accessibilityEnabled && !mainBridgeRunning) {
+                Log.w(TAG, "Main Voice Bridge endpoint is unreachable; requesting recovery in the app process");
+                requestMainBridgeRecovery();
             } else if (!accessibilityEnabled) {
+                // Android exclusively controls AccessibilityService binding.
+                // Never silently toggle the user's Accessibility setting.
                 Log.w(TAG, "Accessibility is disabled; user action is required to restore port 38761");
             }
 
@@ -214,11 +215,11 @@ public final class VoiceBridgeRecoveryService extends Service {
         String path = request[1].split("\\?", 2)[0];
         if ("GET".equals(method) && "/health".equals(path)) {
             boolean enabled = isAccessibilityEnabled(this);
-            boolean connected = VoiceBridgeAccessibilityService.isServiceConnected();
-            boolean mainRunning = VoiceBridgeAccessibilityService.isMainServerRunning();
+            boolean mainRunning = isMainBridgeReachable();
             String body = "{\"ok\":true,\"service\":\"RE:Vision recovery\",\"port\":" + PORT
                     + ",\"accessibilityEnabled\":" + enabled
-                    + ",\"accessibilityConnected\":" + connected
+                    + ",\"accessibilityConnected\":" + mainRunning
+                    + ",\"accessibilityConnectionVerified\":" + mainRunning
                     + ",\"mainServerRunning\":" + mainRunning
                     + ",\"recoveryServerRunning\":true}";
             writeResponse(socket.getOutputStream(), 200, body);
@@ -242,6 +243,38 @@ public final class VoiceBridgeRecoveryService extends Service {
         }
 
         writeResponse(socket.getOutputStream(), 404, "{\"ok\":false,\"error\":\"not_found\"}");
+    }
+
+    private boolean isMainBridgeReachable() {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL("http://127.0.0.1:38761/health").openConnection();
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(1500);
+            connection.setReadTimeout(1500);
+            connection.setUseCaches(false);
+            if (connection.getResponseCode() != 200) return false;
+
+            StringBuilder body = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) body.append(line);
+            }
+            String response = body.toString();
+            return response.contains("\\"service\\":\\"RE:Vision\\"")
+                    && response.contains("\\"mainServerRunning\\":true");
+        } catch (Exception failure) {
+            return false;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private void requestMainBridgeRecovery() {
+        Intent request = new Intent(this, VoiceBridgeRecoveryRequestReceiver.class);
+        request.setAction(VoiceBridgeRecoveryRequestReceiver.ACTION_RECOVER_MAIN_BRIDGE);
+        sendBroadcast(request);
     }
 
     private static boolean isAccessibilityEnabled(Context context) {
