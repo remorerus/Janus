@@ -262,8 +262,8 @@ public final class VoiceBridgeRecoveryService extends Service {
                 while ((line = reader.readLine()) != null) body.append(line);
             }
             String response = body.toString();
-            return response.contains("\\"service\\":\\"RE:Vision\\"")
-                    && response.contains("\\"mainServerRunning\\":true");
+            return response.contains("\"service\":\"RE:Vision\"")
+                    && response.contains("\"mainServerRunning\":true");
         } catch (Exception failure) {
             return false;
         } finally {
