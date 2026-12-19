@@ -60,17 +60,22 @@ public final class VoiceBridgeRecoveryService extends Service {
             // Recover port 38761 when Android still has the user's
             // AccessibilityService bound but its HTTP listener has stopped.
             boolean accessibilityEnabled = isAccessibilityEnabled(VoiceBridgeRecoveryService.this);
-            boolean accessibilityConnected = VoiceBridgeAccessibilityService.isServiceConnected();
-            boolean mainBridgeRunning = VoiceBridgeAccessibilityService.isMainServerRunning();
+            // This service runs in :voice_bridge_recovery, so static fields from
+            // VoiceBridgeAccessibilityService belong to another process and are
+            // never a valid source of connection state. Probe the actual loopback
+            // listener instead, then ask the main process to repair it via an
+            // explicit, package-internal broadcast.
+            boolean mainBridgeRunning = isLoopbackPortOpen(38761);
 
-            if (accessibilityEnabled && accessibilityConnected && !mainBridgeRunning) {
-                boolean recovered = VoiceBridgeAccessibilityService.ensureBridgeServerRunning();
-                Log.w(TAG, "Main Voice Bridge listener recovery attempted; running=" + recovered);
-            } else if (accessibilityEnabled && !accessibilityConnected) {
-                // Android exclusively controls AccessibilityService binding.
-                // Do not try to silently toggle the user's Accessibility setting.
-                Log.w(TAG, "Accessibility is enabled but VoiceBridgeAccessibilityService is not bound; awaiting Android rebind");
+            if (accessibilityEnabled && !mainBridgeRunning) {
+                Intent recover = new Intent(VoiceBridgeRecoveryService.this,
+                        VoiceBridgeRecoveryRequestReceiver.class);
+                recover.setAction(VoiceBridgeRecoveryRequestReceiver.ACTION_RECOVER);
+                sendBroadcast(recover);
+                Log.w(TAG, "Main Voice Bridge listener is unreachable; recovery request broadcast sent");
             } else if (!accessibilityEnabled) {
+                // Android exclusively controls AccessibilityService enablement.
+                // Never try to toggle the user's setting silently.
                 Log.w(TAG, "Accessibility is disabled; user action is required to restore port 38761");
             }
 
@@ -214,11 +219,9 @@ public final class VoiceBridgeRecoveryService extends Service {
         String path = request[1].split("\\?", 2)[0];
         if ("GET".equals(method) && "/health".equals(path)) {
             boolean enabled = isAccessibilityEnabled(this);
-            boolean connected = VoiceBridgeAccessibilityService.isServiceConnected();
-            boolean mainRunning = VoiceBridgeAccessibilityService.isMainServerRunning();
+            boolean mainRunning = isLoopbackPortOpen(38761);
             String body = "{\"ok\":true,\"service\":\"RE:Vision recovery\",\"port\":" + PORT
                     + ",\"accessibilityEnabled\":" + enabled
-                    + ",\"accessibilityConnected\":" + connected
                     + ",\"mainServerRunning\":" + mainRunning
                     + ",\"recoveryServerRunning\":true}";
             writeResponse(socket.getOutputStream(), 200, body);
@@ -242,6 +245,16 @@ public final class VoiceBridgeRecoveryService extends Service {
         }
 
         writeResponse(socket.getOutputStream(), 404, "{\"ok\":false,\"error\":\"not_found\"}");
+    }
+
+    private static boolean isLoopbackPortOpen(int port) {
+        try (Socket socket = new Socket()) {
+            socket.connect(new java.net.InetSocketAddress(
+                    InetAddress.getByName("127.0.0.1"), port), 750);
+            return true;
+        } catch (Exception unavailable) {
+            return false;
+        }
     }
 
     private static boolean isAccessibilityEnabled(Context context) {
