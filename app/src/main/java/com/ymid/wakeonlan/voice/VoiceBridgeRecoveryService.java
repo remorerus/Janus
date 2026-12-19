@@ -279,10 +279,10 @@ public final class VoiceBridgeRecoveryService extends Service {
             }
 
             String body = response.toString();
-            return body.contains("\\"ok\\":true")
-                    && body.contains("\\"service\\":\\"RE:Vision\\"")
-                    && body.contains("\\"port\\":38761")
-                    && body.contains("\\"mainServerRunning\\":true");
+            return body.contains("\\\"ok\\\":true")
+                    && body.contains("\\\"service\\\":\\\"RE:Vision\\\"")
+                    && body.contains("\\\"port\\\":38761")
+                    && body.contains("\\\"mainServerRunning\\\":true");
         } catch (Exception unavailable) {
             return false;
         } finally {
