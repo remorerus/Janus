@@ -112,6 +112,7 @@
 
         <service
             android:name=".voice.VoiceBridgeRecoveryService"
+            android:process=":voice_bridge_recovery"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 

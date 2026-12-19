@@ -208,11 +208,16 @@ public final class VoiceBridgeRecoveryService extends Service {
         String path = request[1].split("\\?", 2)[0];
         if ("GET".equals(method) && "/health".equals(path)) {
             boolean enabled = isAccessibilityEnabled(this);
-            boolean connected = VoiceBridgeAccessibilityService.isServiceConnected();
-            boolean mainRunning = VoiceBridgeAccessibilityService.isMainServerRunning();
+            // This service runs in :voice_bridge_recovery. Static fields in the
+            // AccessibilityService belong to another process, so probe the actual
+            // loopback listener instead of reading its in-process singleton.
+            boolean mainRunning = isMainBridgeReachable();
+            boolean connected = enabled && mainRunning;
             long now = SystemClock.elapsedRealtime();
             long recoveryUptimeMs = serviceCreatedAtElapsedMs == 0L ? 0L : Math.max(0L, now - serviceCreatedAtElapsedMs);
-            long accessibilityConnectedForMs = VoiceBridgeAccessibilityService.getServiceConnectedDurationMs();
+            // Connection duration is process-local in the Accessibility service.
+            // Do not report a fabricated duration from the Recovery process.
+            long accessibilityConnectedForMs = 0L;
             boolean recoveryThreadAlive = serverThread != null && serverThread.isAlive();
             String body = "{\"ok\":true,\"service\":\"RE:Vision recovery\",\"port\":" + PORT
                     + ",\"pid\":" + Process.myPid()
@@ -221,6 +226,7 @@ public final class VoiceBridgeRecoveryService extends Service {
                     + ",\"accessibilityEnabled\":" + enabled
                     + ",\"accessibilityConnected\":" + connected
                     + ",\"accessibilityConnectedForMs\":" + accessibilityConnectedForMs
+                    + ",\"accessibilityConnectedDurationAvailable\":false"
                     + ",\"mainServerRunning\":" + mainRunning
                     + ",\"recoveryServerThreadAlive\":" + recoveryThreadAlive
                     + ",\"recoveryServerRunning\":true}";
@@ -245,6 +251,18 @@ public final class VoiceBridgeRecoveryService extends Service {
         }
 
         writeResponse(socket.getOutputStream(), 404, "{\"ok\":false,\"error\":\"not_found\"}");
+    }
+
+    private boolean isMainBridgeReachable() {
+        int mainPort = BuildConfig.VOICE_BRIDGE_STANDALONE ? 38768
+                : ("diagnostic".equals(BuildConfig.BUILD_TYPE) ? 38766 : 38761);
+        try (Socket probe = new Socket()) {
+            probe.connect(new java.net.InetSocketAddress(
+                    InetAddress.getByName("127.0.0.1"), mainPort), 500);
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private static boolean isAccessibilityEnabled(Context context) {
