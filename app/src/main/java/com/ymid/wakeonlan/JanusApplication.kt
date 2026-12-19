@@ -27,9 +27,8 @@ class JanusApplication : Application() {
         Log.i("RevisionDeviceMirror", "APPLICATION_ONCREATE_BEGIN pid=${Process.myPid()}")
         super.onCreate()
 
-        // The mirror Provider runs in its own lightweight process. Do not start
-        // unrelated application services (especially Voice Bridge recovery) there.
-        // This keeps cold widget reads independent from the interactive app process.
+        // Device Mirror and Voice Bridge Guardian run in isolated lightweight processes.
+        // Do not initialize the interactive app or recursively start services in either one.
         val processName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             Application.getProcessName()
         } else {
