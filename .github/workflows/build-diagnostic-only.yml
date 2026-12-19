@@ -5,6 +5,7 @@ on:
     branches:
       - revision-widget-bridge-split-exp-2026-12-05
       - feat/revision-guardian-diagnostics-2026-12-19
+      - feat/revision-guardian-recovery-process-2026-12-19
     paths:
       - ".github/workflows/build-diagnostic-only.yml"
       - "app/**"
