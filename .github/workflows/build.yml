@@ -47,6 +47,7 @@ on:
       - fix/re-widget-hud-stable-home-debounce-2026-12-16
       - fix/revision-aiui-dialog-close-on-1.9.32-2026-12-17
       - fix/revision-voicebridge-auto-recovery-2026-12-17
+      - fix/revision-voicebridge-recovery-independent-2026-12-19
       - fix/aiui-jsui-dialog-detection-2026-12-18
     paths:
       - "app/**"
