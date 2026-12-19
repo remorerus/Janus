@@ -23,6 +23,8 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.InetAddress;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
@@ -65,7 +67,7 @@ public final class VoiceBridgeRecoveryService extends Service {
             // never a valid source of connection state. Probe the actual loopback
             // listener instead, then ask the main process to repair it via an
             // explicit, package-internal broadcast.
-            boolean mainBridgeRunning = isLoopbackPortOpen(38761);
+            boolean mainBridgeRunning = isMainBridgeHealthy();
 
             if (accessibilityEnabled && !mainBridgeRunning) {
                 Intent recover = new Intent(VoiceBridgeRecoveryService.this,
@@ -219,7 +221,7 @@ public final class VoiceBridgeRecoveryService extends Service {
         String path = request[1].split("\\?", 2)[0];
         if ("GET".equals(method) && "/health".equals(path)) {
             boolean enabled = isAccessibilityEnabled(this);
-            boolean mainRunning = isLoopbackPortOpen(38761);
+            boolean mainRunning = isMainBridgeHealthy();
             String body = "{\"ok\":true,\"service\":\"RE:Vision recovery\",\"port\":" + PORT
                     + ",\"accessibilityEnabled\":" + enabled
                     + ",\"mainServerRunning\":" + mainRunning
@@ -247,13 +249,44 @@ public final class VoiceBridgeRecoveryService extends Service {
         writeResponse(socket.getOutputStream(), 404, "{\"ok\":false,\"error\":\"not_found\"}");
     }
 
-    private static boolean isLoopbackPortOpen(int port) {
-        try (Socket socket = new Socket()) {
-            socket.connect(new java.net.InetSocketAddress(
-                    InetAddress.getByName("127.0.0.1"), port), 750);
-            return true;
+    /**
+     * Verify the main bridge with a real HTTP health request. A bare TCP connect
+     * followed by close is not a health check: the main server treats it as an
+     * incomplete HTTP request and may log a broken pipe while replying with 400.
+     */
+    private static boolean isMainBridgeHealthy() {
+        HttpURLConnection connection = null;
+        try {
+            URL url = new URL("http://127.0.0.1:38761/health");
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(1_000);
+            connection.setReadTimeout(1_500);
+            connection.setUseCaches(false);
+            connection.setInstanceFollowRedirects(false);
+            connection.setRequestProperty("Connection", "close");
+
+            if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) return false;
+
+            StringBuilder response = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+                char[] buffer = new char[512];
+                int count;
+                while ((count = reader.read(buffer)) != -1 && response.length() < 4096) {
+                    response.append(buffer, 0, count);
+                }
+            }
+
+            String body = response.toString();
+            return body.contains("\\"ok\\":true")
+                    && body.contains("\\"service\\":\\"RE:Vision\\"")
+                    && body.contains("\\"port\\":38761")
+                    && body.contains("\\"mainServerRunning\\":true");
         } catch (Exception unavailable) {
             return false;
+        } finally {
+            if (connection != null) connection.disconnect();
         }
     }
 
