@@ -53,29 +53,31 @@ public final class VoiceBridgeRecoveryService extends Service {
     private final Runnable supervisor = new Runnable() {
         @Override
         public void run() {
+            if (!running) return;
+
             // Keep the independent recovery endpoint alive.
-            if (!running || serverThread == null || !serverThread.isAlive()) {
+            if (serverThread == null || !serverThread.isAlive()) {
                 Log.w(TAG, "Recovery watchdog: restarting inactive port " + PORT);
                 startServer();
             }
 
-            // This service runs in :voice_bridge_recovery, so it must not inspect
-            // process-local static fields from VoiceBridgeAccessibilityService.
-            // Probe the actual loopback endpoint and ask the default app process
-            // to recover it through an explicit, package-private broadcast.
-            boolean accessibilityEnabled = isAccessibilityEnabled(VoiceBridgeRecoveryService.this);
-            boolean mainBridgeRunning = isMainBridgeReachable();
+            // Network probing must not run on the Guardian process main thread.
+            Thread healthCheck = new Thread(() -> {
+                boolean accessibilityEnabled = isAccessibilityEnabled(VoiceBridgeRecoveryService.this);
+                boolean mainBridgeRunning = isMainBridgeReachable();
 
-            if (accessibilityEnabled && !mainBridgeRunning) {
-                Log.w(TAG, "Main Voice Bridge endpoint is unreachable; requesting recovery in the app process");
-                requestMainBridgeRecovery();
-            } else if (!accessibilityEnabled) {
-                // Android exclusively controls AccessibilityService binding.
-                // Never silently toggle the user's Accessibility setting.
-                Log.w(TAG, "Accessibility is disabled; user action is required to restore port 38761");
-            }
+                if (accessibilityEnabled && !mainBridgeRunning) {
+                    Log.w(TAG, "Main Voice Bridge endpoint is unreachable; requesting recovery in the app process");
+                    requestMainBridgeRecovery();
+                } else if (!accessibilityEnabled) {
+                    // Android exclusively controls AccessibilityService binding.
+                    // Never silently toggle the user's Accessibility setting.
+                    Log.w(TAG, "Accessibility is disabled; user action is required to restore port 38761");
+                }
 
-            mainHandler.postDelayed(this, 20_000L);
+                if (running) mainHandler.postDelayed(this, 20_000L);
+            }, "revision-voice-guardian-health");
+            healthCheck.start();
         }
     };
 
