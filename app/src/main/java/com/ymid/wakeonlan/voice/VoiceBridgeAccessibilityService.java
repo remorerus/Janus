@@ -116,7 +116,11 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
             // before starting a clean listener on the same loopback port.
             Log.w(TAG, "Recovery supervisor requested main bridge listener restart");
             service.stopServer();
-            service.bridgeWatchdogHandler.postDelayed(service::startServer, 500L);
+            service.bridgeWatchdogHandler.postDelayed(() -> {
+                if (instance == service && isBridgeEnabled(service)) {
+                    service.startServer();
+                }
+            }, 500L);
         }
 
         service.bridgeWatchdogHandler.removeCallbacks(service.bridgeWatchdog);
