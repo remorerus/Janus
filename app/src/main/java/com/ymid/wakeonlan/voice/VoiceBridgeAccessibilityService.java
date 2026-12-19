@@ -87,6 +87,7 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     private static final int PORT = BuildConfig.VOICE_BRIDGE_STANDALONE ? 38768 : ("diagnostic".equals(BuildConfig.BUILD_TYPE) ? 38766 : 38761);
     private static final String BRIDGE_PREFS = "revision_voice_bridge";
     private static final String TOKEN_KEY = "access_token";
+    private static volatile long serviceConnectedAtElapsedMs;
     private static final int MAX_AUTH_FAILURES = 5;
     private static final long AUTH_LOCKOUT_MS = 30_000L;
     private int authFailureCount;
@@ -116,6 +117,11 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
 
     public static boolean isMainServerRunning() {
         return isBridgeServerActive();
+    }
+
+    public static long getServiceConnectedDurationMs() {
+        long connectedAt = serviceConnectedAtElapsedMs;
+        return connectedAt == 0L ? 0L : Math.max(0L, android.os.SystemClock.elapsedRealtime() - connectedAt);
     }
 
     /** Open Android's user-controlled Accessibility screen; no permission is changed here. */
@@ -493,6 +499,9 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     public void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
+        serviceConnectedAtElapsedMs = android.os.SystemClock.elapsedRealtime();
+        Log.i(TAG, "ACCESSIBILITY_CONNECTED pid=" + android.os.Process.myPid()
+                + " bridgeEnabled=" + isBridgeEnabled(this) + " port=" + PORT);
         if (BuildConfig.VOICE_BRIDGE_STANDALONE) VoiceBridgeRecoveryService.start(this);
 
         if (isBridgeEnabled(this)) {
@@ -672,11 +681,14 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
     public void onInterrupt() {
         // Android may interrupt accessibility event delivery without unbinding the
         // service. Keep the loopback HTTP bridge alive; stop it only on unbind/destroy.
-        Log.w(TAG, "Accessibility events interrupted; keeping voice HTTP bridge running");
+        Log.w(TAG, "ACCESSIBILITY_INTERRUPTED; keeping voice HTTP bridge running");
     }
 
     @Override
     public boolean onUnbind(android.content.Intent intent) {
+        Log.w(TAG, "ACCESSIBILITY_UNBOUND pid=" + android.os.Process.myPid()
+                + " connectedForMs=" + getServiceConnectedDurationMs());
+        serviceConnectedAtElapsedMs = 0L;
         bridgeWatchdogHandler.removeCallbacks(bridgeWatchdog);
         stopWidgetPingMonitoring();
 
@@ -687,6 +699,9 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
 
     @Override
     public void onDestroy() {
+        Log.w(TAG, "ACCESSIBILITY_DESTROYED pid=" + android.os.Process.myPid()
+                + " connectedForMs=" + getServiceConnectedDurationMs());
+        serviceConnectedAtElapsedMs = 0L;
         bridgeWatchdogHandler.removeCallbacks(bridgeWatchdog);
         stopWidgetPingMonitoring();
 
@@ -697,12 +712,14 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
 
     private synchronized void startServer() {
         if (serverThread != null && serverThread.isAlive()) return;
+        Log.i(TAG, "BRIDGE_SERVER_START_REQUEST pid=" + android.os.Process.myPid() + " port=" + PORT);
         running = true;
         serverThread = new Thread(this::serve, "revision-voice-http");
         serverThread.start();
     }
 
     private synchronized void stopServer() {
+        Log.w(TAG, "BRIDGE_SERVER_STOP_REQUEST pid=" + android.os.Process.myPid() + " port=" + PORT);
         // Do not clear serverThread here. The worker may still be unwinding from
         // accept()/backoff sleep; dropping the reference lets a reconnect start a
         // second worker while the first one is still alive. Keep the reference
@@ -732,7 +749,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                 listener.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), PORT), 8);
                 serverSocket = listener;
                 retryDelayMs = 1_000L;
-                Log.i(TAG, "Voice bridge listening on 127.0.0.1:" + PORT);
+                Log.i(TAG, "BRIDGE_SERVER_LISTENING pid=" + android.os.Process.myPid()
+                        + " port=" + PORT + " thread=" + Thread.currentThread().getName());
 
                 while (running) {
                     try (Socket client = listener.accept()) {
@@ -746,7 +764,8 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
                     }
                 }
             } catch (Exception e) {
-                if (running) Log.e(TAG, "Could not bind loopback port " + PORT + "; retrying", e);
+                if (running) Log.e(TAG, "BRIDGE_SERVER_BIND_FAILED pid=" + android.os.Process.myPid()
+                        + " port=" + PORT + "; retrying", e);
             } finally {
                 serverSocket = null;
             }

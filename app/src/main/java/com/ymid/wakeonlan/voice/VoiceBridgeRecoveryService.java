@@ -13,6 +13,8 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.os.Process;
 import android.provider.Settings;
 import android.util.Log;
 
@@ -49,11 +51,14 @@ public final class VoiceBridgeRecoveryService extends Service {
     private volatile boolean running;
     private volatile ServerSocket serverSocket;
     private volatile Thread serverThread;
+    private volatile long serviceCreatedAtElapsedMs;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Runnable supervisor = new Runnable() {
         @Override
         public void run() {
             if (!running || serverThread == null || !serverThread.isAlive()) {
+                Log.w(TAG, "RECOVERY_SUPERVISOR_RESTART pid=" + Process.myPid()
+                        + " running=" + running + " threadAlive=" + (serverThread != null && serverThread.isAlive()));
                 startServer();
             }
             mainHandler.postDelayed(this, 20_000L);
@@ -76,6 +81,8 @@ public final class VoiceBridgeRecoveryService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        serviceCreatedAtElapsedMs = SystemClock.elapsedRealtime();
+        Log.i(TAG, "RECOVERY_CREATED pid=" + Process.myPid() + " port=" + PORT);
         try {
             createNotificationChannel();
             // This is a recovery-only endpoint. A failure to promote it to a
@@ -92,12 +99,15 @@ public final class VoiceBridgeRecoveryService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        Log.i(TAG, "RECOVERY_START_COMMAND pid=" + Process.myPid() + " startId=" + startId);
         startServer();
         return START_STICKY;
     }
 
     @Override
     public void onDestroy() {
+        Log.w(TAG, "RECOVERY_DESTROYED pid=" + Process.myPid()
+                + " serviceUptimeMs=" + (serviceCreatedAtElapsedMs == 0L ? 0L : SystemClock.elapsedRealtime() - serviceCreatedAtElapsedMs));
         running = false;
         mainHandler.removeCallbacks(supervisor);
         ServerSocket socket = serverSocket;
@@ -131,7 +141,8 @@ public final class VoiceBridgeRecoveryService extends Service {
                         InetAddress.getByName("127.0.0.1"), PORT), 4);
                 serverSocket = listener;
                 retryDelayMs = 1_000L;
-                Log.i(TAG, "Recovery endpoint listening on 127.0.0.1:" + PORT);
+                Log.i(TAG, "RECOVERY_SERVER_LISTENING pid=" + Process.myPid()
+                        + " port=" + PORT + " thread=" + Thread.currentThread().getName());
 
                 while (running) {
                     try (Socket client = listener.accept()) {
@@ -145,7 +156,8 @@ public final class VoiceBridgeRecoveryService extends Service {
                     }
                 }
             } catch (Exception e) {
-                if (running) Log.e(TAG, "Could not bind recovery port " + PORT + "; retrying", e);
+                if (running) Log.e(TAG, "RECOVERY_SERVER_BIND_FAILED pid=" + Process.myPid()
+                        + " port=" + PORT + "; retrying", e);
             } finally {
                 serverSocket = null;
             }
@@ -198,10 +210,19 @@ public final class VoiceBridgeRecoveryService extends Service {
             boolean enabled = isAccessibilityEnabled(this);
             boolean connected = VoiceBridgeAccessibilityService.isServiceConnected();
             boolean mainRunning = VoiceBridgeAccessibilityService.isMainServerRunning();
+            long now = SystemClock.elapsedRealtime();
+            long recoveryUptimeMs = serviceCreatedAtElapsedMs == 0L ? 0L : Math.max(0L, now - serviceCreatedAtElapsedMs);
+            long accessibilityConnectedForMs = VoiceBridgeAccessibilityService.getServiceConnectedDurationMs();
+            boolean recoveryThreadAlive = serverThread != null && serverThread.isAlive();
             String body = "{\"ok\":true,\"service\":\"RE:Vision recovery\",\"port\":" + PORT
+                    + ",\"pid\":" + Process.myPid()
+                    + ",\"uptimeSinceBootMs\":" + now
+                    + ",\"recoveryServiceUptimeMs\":" + recoveryUptimeMs
                     + ",\"accessibilityEnabled\":" + enabled
                     + ",\"accessibilityConnected\":" + connected
+                    + ",\"accessibilityConnectedForMs\":" + accessibilityConnectedForMs
                     + ",\"mainServerRunning\":" + mainRunning
+                    + ",\"recoveryServerThreadAlive\":" + recoveryThreadAlive
                     + ",\"recoveryServerRunning\":true}";
             writeResponse(socket.getOutputStream(), 200, body);
             return;
