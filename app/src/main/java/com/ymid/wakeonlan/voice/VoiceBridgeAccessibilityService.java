@@ -101,9 +101,22 @@ public final class VoiceBridgeAccessibilityService extends AccessibilityService 
         if (service == null || !isBridgeEnabled(service)) return false;
 
         Thread worker = service.serverThread;
+        if (isBridgeServerActive()) {
+            service.bridgeWatchdogHandler.removeCallbacks(service.bridgeWatchdog);
+            service.bridgeWatchdogHandler.postDelayed(service.bridgeWatchdog, 8_000L);
+            return true;
+        }
+
         if (!service.running || worker == null || !worker.isAlive()) {
-            Log.w(TAG, "Recovery supervisor requested main bridge listener restart");
+            Log.w(TAG, "Recovery supervisor requested main bridge listener start");
             service.startServer();
+        } else {
+            // The worker is alive but the listener is not bound/responding.
+            // Stop it and let the worker's finally block release its reference
+            // before starting a clean listener on the same loopback port.
+            Log.w(TAG, "Recovery supervisor requested main bridge listener restart");
+            service.stopServer();
+            service.bridgeWatchdogHandler.postDelayed(service::startServer, 500L);
         }
 
         service.bridgeWatchdogHandler.removeCallbacks(service.bridgeWatchdog);
