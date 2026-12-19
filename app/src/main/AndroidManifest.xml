@@ -117,10 +117,17 @@
             android:name=".ui.SettingsActivity"
             android:exported="false" />
 
+        <!-- Independent process: remains available if the Accessibility bridge process is restarted. -->
         <service
             android:name=".voice.VoiceBridgeRecoveryService"
             android:exported="false"
+            android:process=":voice_bridge_recovery"
             android:foregroundServiceType="connectedDevice" />
+
+        <receiver
+            android:name=".voice.VoiceBridgeRecoveryRequestReceiver"
+            android:enabled="true"
+            android:exported="false" />
 
         <!-- Owns widget monitoring and local data transport inside RE:Vision. -->
         <service
