@@ -75,12 +75,12 @@ function formatDevices(devices) {
 
 export default {
   data: {
-    wifi: 'Wi-Fi: подключение…',
+    wifi: '',
     devices: [],
-    emptyText: 'Подключаюсь к RE:Vision…',
+    emptyText: '',
     moreText: '',
-    updated: 'WebSocket · 30 сек.',
-    state: 'loading',
+    updated: '',
+    state: 'paused',
     error: ''
   },
 
@@ -123,7 +123,7 @@ export default {
   connectWidgetSocket() {
     if (this.socket || this.socketConnecting || !this.widgetAttached) return;
     if (typeof wx === 'undefined' || typeof wx.connectSocket !== 'function') {
-      this.setData({ emptyText: 'AIUI: WebSocket API недоступен', state: 'offline' });
+      this.setData({ wifi: '', devices: [], emptyText: '', moreText: '', updated: '', state: 'paused', error: '' });
       return;
     }
     this.socketConnecting = true;
@@ -148,7 +148,7 @@ export default {
         }
         if (!enabled) {
           this.socketSubscribed = false;
-          this.setData({ wifi: '', devices: [], emptyText: '', moreText: '', updated: '', state: 'loading', error: '' });
+          this.setData({ wifi: '', devices: [], emptyText: '', moreText: '', updated: '', state: 'paused', error: '' });
         }
         if (!enabled && this.reconnectTimer) clearTimeout(this.reconnectTimer);
         if (!enabled) this.reconnectTimer = null;
@@ -186,6 +186,7 @@ export default {
   },
 
   onAttach() {
+    this.setData({ wifi: '', devices: [], emptyText: '', moreText: '', updated: '', state: 'paused', error: '' });
     this.widgetAttached = true;
     this.widgetModeEnabled = null;
     this.reconnectDelay = 5000;
@@ -202,6 +203,7 @@ export default {
     this.socketConnecting = false;
     this.socketSubscribed = false;
     if (socket) socket.close();
+    this.setData({ wifi: '', devices: [], emptyText: '', moreText: '', updated: '', state: 'paused', error: '' });
   },
 
   onDestroy() {

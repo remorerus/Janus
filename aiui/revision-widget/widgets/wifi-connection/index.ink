@@ -20,15 +20,15 @@ function pingLabel(wifi) {
 
 export default {
   data: {
-    ssid: '…',
-    network: 'IP …',
-    ping: 'PING …',
-    state: 'loading'
+    ssid: '',
+    network: '',
+    ping: '',
+    state: 'paused'
   },
 
   applyPayload(body) {
     if (!body || body.ok !== true) {
-      this.setData({ ssid: '', network: '', ping: '', state: 'offline' });
+      this.setData({ ssid: '', network: '', ping: '', state: 'paused' });
       return;
     }
     if (body.enabled !== true) {
@@ -111,6 +111,7 @@ export default {
   },
 
   onAttach() {
+    this.setData({ ssid: '', network: '', ping: '', state: 'paused' });
     this.widgetAttached = true;
     this.widgetModeEnabled = null;
     this.reconnectDelay = 5000;
@@ -127,6 +128,7 @@ export default {
     this.socketConnecting = false;
     this.socketSubscribed = false;
     if (socket) socket.close();
+    this.setData({ ssid: '', network: '', ping: '', state: 'paused' });
   },
 
   onDestroy() {

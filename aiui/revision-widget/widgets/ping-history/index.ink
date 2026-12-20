@@ -37,9 +37,9 @@ function formatDevices(devices) {
 export default {
   data: {
     devices: [],
-    emptyText: 'Подключаюсь к RE:Vision…',
+    emptyText: '',
     updated: '',
-    state: 'loading'
+    state: 'paused'
   },
 
   applyPayload(body) {
@@ -59,7 +59,7 @@ export default {
   connectWidgetSocket() {
     if (this.socket || this.socketConnecting || !this.widgetAttached) return;
     if (typeof wx === 'undefined' || typeof wx.connectSocket !== 'function') {
-      this.setData({ devices: [], emptyText: 'AIUI: WebSocket API недоступен', state: 'offline' });
+      this.setData({ devices: [], emptyText: '', updated: '', state: 'paused' });
       return;
     }
     this.socketConnecting = true;
@@ -84,7 +84,7 @@ export default {
         }
         if (!enabled) {
           this.socketSubscribed = false;
-          this.setData({ devices: [], emptyText: '', updated: '', state: 'loading' });
+          this.setData({ devices: [], emptyText: '', updated: '', state: 'paused' });
         }
         if (!enabled && this.reconnectTimer) clearTimeout(this.reconnectTimer);
         if (!enabled) this.reconnectTimer = null;
@@ -118,6 +118,7 @@ export default {
   },
 
   onAttach() {
+    this.setData({ devices: [], emptyText: '', updated: '', state: 'paused' });
     this.widgetAttached = true;
     this.widgetModeEnabled = null;
     this.reconnectDelay = 5000;
@@ -134,6 +135,7 @@ export default {
     this.socketConnecting = false;
     this.socketSubscribed = false;
     if (socket) socket.close();
+    this.setData({ devices: [], emptyText: '', updated: '', state: 'paused' });
   },
 
   onDestroy() {
